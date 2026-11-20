@@ -1,0 +1,385 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
+import {
+  BUDGET_AVAILABLE_YEARS,
+  getBudgetRowsForYear,
+  migrateBudgetMonths,
+  type BudgetTableRow,
+} from "../data/budget2025";
+import type { ScheduledTransaction } from "../types/budget";
+import { mergeBudgetRows } from "../services/aiAssistant";
+import { ensurePlanSnapshot } from "../utils/budgetPlanSnapshots";
+import { getCurrentBudgetContext } from "../utils/budgetMonth";
+import { markUserDataInitialized } from "../services/appBackup";
+import { useAppRestore } from "./AppRestoreContext";
+import {
+  addLineUnderRow,
+  addSubLineUnderRow,
+  removeBudgetRow,
+  renameBudgetRow,
+} from "../utils/budgetRowOps";
+import { recalculateBudgetRollups } from "../utils/budgetRollups";
+
+const STORAGE_KEY = "finance-budget-store";
+const UPCOMING_KEY = "finance-budget-upcoming";
+
+interface BudgetStore {
+  years: number[];
+  rowsByYear: Record<string, BudgetTableRow[]>;
+}
+
+function cloneRows(rows: BudgetTableRow[]): BudgetTableRow[] {
+  return rows.map((r) => ({ ...r, months: [...r.months] }));
+}
+
+function templateStore(): BudgetStore {
+  const years = [...BUDGET_AVAILABLE_YEARS];
+  const rowsByYear: Record<string, BudgetTableRow[]> = {};
+  for (const y of years) {
+    rowsByYear[String(y)] = cloneRows(getBudgetRowsForYear(y));
+  }
+  return { years, rowsByYear };
+}
+
+function loadStore(): BudgetStore {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as BudgetStore;
+      if (Array.isArray(parsed.years) && parsed.rowsByYear) {
+        const migrated: Record<string, BudgetTableRow[]> = {};
+        for (const [y, rows] of Object.entries(parsed.rowsByYear)) {
+          migrated[y] = recalculateBudgetRollups(
+            migrateBudgetMonths(rows as BudgetTableRow[]),
+          );
+        }
+        return { years: parsed.years, rowsByYear: migrated };
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+
+  return templateStore();
+}
+
+function loadUpcoming(): ScheduledTransaction[] {
+  try {
+    const raw = localStorage.getItem(UPCOMING_KEY);
+    if (raw) return JSON.parse(raw) as ScheduledTransaction[];
+  } catch {
+    /* ignore */
+  }
+  return [];
+}
+
+interface BudgetContextValue {
+  years: number[];
+  rowsByYear: Record<string, BudgetTableRow[]>;
+  selectedYear: number;
+  setSelectedYear: (y: number) => void;
+  selectedMonthIndex: number;
+  setSelectedMonthIndex: (i: number) => void;
+  rows: BudgetTableRow[];
+  updateCell: (rowId: string, monthIndex: number, value: number | null) => void;
+  applyCellDelta: (
+    rowId: string,
+    fiscalYear: number,
+    monthIndex: number,
+    delta: number,
+  ) => void;
+  updateNote: (rowId: string, note: string) => void;
+  applyAiRows: (patch: BudgetTableRow[]) => void;
+  restoreRows: (rows: BudgetTableRow[]) => void;
+  addYear: (year: number) => void;
+  addBudgetLine: (parentRowId: string, label?: string) => void;
+  addBudgetSubLine: (parentRowId: string, label?: string) => void;
+  renameBudgetRow: (rowId: string, label: string) => void;
+  removeBudgetRowById: (rowId: string) => void;
+  upcoming: ScheduledTransaction[];
+  updateUpcoming: (items: ScheduledTransaction[]) => void;
+  addUpcoming: () => void;
+  removeUpcoming: (id: string) => void;
+}
+
+const BudgetContext = createContext<BudgetContextValue | null>(null);
+
+export function BudgetProvider({ children }: { children: ReactNode }) {
+  const [store, setStore] = useState<BudgetStore>(loadStore);
+  const [selectedYear, setSelectedYear] = useState(() => {
+    const now = new Date();
+    const fiscal = now.getMonth() === 0 ? now.getFullYear() - 1 : now.getFullYear();
+    return store.years.includes(fiscal) ? fiscal : store.years[store.years.length - 1] ?? 2026;
+  });
+  const [selectedMonthIndex, setSelectedMonthIndex] = useState(
+    () => getCurrentBudgetContext()?.monthIndex ?? 2,
+  );
+  const [upcoming, setUpcoming] = useState<ScheduledTransaction[]>(loadUpcoming);
+  const { restoreGeneration } = useAppRestore();
+
+  useEffect(() => {
+    if (restoreGeneration === 0) return;
+    const nextStore = loadStore();
+    setStore(nextStore);
+    setUpcoming(loadUpcoming());
+    const now = new Date();
+    const fiscal = now.getMonth() === 0 ? now.getFullYear() - 1 : now.getFullYear();
+    setSelectedYear(nextStore.years.includes(fiscal) ? fiscal : nextStore.years[nextStore.years.length - 1] ?? 2026);
+  }, [restoreGeneration]);
+
+  useEffect(() => {
+    const ctx = getCurrentBudgetContext();
+    if (!ctx) return;
+    setSelectedMonthIndex(ctx.monthIndex);
+    const yearRows = store.rowsByYear[String(ctx.fiscalYear)];
+    if (yearRows) {
+      ensurePlanSnapshot(ctx.fiscalYear, ctx.monthIndex, yearRows);
+    }
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+      markUserDataInitialized();
+    } catch {
+      /* ignore */
+    }
+  }, [store]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(UPCOMING_KEY, JSON.stringify(upcoming));
+    } catch {
+      /* ignore */
+    }
+  }, [upcoming]);
+
+  const rows = useMemo(() => {
+    const raw =
+      store.rowsByYear[String(selectedYear)] ?? cloneRows(getBudgetRowsForYear(selectedYear));
+    return recalculateBudgetRollups(raw);
+  }, [store, selectedYear]);
+
+  const updateRows = useCallback(
+    (year: number, nextRows: BudgetTableRow[]) => {
+      setStore((prev) => ({
+        ...prev,
+        rowsByYear: { ...prev.rowsByYear, [String(year)]: nextRows },
+      }));
+    },
+    [],
+  );
+
+  const updateCell = useCallback(
+    (rowId: string, monthIndex: number, value: number | null) => {
+      const raw =
+        store.rowsByYear[String(selectedYear)] ?? cloneRows(getBudgetRowsForYear(selectedYear));
+      const next = raw.map((r) => {
+        if (r.id !== rowId) return r;
+        const months = [...r.months];
+        months[monthIndex] = value;
+        return { ...r, months };
+      });
+      updateRows(selectedYear, next);
+    },
+    [store.rowsByYear, selectedYear, updateRows],
+  );
+
+  const applyCellDelta = useCallback(
+    (rowId: string, fiscalYear: number, monthIndex: number, delta: number) => {
+      setStore((prev) => {
+        const yearKey = String(fiscalYear);
+        const raw =
+          prev.rowsByYear[yearKey] ?? cloneRows(getBudgetRowsForYear(fiscalYear));
+        const next = recalculateBudgetRollups(
+          raw.map((r) => {
+            if (r.id !== rowId) return r;
+            const months = [...r.months];
+            const cur = months[monthIndex] ?? 0;
+            months[monthIndex] = (cur ?? 0) + delta;
+            return { ...r, months };
+          }),
+        );
+        return {
+          ...prev,
+          rowsByYear: { ...prev.rowsByYear, [yearKey]: next },
+        };
+      });
+    },
+    [],
+  );
+
+  const updateNote = useCallback(
+    (rowId: string, note: string) => {
+      const next = rows.map((r) => (r.id === rowId ? { ...r, note } : r));
+      updateRows(selectedYear, next);
+    },
+    [rows, selectedYear, updateRows],
+  );
+
+  const applyAiRows = useCallback(
+    (patch: BudgetTableRow[]) => {
+      setStore((prev) => {
+        const yearKey = String(selectedYear);
+        const current =
+          prev.rowsByYear[yearKey] ?? cloneRows(getBudgetRowsForYear(selectedYear));
+        const merged = recalculateBudgetRollups(mergeBudgetRows(current, patch));
+        return {
+          ...prev,
+          rowsByYear: {
+            ...prev.rowsByYear,
+            [yearKey]: merged,
+          },
+        };
+      });
+    },
+    [selectedYear],
+  );
+
+  const restoreRows = useCallback(
+    (snapshot: BudgetTableRow[]) => {
+      updateRows(selectedYear, migrateBudgetMonths(snapshot.map((r) => ({ ...r, months: [...r.months] }))));
+    },
+    [selectedYear, updateRows],
+  );
+
+  const removeBudgetRowById = useCallback(
+    (rowId: string) => {
+      try {
+        const raw =
+          store.rowsByYear[String(selectedYear)] ?? cloneRows(getBudgetRowsForYear(selectedYear));
+        updateRows(selectedYear, removeBudgetRow(raw, rowId));
+      } catch (e) {
+        window.alert(e instanceof Error ? e.message : "Не удалось удалить строку");
+      }
+    },
+    [store.rowsByYear, selectedYear, updateRows],
+  );
+
+  const addBudgetLine = useCallback(
+    (parentRowId: string, label = "Новая строка") => {
+      const raw =
+        store.rowsByYear[String(selectedYear)] ?? cloneRows(getBudgetRowsForYear(selectedYear));
+      updateRows(selectedYear, addLineUnderRow(raw, parentRowId, label));
+    },
+    [store.rowsByYear, selectedYear, updateRows],
+  );
+
+  const addBudgetSubLine = useCallback(
+    (parentRowId: string, label = "Новая строка") => {
+      const raw =
+        store.rowsByYear[String(selectedYear)] ?? cloneRows(getBudgetRowsForYear(selectedYear));
+      updateRows(selectedYear, addSubLineUnderRow(raw, parentRowId, label));
+    },
+    [store.rowsByYear, selectedYear, updateRows],
+  );
+
+  const renameBudgetRowById = useCallback(
+    (rowId: string, label: string) => {
+      const raw =
+        store.rowsByYear[String(selectedYear)] ?? cloneRows(getBudgetRowsForYear(selectedYear));
+      updateRows(selectedYear, renameBudgetRow(raw, rowId, label));
+    },
+    [store.rowsByYear, selectedYear, updateRows],
+  );
+
+  const addYear = useCallback((year: number) => {
+    setStore((prev) => {
+      if (prev.years.includes(year)) return prev;
+      const template = prev.rowsByYear[String(prev.years[prev.years.length - 1]!)] ??
+        cloneRows(getBudgetRowsForYear(year));
+      const blank = template.map((r) => ({
+        ...r,
+        months: r.months.map(() => null as number | null),
+      }));
+      return {
+        years: [...prev.years, year].sort((a, b) => a - b),
+        rowsByYear: { ...prev.rowsByYear, [String(year)]: blank },
+      };
+    });
+    setSelectedYear(year);
+  }, []);
+
+  const updateUpcoming = useCallback((items: ScheduledTransaction[]) => {
+    setUpcoming(items);
+  }, []);
+
+  const addUpcoming = useCallback(() => {
+    setUpcoming((prev) => [
+      ...prev,
+      {
+        id: `tx-${Date.now()}`,
+        title: "Новая операция",
+        amount: -10_000,
+        daysUntil: 7,
+        type: "expense",
+      },
+    ]);
+  }, []);
+
+  const removeUpcoming = useCallback((id: string) => {
+    setUpcoming((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const value = useMemo(
+    () => ({
+      years: store.years,
+      rowsByYear: store.rowsByYear,
+      selectedYear,
+      setSelectedYear,
+      selectedMonthIndex,
+      setSelectedMonthIndex,
+      rows,
+      updateCell,
+      applyCellDelta,
+      updateNote,
+      applyAiRows,
+      restoreRows,
+      addYear,
+      addBudgetLine,
+      addBudgetSubLine,
+      renameBudgetRow: renameBudgetRowById,
+      removeBudgetRowById,
+      upcoming,
+      updateUpcoming,
+      addUpcoming,
+      removeUpcoming,
+    }),
+    [
+      store.years,
+      store.rowsByYear,
+      selectedYear,
+      selectedMonthIndex,
+      rows,
+      updateCell,
+      applyCellDelta,
+      updateNote,
+      applyAiRows,
+      restoreRows,
+      addYear,
+      addBudgetLine,
+      addBudgetSubLine,
+      renameBudgetRowById,
+      removeBudgetRowById,
+      upcoming,
+      updateUpcoming,
+      addUpcoming,
+      removeUpcoming,
+    ],
+  );
+
+  return <BudgetContext.Provider value={value}>{children}</BudgetContext.Provider>;
+}
+
+export function useBudget(): BudgetContextValue {
+  const ctx = useContext(BudgetContext);
+  if (!ctx) throw new Error("useBudget must be used within BudgetProvider");
+  return ctx;
+}

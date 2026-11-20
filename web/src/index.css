@@ -1,0 +1,58 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    @apply min-h-screen bg-canvas;
+    background-image:
+      linear-gradient(rgba(0, 219, 233, 0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0, 219, 233, 0.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+  }
+}
+
+@layer utilities {
+  .glass-card {
+    @apply rounded-2xl border border-slate-800/80 bg-slate-900/40 backdrop-blur-xl;
+  }
+
+  .scrollbar-thin {
+    scrollbar-width: thin;
+    scrollbar-color: #334155 transparent;
+  }
+
+  .scrollbar-thin::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  .scrollbar-thin::-webkit-scrollbar-thumb {
+    background: #334155;
+    border-radius: 4px;
+  }
+
+  .drag-scroll-area {
+    touch-action: pan-x pan-y;
+  }
+
+  .drag-scroll-grabbing {
+    cursor: grabbing !important;
+    user-select: none;
+  }
+
+  .drag-scroll-grabbing * {
+    cursor: grabbing !important;
+  }
+
+  .input-money {
+    -moz-appearance: textfield;
+    appearance: textfield;
+  }
+
+  .input-money::-webkit-outer-spin-button,
+  .input-money::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+}

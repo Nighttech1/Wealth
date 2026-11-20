@@ -1,0 +1,67 @@
+from fastapi import APIRouter, HTTPException, Query
+
+from app.bank_category_mapping import (
+    BankCategoryMapping,
+    BankCategoryMappingCreate,
+    BankCategoryMappingsOut,
+    list_budget_category_options,
+    list_mappings_for_bank,
+    upsert_mapping,
+)
+from app.bank_constants import SUPPORTED_BANKS
+from app.budget_categories_catalog import list_budget_categories
+from app.db import db_connection
+from app.user_context import get_or_create_default_user_id
+
+router = APIRouter(prefix="/api/v1/settings", tags=["settings"])
+
+
+@router.get("/category-mappings", response_model=BankCategoryMappingsOut)
+def get_category_mappings(
+    bank: str = Query(..., min_length=1, description="Ключ банка: vtb, …"),
+) -> BankCategoryMappingsOut:
+    bank_key = bank.strip().lower()
+    if bank_key not in SUPPORTED_BANKS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported bank. Supported: {', '.join(sorted(SUPPORTED_BANKS))}",
+        )
+    user_id = get_or_create_default_user_id()
+    with db_connection() as conn:
+        mappings = list_mappings_for_bank(conn, user_id, bank_key)
+    return BankCategoryMappingsOut(
+        bank_key=bank_key,
+        bank_label=SUPPORTED_BANKS[bank_key],
+        mappings=mappings,
+        budget_categories=list_budget_category_options(),
+    )
+
+
+@router.get("/budget-categories")
+def get_budget_categories() -> dict:
+    return {"categories": list_budget_categories()}
+
+
+@router.post("/category-mappings", response_model=BankCategoryMapping)
+def save_category_mapping(body: BankCategoryMappingCreate) -> BankCategoryMapping:
+    bank_key = body.bank_key.strip().lower()
+    if bank_key not in SUPPORTED_BANKS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported bank. Supported: {', '.join(sorted(SUPPORTED_BANKS))}",
+        )
+    user_id = get_or_create_default_user_id()
+    line_id = body.internal_budget_line_id
+    with db_connection() as conn:
+        try:
+            result = upsert_mapping(
+                conn,
+                user_id,
+                bank_key,
+                body.raw_bank_category,
+                line_id,
+            )
+            conn.commit()
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return result

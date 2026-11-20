@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>NEURAL FINANCE - Vault</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;family=Sora:wght@400;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    "colors": {
+                        "surface-container-high": "#272a31",
+                        "tertiary-fixed-dim": "#ffabf3",
+                        "surface-bright": "#363940",
+                        "surface-variant": "#32353c",
+                        "tertiary-container": "#ffc9f4",
+                        "surface": "#10131a",
+                        "secondary-fixed-dim": "#2ae500",
+                        "on-error-container": "#ffdad6",
+                        "inverse-primary": "#006970",
+                        "on-secondary-fixed": "#022100",
+                        "surface-container-lowest": "#0b0e14",
+                        "primary-fixed-dim": "#00dbe9",
+                        "on-primary-container": "#006970",
+                        "background": "#10131a",
+                        "surface-tint": "#00dbe9",
+                        "on-tertiary": "#5b005b",
+                        "on-error": "#690005",
+                        "on-tertiary-container": "#a900a9",
+                        "error": "#ffb4ab",
+                        "surface-container": "#1d2026",
+                        "surface-container-low": "#191c22",
+                        "on-secondary-container": "#0f6d00",
+                        "outline-variant": "#3b494b",
+                        "on-tertiary-fixed": "#380038",
+                        "on-surface": "#e1e2eb",
+                        "on-surface-variant": "#b9cacb",
+                        "tertiary": "#fff3f9",
+                        "on-secondary-fixed-variant": "#095300",
+                        "primary-fixed": "#7df4ff",
+                        "secondary-container": "#2ff801",
+                        "primary": "#dbfcff",
+                        "on-tertiary-fixed-variant": "#810081",
+                        "on-background": "#e1e2eb",
+                        "secondary": "#d7ffc5",
+                        "primary-container": "#00f0ff",
+                        "on-primary": "#00363a",
+                        "error-container": "#93000a",
+                        "surface-dim": "#10131a",
+                        "on-primary-fixed-variant": "#004f54",
+                        "secondary-fixed": "#79ff5b",
+                        "inverse-on-surface": "#2e3037",
+                        "outline": "#849495",
+                        "inverse-surface": "#e1e2eb",
+                        "tertiary-fixed": "#ffd7f5",
+                        "on-secondary": "#053900",
+                        "on-primary-fixed": "#002022",
+                        "surface-container-highest": "#32353c"
+                    },
+                    "borderRadius": {
+                        "DEFAULT": "0.125rem",
+                        "lg": "0.25rem",
+                        "xl": "0.5rem",
+                        "full": "0.75rem"
+                    },
+                    "spacing": {
+                        "unit": "4px",
+                        "container-max": "1440px",
+                        "margin-desktop": "40px",
+                        "margin-mobile": "16px",
+                        "gutter": "24px"
+                    },
+                    "fontFamily": {
+                        "label-mono": ["JetBrains Mono"],
+                        "display-lg": ["Sora"],
+                        "headline-lg-mobile": ["Sora"],
+                        "headline-lg": ["Sora"],
+                        "body-md": ["Hanken Grotesk"]
+                    },
+                    "fontSize": {
+                        "label-mono": ["12px", { "lineHeight": "16px", "letterSpacing": "0.05em", "fontWeight": "500" }],
+                        "display-lg": ["48px", { "lineHeight": "56px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+                        "headline-lg-mobile": ["24px", { "lineHeight": "32px", "fontWeight": "600" }],
+                        "headline-lg": ["32px", { "lineHeight": "40px", "fontWeight": "600" }],
+                        "body-md": ["16px", { "lineHeight": "24px", "fontWeight": "400" }]
+                    }
+                }
+            }
+        }
+    </script>
+<style>
+        body {
+            background-color: #10131a; /* bg-background fallback */
+            color: #e1e2eb; /* text-on-surface fallback */
+            font-family: 'Hanken Grotesk', sans-serif;
+            overflow-x: hidden;
+        }
+        
+        /* Custom Sparkline Animations */
+        @keyframes drawLine {
+            to { stroke-dashoffset: 0; }
+        }
+        .sparkline-path {
+            stroke-dasharray: 1000;
+            stroke-dashoffset: 1000;
+            animation: drawLine 2s ease-out forwards;
+        }
+        
+        /* Ambient Background Grid */
+        .ambient-grid {
+            background-image: 
+                linear-gradient(to right, rgba(132, 148, 149, 0.05) 1px, transparent 1px),
+                linear-gradient(to bottom, rgba(132, 148, 149, 0.05) 1px, transparent 1px);
+            background-size: 40px 40px;
+        }
+    </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-background text-on-surface font-body-md ambient-grid min-h-screen flex flex-col selection:bg-primary-fixed-dim/30 selection:text-primary-fixed">
+<!-- TopAppBar -->
+<header class="fixed bg-surface/10 backdrop-blur-xl docked full-width top-0 border-b border-outline-variant/30 shadow-[0_0_40px_rgba(0,0,0,0.5)] flex justify-between items-center px-margin-mobile py-unit w-full z-50">
+<div class="flex items-center gap-4">
+<div class="w-10 h-10 rounded-full overflow-hidden border border-primary-fixed-dim/30 relative">
+<!-- Avatar Placeholder -->
+<img alt="User Profile" class="w-full h-full object-cover" data-alt="A highly futuristic biometric sensor avatar image featuring a stylized digital human profile glowing with faint cyan lines against a pitch-black background. The mood is highly secure, anonymous, and technologically advanced, fitting a high-stakes financial platform." src="https://lh3.googleusercontent.com/aida-public/AB6AXuBpZhlVNvAMkz_bRUcuwfbsDBlya7Rwv5yHBPtQijq0446QSQwnsqZ1-TyK05hwurQifruPNSJ6yoHyoobXqkEOBfA310fQlIzWqmz6k-5ppZ9bq5np4MeoKx_TEokXUrjCSsy3Ht4wBHCQZw8iWPUz-4tgkZ__3I1eC8aXNibc1chI_BhgXjk7OK9LplzTueASrFV-oNca9C5mdEOji4l9wgbggA5d9c5Pv9XRnbHkHze65Vu3HqkqQ7HDIfvuE7cHrRQkya-cwInJ"/>
+<div class="absolute inset-0 bg-primary-fixed-dim/10 mix-blend-overlay"></div>
+</div>
+<span class="font-display-lg text-headline-lg-mobile font-bold tracking-widest text-primary-fixed-dim drop-shadow-[0_0_15px_rgba(0,219,233,0.5)] cursor-pointer scale-95 active:scale-90 transition-transform">
+                NEURAL FINANCE
+            </span>
+</div>
+<button class="w-10 h-10 flex items-center justify-center rounded-full text-on-surface-variant hover:bg-surface-bright/20 transition-all duration-300 scale-95 active:scale-90 relative">
+<span class="material-symbols-outlined text-primary-fixed-dim">notifications_active</span>
+<span class="absolute top-2 right-2 w-2 h-2 bg-secondary-container rounded-full animate-pulse shadow-[0_0_8px_rgba(47,248,1,0.8)]"></span>
+</button>
+</header>
+<!-- Main Canvas -->
+<main class="flex-grow pt-[80px] pb-[100px] px-margin-mobile md:px-margin-desktop md:pb-8 flex flex-col gap-gutter max-w-container-max mx-auto w-full relative z-10">
+<!-- Hero Section: Total Balance & 3D Visualization -->
+<section class="flex flex-col md:flex-row items-center justify-between gap-8 mt-8 relative">
+<!-- Decorative Glow Behind Hero -->
+<div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[60vw] h-[60vw] max-w-[600px] max-h-[600px] bg-primary-fixed-dim/10 rounded-full blur-[100px] -z-10 pointer-events-none"></div>
+<div class="flex flex-col z-10 w-full md:w-1/2">
+<span class="font-label-mono text-label-mono text-outline uppercase tracking-widest mb-2">Total Portfolio Value</span>
+<div class="flex items-baseline gap-2">
+<span class="font-display-lg text-[64px] leading-none font-bold text-primary-fixed drop-shadow-[0_0_25px_rgba(125,244,255,0.6)]">
+                        $3,142,890.55
+                    </span>
+<span class="font-label-mono text-label-mono text-secondary-container bg-secondary-container/10 px-2 py-1 rounded-sm border border-secondary-container/20 flex items-center gap-1 shadow-[0_0_10px_rgba(47,248,1,0.2)]">
+<span class="material-symbols-outlined text-[14px]">trending_up</span> +12.4%
+                    </span>
+</div>
+<div class="flex gap-4 mt-8">
+<button class="px-6 py-3 border border-primary-fixed-dim/50 rounded-lg text-primary-fixed-dim font-label-mono text-label-mono uppercase tracking-wider hover:bg-gradient-to-r hover:from-primary-fixed-dim/20 hover:to-transparent hover:shadow-[0_0_20px_rgba(0,219,233,0.3)] transition-all duration-300 relative overflow-hidden group">
+<span class="relative z-10 flex items-center gap-2"><span class="material-symbols-outlined text-[18px]">add</span> Deposit Assets</span>
+<div class="absolute inset-0 bg-primary-fixed-dim/10 translate-y-full group-hover:translate-y-0 transition-transform duration-300"></div>
+</button>
+<button class="px-6 py-3 border border-outline-variant/50 rounded-lg text-on-surface-variant font-label-mono text-label-mono uppercase tracking-wider hover:border-on-surface hover:text-on-surface transition-all duration-300 flex items-center gap-2">
+<span class="material-symbols-outlined text-[18px]">swap_horiz</span> Transfer
+                    </button>
+</div>
+</div>
+<!-- 3D Visualization Area -->
+<div class="w-full md:w-1/2 h-[300px] md:h-[400px] relative flex items-center justify-center">
+<img alt="Asset Visualization" class="w-full h-full object-contain mix-blend-screen opacity-80 animate-pulse-slow" data-alt="A highly detailed, 3D rendering of an abstract low-poly geometric crystal structure glowing with intense neon cyan, deep blues, and subtle green light leaks. The crystal floats in a vast, dark, semi-transparent digital void, reflecting a futuristic financial data environment. The style is strictly dark mode futurism, utilizing heavy glassmorphism layers and sharp geometric intersections to convey a sense of high-stakes, cutting-edge wealth management." src="https://lh3.googleusercontent.com/aida-public/AB6AXuAMc43Eja9sY47QhNROq2B9VTykYhm0zV4mo4xNgNHvrfdpkAch66xys8U7jBgAH48eBHggj6lF4xA-d7dyMOuLY6j7m7LndU2-biAeUmesEMM1Df9PEUmqYNvWlWzllA72827bkJSUrmRcoF1hU-Wpgkd7vpFy8FsFtbdWfMIc_Vrs4-7ZlsNhWItK63JVEb39alIEU5up4i6GNg8J-0UFlJWZi2EBMd1AvKTNt73tn59TvTlBzXvrE3LvBQAIo5WNrLyV1cZF5KHj"/>
+</div>
+</section>
+<!-- Assets Grid -->
+<section class="mt-8 z-10">
+<h2 class="font-headline-lg-mobile md:font-headline-lg text-on-surface mb-6 flex items-center gap-3">
+<span class="material-symbols-outlined text-primary-fixed-dim drop-shadow-[0_0_8px_rgba(0,219,233,0.8)]">category</span>
+                Asset Allocation
+            </h2>
+<div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+<!-- Card 1: Checking -->
+<div class="bg-surface-variant/20 backdrop-blur-2xl border border-surface-bright/50 border-t-primary-fixed-dim/60 rounded-xl p-6 relative overflow-hidden group hover:border-primary-fixed-dim/50 transition-colors duration-500">
+<!-- Light Leak -->
+<div class="absolute -top-10 -right-10 w-32 h-32 bg-primary-fixed-dim/20 blur-[50px] rounded-full group-hover:bg-primary-fixed-dim/40 transition-all duration-500 pointer-events-none"></div>
+<div class="flex justify-between items-start mb-4 relative z-10">
+<div class="flex items-center gap-2 text-on-surface-variant">
+<span class="material-symbols-outlined text-primary-fixed-dim" style="font-variation-settings: 'FILL' 1;">account_balance</span>
+<span class="font-label-mono text-label-mono uppercase tracking-wider">Checking</span>
+</div>
+<span class="material-symbols-outlined text-outline cursor-pointer hover:text-on-surface transition-colors">more_horiz</span>
+</div>
+<div class="mb-6 relative z-10">
+<div class="font-headline-lg-mobile text-on-surface font-semibold">$45,200.00</div>
+<div class="font-label-mono text-label-mono text-secondary-container mt-1">+2.1% this month</div>
+</div>
+<!-- Miniature Sparkline SVG -->
+<div class="w-full h-16 relative z-10">
+<svg class="w-full h-full" preserveaspectratio="none" viewbox="0 0 100 30">
+<defs>
+<lineargradient id="grad1" x1="0%" x2="0%" y1="0%" y2="100%">
+<stop offset="0%" style="stop-color:#00dbe9;stop-opacity:0.4"></stop>
+<stop offset="100%" style="stop-color:#00dbe9;stop-opacity:0"></stop>
+</lineargradient>
+</defs>
+<path class="sparkline-path" d="M0,20 Q10,25 20,15 T40,10 T60,25 T80,5 T100,10 L100,30 L0,30 Z" fill="url(#grad1)"></path>
+<path class="sparkline-path" d="M0,20 Q10,25 20,15 T40,10 T60,25 T80,5 T100,10" fill="none" stroke="#00dbe9" stroke-width="2" style="filter: drop-shadow(0 0 4px #00dbe9);"></path>
+</svg>
+</div>
+</div>
+<!-- Card 2: Investments -->
+<div class="bg-surface-variant/20 backdrop-blur-2xl border border-surface-bright/50 border-t-tertiary-fixed-dim/60 rounded-xl p-6 relative overflow-hidden group hover:border-tertiary-fixed-dim/50 transition-colors duration-500">
+<div class="absolute -top-10 -right-10 w-32 h-32 bg-tertiary-fixed-dim/20 blur-[50px] rounded-full group-hover:bg-tertiary-fixed-dim/40 transition-all duration-500 pointer-events-none"></div>
+<div class="flex justify-between items-start mb-4 relative z-10">
+<div class="flex items-center gap-2 text-on-surface-variant">
+<span class="material-symbols-outlined text-tertiary-fixed-dim" style="font-variation-settings: 'FILL' 1;">trending_up</span>
+<span class="font-label-mono text-label-mono uppercase tracking-wider">Investments</span>
+</div>
+</div>
+<div class="mb-6 relative z-10">
+<div class="font-headline-lg-mobile text-on-surface font-semibold">$2,450,190.20</div>
+<div class="font-label-mono text-label-mono text-secondary-container mt-1">+15.8% YTD</div>
+</div>
+<div class="w-full h-16 relative z-10">
+<svg class="w-full h-full" preserveaspectratio="none" viewbox="0 0 100 30">
+<defs>
+<lineargradient id="grad2" x1="0%" x2="0%" y1="0%" y2="100%">
+<stop offset="0%" style="stop-color:#ffabf3;stop-opacity:0.4"></stop>
+<stop offset="100%" style="stop-color:#ffabf3;stop-opacity:0"></stop>
+</lineargradient>
+</defs>
+<path class="sparkline-path" d="M0,25 Q15,20 30,28 T60,15 T80,20 T100,5 L100,30 L0,30 Z" fill="url(#grad2)"></path>
+<path class="sparkline-path" d="M0,25 Q15,20 30,28 T60,15 T80,20 T100,5" fill="none" stroke="#ffabf3" stroke-width="2" style="filter: drop-shadow(0 0 4px #ffabf3);"></path>
+</svg>
+</div>
+</div>
+<!-- Card 3: Crypto -->
+<div class="bg-surface-variant/20 backdrop-blur-2xl border border-surface-bright/50 border-t-secondary-fixed-dim/60 rounded-xl p-6 relative overflow-hidden group hover:border-secondary-fixed-dim/50 transition-colors duration-500">
+<div class="absolute -top-10 -right-10 w-32 h-32 bg-secondary-fixed-dim/20 blur-[50px] rounded-full group-hover:bg-secondary-fixed-dim/40 transition-all duration-500 pointer-events-none"></div>
+<div class="flex justify-between items-start mb-4 relative z-10">
+<div class="flex items-center gap-2 text-on-surface-variant">
+<span class="material-symbols-outlined text-secondary-fixed-dim" style="font-variation-settings: 'FILL' 1;">currency_bitcoin</span>
+<span class="font-label-mono text-label-mono uppercase tracking-wider">Crypto Node</span>
+</div>
+</div>
+<div class="mb-6 relative z-10">
+<div class="font-headline-lg-mobile text-on-surface font-semibold">$647,500.35</div>
+<div class="font-label-mono text-label-mono text-error mt-1 flex items-center gap-1"><span class="material-symbols-outlined text-[14px]">trending_down</span> -4.2% (24h)</div>
+</div>
+<div class="w-full h-16 relative z-10">
+<svg class="w-full h-full" preserveaspectratio="none" viewbox="0 0 100 30">
+<defs>
+<lineargradient id="grad3" x1="0%" x2="0%" y1="0%" y2="100%">
+<stop offset="0%" style="stop-color:#2ae500;stop-opacity:0.3"></stop>
+<stop offset="100%" style="stop-color:#2ae500;stop-opacity:0"></stop>
+</lineargradient>
+</defs>
+<path class="sparkline-path" d="M0,15 L10,5 L20,25 L35,10 L50,20 L65,5 L80,15 L90,28 L100,10 L100,30 L0,30 Z" fill="url(#grad3)"></path>
+<path class="sparkline-path" d="M0,15 L10,5 L20,25 L35,10 L50,20 L65,5 L80,15 L90,28 L100,10" fill="none" stroke="#2ae500" stroke-width="1.5" style="filter: drop-shadow(0 0 4px #2ae500);"></path>
+</svg>
+</div>
+</div>
+</div>
+</section>
+</main>
+<!-- BottomNavBar (Mobile Web) -->
+<nav class="md:hidden bg-surface/20 backdrop-blur-2xl docked full-width bottom-0 rounded-t-xl border-t border-primary-container/20 shadow-[0_-10px_30px_rgba(0,240,255,0.15)] fixed bottom-0 w-full flex justify-around items-center h-16 px-margin-mobile z-50">
+<!-- Nexus (Inactive) -->
+<a class="flex flex-col items-center justify-center text-outline grayscale opacity-60 hover:opacity-100 hover:text-primary-fixed animate-pulse-slow active:scale-110 group" href="#">
+<span class="material-symbols-outlined group-hover:text-primary-fixed transition-colors">grid_view</span>
+<span class="font-label-mono text-label-mono mt-1">Nexus</span>
+</a>
+<!-- Vault (Active - Based on "Accounts & Assets") -->
+<a class="flex flex-col items-center justify-center text-primary-fixed-dim drop-shadow-[0_0_8px_rgba(0,219,233,0.8)] relative after:content-[''] after:absolute after:-bottom-1 after:w-1 after:h-1 after:bg-primary-fixed-dim after:rounded-full animate-pulse-slow active:scale-110" href="#">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 1;">account_balance_wallet</span>
+<span class="font-label-mono text-label-mono mt-1">Vault</span>
+</a>
+<!-- Pulse (Inactive) -->
+<a class="flex flex-col items-center justify-center text-outline grayscale opacity-60 hover:opacity-100 hover:text-primary-fixed animate-pulse-slow active:scale-110 group" href="#">
+<span class="material-symbols-outlined group-hover:text-primary-fixed transition-colors">query_stats</span>
+<span class="font-label-mono text-label-mono mt-1">Pulse</span>
+</a>
+<!-- Targets (Inactive) -->
+<a class="flex flex-col items-center justify-center text-outline grayscale opacity-60 hover:opacity-100 hover:text-primary-fixed animate-pulse-slow active:scale-110 group" href="#">
+<span class="material-symbols-outlined group-hover:text-primary-fixed transition-colors">track_changes</span>
+<span class="font-label-mono text-label-mono mt-1">Targets</span>
+</a>
+<!-- Insight (Inactive) -->
+<a class="flex flex-col items-center justify-center text-outline grayscale opacity-60 hover:opacity-100 hover:text-primary-fixed animate-pulse-slow active:scale-110 group" href="#">
+<span class="material-symbols-outlined group-hover:text-primary-fixed transition-colors">candlestick_chart</span>
+<span class="font-label-mono text-label-mono mt-1">Insight</span>
+</a>
+</nav>
+</body></html>

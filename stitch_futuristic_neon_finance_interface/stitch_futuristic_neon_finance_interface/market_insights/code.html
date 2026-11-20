@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>NEURAL FINANCE - Pulse</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700&amp;family=Hanken+Grotesk:wght@400;600&amp;family=JetBrains+Mono:wght@500&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+          darkMode: "class",
+          theme: {
+            extend: {
+              "colors": {
+                      "surface-container-high": "#272a31",
+                      "tertiary-fixed-dim": "#ffabf3",
+                      "surface-bright": "#363940",
+                      "surface-variant": "#32353c",
+                      "tertiary-container": "#ffc9f4",
+                      "surface": "#10131a",
+                      "secondary-fixed-dim": "#2ae500",
+                      "on-error-container": "#ffdad6",
+                      "inverse-primary": "#006970",
+                      "on-secondary-fixed": "#022100",
+                      "surface-container-lowest": "#0b0e14",
+                      "primary-fixed-dim": "#00dbe9",
+                      "on-primary-container": "#006970",
+                      "background": "#10131a",
+                      "surface-tint": "#00dbe9",
+                      "on-tertiary": "#5b005b",
+                      "on-error": "#690005",
+                      "on-tertiary-container": "#a900a9",
+                      "error": "#ffb4ab",
+                      "surface-container": "#1d2026",
+                      "surface-container-low": "#191c22",
+                      "on-secondary-container": "#0f6d00",
+                      "outline-variant": "#3b494b",
+                      "on-tertiary-fixed": "#380038",
+                      "on-surface": "#e1e2eb",
+                      "on-surface-variant": "#b9cacb",
+                      "tertiary": "#fff3f9",
+                      "on-secondary-fixed-variant": "#095300",
+                      "primary-fixed": "#7df4ff",
+                      "secondary-container": "#2ff801",
+                      "primary": "#dbfcff",
+                      "on-tertiary-fixed-variant": "#810081",
+                      "on-background": "#e1e2eb",
+                      "secondary": "#d7ffc5",
+                      "primary-container": "#00f0ff",
+                      "on-primary": "#00363a",
+                      "error-container": "#93000a",
+                      "surface-dim": "#10131a",
+                      "on-primary-fixed-variant": "#004f54",
+                      "secondary-fixed": "#79ff5b",
+                      "inverse-on-surface": "#2e3037",
+                      "outline": "#849495",
+                      "inverse-surface": "#e1e2eb",
+                      "tertiary-fixed": "#ffd7f5",
+                      "on-secondary": "#053900",
+                      "on-primary-fixed": "#002022",
+                      "surface-container-highest": "#32353c"
+              },
+              "borderRadius": {
+                      "DEFAULT": "0.125rem",
+                      "lg": "0.25rem",
+                      "xl": "0.5rem",
+                      "full": "0.75rem"
+              },
+              "spacing": {
+                      "unit": "4px",
+                      "container-max": "1440px",
+                      "margin-desktop": "40px",
+                      "margin-mobile": "16px",
+                      "gutter": "24px"
+              },
+              "fontFamily": {
+                      "label-mono": [
+                              "JetBrains Mono"
+                      ],
+                      "display-lg": [
+                              "Sora"
+                      ],
+                      "headline-lg-mobile": [
+                              "Sora"
+                      ],
+                      "headline-lg": [
+                              "Sora"
+                      ],
+                      "body-md": [
+                              "Hanken Grotesk"
+                      ]
+              },
+              "fontSize": {
+                      "label-mono": [
+                              "12px",
+                              {
+                                      "lineHeight": "16px",
+                                      "letterSpacing": "0.05em",
+                                      "fontWeight": "500"
+                              }
+                      ],
+                      "display-lg": [
+                              "48px",
+                              {
+                                      "lineHeight": "56px",
+                                      "letterSpacing": "-0.02em",
+                                      "fontWeight": "700"
+                              }
+                      ],
+                      "headline-lg-mobile": [
+                              "24px",
+                              {
+                                      "lineHeight": "32px",
+                                      "fontWeight": "600"
+                              }
+                      ],
+                      "headline-lg": [
+                              "32px",
+                              {
+                                      "lineHeight": "40px",
+                                      "fontWeight": "600"
+                              }
+                      ],
+                      "body-md": [
+                              "16px",
+                              {
+                                      "lineHeight": "24px",
+                                      "fontWeight": "400"
+                              }
+                      ]
+              }
+            },
+          },
+        }
+    </script>
+<style>
+        body {
+            background-color: theme('colors.background');
+            color: theme('colors.on-background');
+            font-family: theme('fontFamily.body-md');
+            overflow-x: hidden;
+        }
+        
+        .glass-panel {
+            background: rgba(54, 57, 64, 0.15);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border-top: 1px solid theme('colors.primary-fixed-dim');
+            box-shadow: 0 4px 30px rgba(0, 0, 0, 0.1);
+        }
+
+        .neon-glow {
+            text-shadow: 0 0 10px theme('colors.primary-fixed-dim'), 0 0 20px theme('colors.primary-fixed-dim');
+        }
+
+        .chart-grid {
+            background-image: 
+                linear-gradient(to right, rgba(132, 148, 149, 0.05) 1px, transparent 1px),
+                linear-gradient(to bottom, rgba(132, 148, 149, 0.05) 1px, transparent 1px);
+            background-size: 20px 20px;
+        }
+
+        .ticker-wrap {
+            width: 100%;
+            overflow: hidden;
+            background-color: theme('colors.surface-container');
+            border-top: 1px solid rgba(0, 219, 233, 0.2);
+            border-bottom: 1px solid rgba(0, 219, 233, 0.2);
+        }
+        
+        .ticker {
+            display: inline-block;
+            white-space: nowrap;
+            animation: ticker 20s linear infinite;
+        }
+        
+        @keyframes ticker {
+            0% { transform: translate3d(0, 0, 0); }
+            100% { transform: translate3d(-50%, 0, 0); }
+        }
+
+        .ticker-item {
+            display: inline-block;
+            padding: 0 2rem;
+            font-family: theme('fontFamily.label-mono');
+            font-size: theme('fontSize.label-mono[0]');
+        }
+        
+        .up-trend { color: theme('colors.secondary-fixed-dim'); }
+        .down-trend { color: theme('colors.tertiary-fixed-dim'); }
+
+        .rotating-poly {
+            animation: rotate3d 15s linear infinite;
+            transform-style: preserve-3d;
+        }
+
+        @keyframes rotate3d {
+            from { transform: rotateX(0deg) rotateY(0deg); }
+            to { transform: rotateX(360deg) rotateY(360deg); }
+        }
+    </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="min-h-screen flex flex-col pb-24 md:pb-0 pt-20">
+<!-- TopAppBar -->
+<header class="fixed top-0 w-full z-50 bg-surface/10 backdrop-blur-xl border-b border-outline-variant/30 shadow-[0_0_40px_rgba(0,0,0,0.5)]">
+<div class="flex justify-between items-center px-margin-mobile py-unit w-full">
+<div class="flex items-center gap-4">
+<div class="w-10 h-10 rounded-full overflow-hidden border border-primary-fixed-dim shadow-[0_0_15px_rgba(0,219,233,0.3)]">
+<img alt="User Profile" class="w-full h-full object-cover" src="https://lh3.googleusercontent.com/aida-public/AB6AXuB7xdtfkfAlLJB1ZX9ZcVKSj8AA9R-aJ0rb_lEgxH07xT11NYHt-6agKYrY9k9iwGbVbWO_D1MQ6oecTgNaUCD7m0TRgnBIduKoYy2uq02JupPaou-TQBhZ2DOjN0WIPKE8i-RJa5S0N-xfEzWmBZjYcyvwEZjOnpIOJAVW7dhYqO0nzFvAM48xvO9O1HpFwTJ2peIEcCMmxxW4dMM3IYpUcH3zmaku0wQiFGW7fig1ufIBWkxDc6aq1oxOx-o0isTxW-xvb5KYXih6"/>
+</div>
+<h1 class="font-display-lg text-headline-lg-mobile font-bold tracking-widest text-primary-fixed-dim drop-shadow-[0_0_15px_rgba(0,219,233,0.5)]">NEURAL FINANCE</h1>
+</div>
+<!-- Desktop Nav (Hidden on Mobile) -->
+<nav class="hidden md:flex items-center gap-8">
+<a class="text-on-surface-variant font-label-mono text-label-mono hover:text-primary-fixed hover:bg-surface-bright/20 transition-all duration-300 px-3 py-2 rounded" href="#">Nexus</a>
+<a class="text-on-surface-variant font-label-mono text-label-mono hover:text-primary-fixed hover:bg-surface-bright/20 transition-all duration-300 px-3 py-2 rounded" href="#">Vault</a>
+<a class="text-primary-fixed-dim font-label-mono text-label-mono relative after:content-[''] after:absolute after:-bottom-1 after:w-full after:h-0.5 after:bg-primary-fixed-dim hover:bg-surface-bright/20 transition-all duration-300 px-3 py-2 rounded drop-shadow-[0_0_8px_rgba(0,219,233,0.8)]" href="#">Pulse</a>
+<a class="text-on-surface-variant font-label-mono text-label-mono hover:text-primary-fixed hover:bg-surface-bright/20 transition-all duration-300 px-3 py-2 rounded" href="#">Targets</a>
+<a class="text-on-surface-variant font-label-mono text-label-mono hover:text-primary-fixed hover:bg-surface-bright/20 transition-all duration-300 px-3 py-2 rounded" href="#">Insight</a>
+</nav>
+<button class="text-primary-fixed-dim hover:bg-surface-bright/20 transition-all duration-300 p-2 rounded-full scale-95 active:scale-90 transition-transform">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 1;">notifications_active</span>
+</button>
+</div>
+</header>
+<!-- Main Content Canvas -->
+<main class="flex-grow w-full max-w-container-max mx-auto px-margin-mobile md:px-margin-desktop py-gutter flex flex-col gap-gutter">
+<!-- Top Row: Overview & Poly Visualizer -->
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-gutter">
+<!-- Market Overview Chart -->
+<div class="lg:col-span-2 glass-panel rounded-xl p-6 relative overflow-hidden">
+<div class="absolute inset-0 chart-grid opacity-20 pointer-events-none"></div>
+<div class="flex justify-between items-center mb-6 relative z-10">
+<div>
+<h2 class="font-headline-lg-mobile text-on-surface">Global Liquidity Pulse</h2>
+<p class="font-label-mono text-label-mono text-on-surface-variant">VOL: 4.2B | 24H</p>
+</div>
+<div class="flex gap-2">
+<button class="px-3 py-1 font-label-mono text-label-mono text-primary-fixed-dim border border-primary-fixed-dim/50 rounded hover:bg-primary-fixed-dim/10 transition-colors">1H</button>
+<button class="px-3 py-1 font-label-mono text-label-mono text-on-surface-variant border border-outline-variant rounded hover:text-primary-fixed-dim hover:border-primary-fixed-dim/50 transition-colors">1D</button>
+<button class="px-3 py-1 font-label-mono text-label-mono text-on-surface-variant border border-outline-variant rounded hover:text-primary-fixed-dim hover:border-primary-fixed-dim/50 transition-colors">1W</button>
+</div>
+</div>
+<!-- SVG Line Chart Mockup -->
+<div class="h-64 w-full relative z-10">
+<svg class="w-full h-full preserve-aspect-ratio=" none""="" viewbox="0 0 800 200">
+<defs>
+<lineargradient id="lineGrad" x1="0%" x2="100%" y1="0%" y2="0%">
+<stop offset="0%" stop-color="#00dbe9"></stop>
+<stop offset="50%" stop-color="#7df4ff"></stop>
+<stop offset="100%" stop-color="#2ae500"></stop>
+</lineargradient>
+<filter id="glow">
+<fegaussianblur result="coloredBlur" stddeviation="4"></fegaussianblur>
+<femerge>
+<femergenode in="coloredBlur"></femergenode>
+<femergenode in="SourceGraphic"></femergenode>
+</femerge>
+</filter>
+</defs>
+<!-- Grid Lines -->
+<path d="M0,50 L800,50 M0,100 L800,100 M0,150 L800,150" stroke="#3b494b" stroke-dasharray="4,4" stroke-width="0.5"></path>
+<!-- The Line -->
+<path d="M0,120 Q50,180 100,100 T200,80 T300,150 T400,60 T500,110 T600,40 T700,90 T800,30" fill="none" filter="url(#glow)" stroke="url(#lineGrad)" stroke-width="3"></path>
+<!-- Data Points -->
+<circle cx="200" cy="80" fill="#10131a" r="4" stroke="#00dbe9" stroke-width="2"></circle>
+<circle cx="400" cy="60" fill="#10131a" r="4" stroke="#7df4ff" stroke-width="2"></circle>
+<circle cx="600" cy="40" fill="#10131a" r="4" stroke="#2ae500" stroke-width="2"></circle>
+</svg>
+</div>
+</div>
+<!-- Asset Visualizer (Low Poly) -->
+<div class="glass-panel rounded-xl p-6 flex flex-col items-center justify-center relative overflow-hidden">
+<div class="absolute inset-0 bg-gradient-to-b from-primary-fixed-dim/5 to-transparent pointer-events-none"></div>
+<h3 class="font-headline-lg-mobile text-on-surface mb-2 z-10 w-full text-left">Asset Matrix</h3>
+<p class="font-label-mono text-label-mono text-secondary-fixed-dim w-full text-left mb-8">+12.4% Optimal</p>
+<!-- CSS 3D Polyhedron Representation -->
+<div class="w-48 h-48 relative perspective-1000 z-10 flex items-center justify-center">
+<div class="rotating-poly w-32 h-32 relative">
+<!-- Simplified representation using overlapping rotated divs with gradients -->
+<div class="absolute inset-0 bg-gradient-to-tr from-primary-fixed-dim/40 to-transparent border border-primary-fixed-dim/60 shadow-[0_0_20px_rgba(0,219,233,0.3)] transform rotate-45 skew-x-12"></div>
+<div class="absolute inset-0 bg-gradient-to-tl from-secondary-fixed-dim/30 to-transparent border border-secondary-fixed-dim/50 shadow-[0_0_20px_rgba(42,229,0,0.2)] transform rotate-12 skew-y-12"></div>
+<div class="absolute inset-0 bg-gradient-to-br from-tertiary-fixed-dim/20 to-transparent border border-tertiary-fixed-dim/40 transform -rotate-12"></div>
+</div>
+</div>
+</div>
+</div>
+<!-- Middle Row: Candlesticks & Top Movers -->
+<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-gutter">
+<!-- Top Movers -->
+<div class="glass-panel rounded-xl p-6 flex flex-col gap-4">
+<h3 class="font-headline-lg-mobile text-on-surface mb-2">Network Vectors</h3>
+<div class="flex items-center justify-between p-3 rounded-lg bg-surface-container-low hover:bg-surface-bright/20 transition-colors border border-outline-variant/30">
+<div class="flex items-center gap-3">
+<div class="w-8 h-8 rounded bg-primary-fixed-dim/20 flex items-center justify-center text-primary-fixed-dim font-bold">N</div>
+<span class="font-body-md text-on-surface">NEUR</span>
+</div>
+<div class="text-right">
+<div class="font-label-mono text-label-mono text-on-surface">142.50</div>
+<div class="font-label-mono text-label-mono text-secondary-fixed-dim">+4.2%</div>
+</div>
+</div>
+<div class="flex items-center justify-between p-3 rounded-lg bg-surface-container-low hover:bg-surface-bright/20 transition-colors border border-outline-variant/30">
+<div class="flex items-center gap-3">
+<div class="w-8 h-8 rounded bg-tertiary-fixed-dim/20 flex items-center justify-center text-tertiary-fixed-dim font-bold">S</div>
+<span class="font-body-md text-on-surface">SYNX</span>
+</div>
+<div class="text-right">
+<div class="font-label-mono text-label-mono text-on-surface">89.21</div>
+<div class="font-label-mono text-label-mono text-tertiary-fixed-dim">-1.8%</div>
+</div>
+</div>
+<div class="flex items-center justify-between p-3 rounded-lg bg-surface-container-low hover:bg-surface-bright/20 transition-colors border border-outline-variant/30">
+<div class="flex items-center gap-3">
+<div class="w-8 h-8 rounded bg-secondary-fixed-dim/20 flex items-center justify-center text-secondary-fixed-dim font-bold">Q</div>
+<span class="font-body-md text-on-surface">QNTM</span>
+</div>
+<div class="text-right">
+<div class="font-label-mono text-label-mono text-on-surface">310.05</div>
+<div class="font-label-mono text-label-mono text-secondary-fixed-dim">+8.7%</div>
+</div>
+</div>
+</div>
+<!-- Candlestick Chart Area -->
+<div class="lg:col-span-2 glass-panel rounded-xl p-6 relative overflow-hidden">
+<div class="flex justify-between items-center mb-6">
+<h3 class="font-headline-lg-mobile text-on-surface">Price Action Matrix</h3>
+<div class="flex gap-4">
+<span class="flex items-center gap-1 font-label-mono text-label-mono text-secondary-fixed-dim">
+<span class="w-2 h-2 rounded-full bg-secondary-fixed-dim shadow-[0_0_5px_#2ae500]"></span> Volatility Low
+                        </span>
+</div>
+</div>
+<!-- Mock Candlesticks -->
+<div class="h-48 w-full flex items-end justify-around gap-2 px-4 relative z-10 border-b border-outline-variant/50 pb-4">
+<!-- Up Candle -->
+<div class="relative flex flex-col items-center group w-4">
+<div class="absolute top-4 bottom-2 w-[1px] bg-secondary-fixed-dim/50"></div>
+<div class="w-full h-16 bg-secondary-fixed-dim border border-secondary-fixed-dim shadow-[0_0_10px_rgba(42,229,0,0.3)] z-10 group-hover:shadow-[0_0_20px_rgba(42,229,0,0.6)] transition-shadow"></div>
+</div>
+<!-- Down Candle -->
+<div class="relative flex flex-col items-center group w-4 mb-8">
+<div class="absolute -top-4 bottom-8 w-[1px] bg-tertiary-fixed-dim/50"></div>
+<div class="w-full h-24 bg-tertiary-fixed-dim/20 border border-tertiary-fixed-dim shadow-[0_0_10px_rgba(255,171,243,0.2)] z-10 backdrop-blur-sm"></div>
+</div>
+<!-- Up Candle -->
+<div class="relative flex flex-col items-center group w-4 mb-4">
+<div class="absolute top-8 bottom-0 w-[1px] bg-secondary-fixed-dim/50"></div>
+<div class="w-full h-12 bg-secondary-fixed-dim border border-secondary-fixed-dim shadow-[0_0_10px_rgba(42,229,0,0.3)] z-10"></div>
+</div>
+<!-- Up Candle -->
+<div class="relative flex flex-col items-center group w-4 mb-12">
+<div class="absolute top-2 bottom-4 w-[1px] bg-secondary-fixed-dim/50"></div>
+<div class="w-full h-20 bg-secondary-fixed-dim border border-secondary-fixed-dim shadow-[0_0_10px_rgba(42,229,0,0.3)] z-10"></div>
+</div>
+<!-- Down Candle -->
+<div class="relative flex flex-col items-center group w-4 mb-10">
+<div class="absolute top-0 bottom-12 w-[1px] bg-tertiary-fixed-dim/50"></div>
+<div class="w-full h-10 bg-tertiary-fixed-dim/20 border border-tertiary-fixed-dim shadow-[0_0_10px_rgba(255,171,243,0.2)] z-10 backdrop-blur-sm"></div>
+</div>
+<!-- Up Candle -->
+<div class="relative flex flex-col items-center group w-4 mb-6">
+<div class="absolute top-6 bottom-2 w-[1px] bg-secondary-fixed-dim/50"></div>
+<div class="w-full h-24 bg-secondary-fixed-dim border border-secondary-fixed-dim shadow-[0_0_10px_rgba(42,229,0,0.3)] z-10"></div>
+</div>
+</div>
+</div>
+</div>
+<!-- Bottom Data Grid Area (to take up remaining space if needed) -->
+<div class="grid grid-cols-1 md:grid-cols-4 gap-gutter mb-8">
+<div class="glass-panel rounded-xl p-4 flex flex-col items-center justify-center">
+<div class="w-16 h-16 rounded-full border-4 border-primary-fixed-dim/20 flex items-center justify-center relative">
+<svg class="absolute inset-0 w-full h-full transform -rotate-90">
+<circle class="drop-shadow-[0_0_5px_rgba(0,219,233,0.8)]" cx="32" cy="32" fill="none" r="28" stroke="#00dbe9" stroke-dasharray="175" stroke-dashoffset="40" stroke-width="4"></circle>
+</svg>
+<span class="font-label-mono text-on-surface">75%</span>
+</div>
+<span class="mt-2 font-label-mono text-label-mono text-on-surface-variant uppercase">Flow Rate</span>
+</div>
+<div class="glass-panel rounded-xl p-4 flex flex-col items-center justify-center">
+<div class="w-16 h-16 rounded-full border-4 border-secondary-fixed-dim/20 flex items-center justify-center relative">
+<svg class="absolute inset-0 w-full h-full transform -rotate-90">
+<circle class="drop-shadow-[0_0_5px_rgba(42,229,0,0.8)]" cx="32" cy="32" fill="none" r="28" stroke="#2ae500" stroke-dasharray="175" stroke-dashoffset="80" stroke-width="4"></circle>
+</svg>
+<span class="font-label-mono text-on-surface">45%</span>
+</div>
+<span class="mt-2 font-label-mono text-label-mono text-on-surface-variant uppercase">Node Sync</span>
+</div>
+<div class="glass-panel rounded-xl p-4 flex flex-col items-center justify-center md:col-span-2">
+<h4 class="font-label-mono text-on-surface mb-2 self-start">Signal Integrity</h4>
+<div class="w-full h-2 bg-surface-container-high rounded-full overflow-hidden mt-4">
+<div class="h-full bg-gradient-to-r from-primary-fixed-dim to-secondary-fixed-dim w-3/4 shadow-[0_0_10px_#00dbe9]"></div>
+</div>
+<div class="w-full flex justify-between mt-2 font-label-mono text-label-mono text-on-surface-variant">
+<span>SYS_01</span>
+<span class="text-primary-fixed-dim">Optimal</span>
+</div>
+</div>
+</div>
+</main>
+<!-- Rolling Ticker -->
+<div class="fixed bottom-16 md:bottom-0 w-full z-40">
+<div class="ticker-wrap py-2">
+<div class="ticker">
+<div class="ticker-item"><span class="text-on-surface">BTC/USD</span> <span class="up-trend">64,230.12 ▲</span></div>
+<div class="ticker-item"><span class="text-on-surface">ETH/USD</span> <span class="down-trend">3,450.88 ▼</span></div>
+<div class="ticker-item"><span class="text-on-surface">SOL/USD</span> <span class="up-trend">145.20 ▲</span></div>
+<div class="ticker-item"><span class="text-on-surface">NEUR/IDX</span> <span class="up-trend">89.44 ▲</span></div>
+<div class="ticker-item"><span class="text-on-surface">QNTM/NET</span> <span class="down-trend">12.05 ▼</span></div>
+<!-- Duplicate for seamless loop -->
+<div class="ticker-item"><span class="text-on-surface">BTC/USD</span> <span class="up-trend">64,230.12 ▲</span></div>
+<div class="ticker-item"><span class="text-on-surface">ETH/USD</span> <span class="down-trend">3,450.88 ▼</span></div>
+<div class="ticker-item"><span class="text-on-surface">SOL/USD</span> <span class="up-trend">145.20 ▲</span></div>
+</div>
+</div>
+</div>
+<!-- BottomNavBar (Mobile Only) -->
+<nav class="md:hidden fixed bottom-0 w-full flex justify-around items-center h-16 px-margin-mobile z-50 bg-surface/20 backdrop-blur-2xl border-t border-primary-container/20 shadow-[0_-10px_30px_rgba(0,240,255,0.15)] rounded-t-xl">
+<a class="flex flex-col items-center justify-center text-outline grayscale opacity-60 hover:opacity-100 hover:text-primary-fixed animate-pulse-slow active:scale-110" href="#">
+<span class="material-symbols-outlined mb-1">grid_view</span>
+<span class="font-label-mono text-label-mono">Nexus</span>
+</a>
+<a class="flex flex-col items-center justify-center text-outline grayscale opacity-60 hover:opacity-100 hover:text-primary-fixed animate-pulse-slow active:scale-110" href="#">
+<span class="material-symbols-outlined mb-1">account_balance_wallet</span>
+<span class="font-label-mono text-label-mono">Vault</span>
+</a>
+<a class="flex flex-col items-center justify-center text-primary-fixed-dim drop-shadow-[0_0_8px_rgba(0,219,233,0.8)] relative after:content-[''] after:absolute after:-bottom-1 after:w-1 after:h-1 after:bg-primary-fixed-dim after:rounded-full animate-pulse-slow active:scale-110" href="#">
+<span class="material-symbols-outlined mb-1" style="font-variation-settings: 'FILL' 1;">query_stats</span>
+<span class="font-label-mono text-label-mono">Pulse</span>
+</a>
+<a class="flex flex-col items-center justify-center text-outline grayscale opacity-60 hover:opacity-100 hover:text-primary-fixed animate-pulse-slow active:scale-110" href="#">
+<span class="material-symbols-outlined mb-1">track_changes</span>
+<span class="font-label-mono text-label-mono">Targets</span>
+</a>
+<a class="flex flex-col items-center justify-center text-outline grayscale opacity-60 hover:opacity-100 hover:text-primary-fixed animate-pulse-slow active:scale-110" href="#">
+<span class="material-symbols-outlined mb-1">candlestick_chart</span>
+<span class="font-label-mono text-label-mono">Insight</span>
+</a>
+</nav>
+</body></html>

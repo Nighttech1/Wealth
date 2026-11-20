@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Transactions - Neural Finance</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700&amp;family=JetBrains+Mono:wght@500&amp;family=Hanken+Grotesk:wght@400&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    "colors": {
+                        "surface-container-high": "#272a31",
+                        "tertiary-fixed-dim": "#ffabf3",
+                        "surface-bright": "#363940",
+                        "surface-variant": "#32353c",
+                        "tertiary-container": "#ffc9f4",
+                        "surface": "#10131a",
+                        "secondary-fixed-dim": "#2ae500",
+                        "on-error-container": "#ffdad6",
+                        "inverse-primary": "#006970",
+                        "on-secondary-fixed": "#022100",
+                        "surface-container-lowest": "#0b0e14",
+                        "primary-fixed-dim": "#00dbe9",
+                        "on-primary-container": "#006970",
+                        "background": "#10131a",
+                        "surface-tint": "#00dbe9",
+                        "on-tertiary": "#5b005b",
+                        "on-error": "#690005",
+                        "on-tertiary-container": "#a900a9",
+                        "error": "#ffb4ab",
+                        "surface-container": "#1d2026",
+                        "surface-container-low": "#191c22",
+                        "on-secondary-container": "#0f6d00",
+                        "outline-variant": "#3b494b",
+                        "on-tertiary-fixed": "#380038",
+                        "on-surface": "#e1e2eb",
+                        "on-surface-variant": "#b9cacb",
+                        "tertiary": "#fff3f9",
+                        "on-secondary-fixed-variant": "#095300",
+                        "primary-fixed": "#7df4ff",
+                        "secondary-container": "#2ff801",
+                        "primary": "#dbfcff",
+                        "on-tertiary-fixed-variant": "#810081",
+                        "on-background": "#e1e2eb",
+                        "secondary": "#d7ffc5",
+                        "primary-container": "#00f0ff",
+                        "on-primary": "#00363a",
+                        "error-container": "#93000a",
+                        "surface-dim": "#10131a",
+                        "on-primary-fixed-variant": "#004f54",
+                        "secondary-fixed": "#79ff5b",
+                        "inverse-on-surface": "#2e3037",
+                        "outline": "#849495",
+                        "inverse-surface": "#e1e2eb",
+                        "tertiary-fixed": "#ffd7f5",
+                        "on-secondary": "#053900",
+                        "on-primary-fixed": "#002022",
+                        "surface-container-highest": "#32353c"
+                    },
+                    "borderRadius": {
+                        "DEFAULT": "0.125rem",
+                        "lg": "0.25rem",
+                        "xl": "0.5rem",
+                        "full": "0.75rem"
+                    },
+                    "spacing": {
+                        "unit": "4px",
+                        "container-max": "1440px",
+                        "margin-desktop": "40px",
+                        "margin-mobile": "16px",
+                        "gutter": "24px"
+                    },
+                    "fontFamily": {
+                        "label-mono": ["JetBrains Mono"],
+                        "display-lg": ["Sora"],
+                        "headline-lg-mobile": ["Sora"],
+                        "headline-lg": ["Sora"],
+                        "body-md": ["Hanken Grotesk"]
+                    },
+                    "fontSize": {
+                        "label-mono": ["12px", { "lineHeight": "16px", "letterSpacing": "0.05em", "fontWeight": "500" }],
+                        "display-lg": ["48px", { "lineHeight": "56px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+                        "headline-lg-mobile": ["24px", { "lineHeight": "32px", "fontWeight": "600" }],
+                        "headline-lg": ["32px", { "lineHeight": "40px", "fontWeight": "600" }],
+                        "body-md": ["16px", { "lineHeight": "24px", "fontWeight": "400" }]
+                    }
+                }
+            }
+        }
+    </script>
+<style>
+        body {
+            background-color: #10131a; /* bg-background */
+            color: #e1e2eb; /* text-on-background */
+            font-family: 'Hanken Grotesk', sans-serif;
+            overflow-x: hidden;
+        }
+
+        /* Glassmorphism & Neon Utilities */
+        .glass-panel {
+            background: rgba(29, 32, 38, 0.4); /* surface-container */
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border: 1px solid rgba(0, 219, 233, 0.1);
+        }
+
+        .glass-card {
+            background: rgba(50, 53, 60, 0.2); /* surface-variant */
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border-top: 1px solid rgba(0, 219, 233, 0.3); /* subtle teal top border */
+        }
+
+        .neon-glow-primary {
+            text-shadow: 0 0 10px rgba(0, 219, 233, 0.6), 0 0 20px rgba(0, 219, 233, 0.4);
+        }
+
+        .neon-glow-success {
+            text-shadow: 0 0 10px rgba(42, 229, 0, 0.6), 0 0 20px rgba(42, 229, 0, 0.4);
+        }
+        
+        .neon-glow-expense {
+            text-shadow: 0 0 10px rgba(255, 171, 243, 0.6), 0 0 20px rgba(255, 171, 243, 0.4);
+        }
+
+        .neon-border-focus:focus-within {
+            border-bottom-color: #2ae500;
+            box-shadow: 0 2px 15px rgba(42, 229, 0, 0.3);
+        }
+
+        /* Chart placeholder gradients */
+        .chart-gradient-area {
+            background: linear-gradient(180deg, rgba(0, 240, 255, 0.3) 0%, rgba(0, 240, 255, 0) 100%);
+        }
+        
+        .chart-line {
+            height: 2px;
+            background: #00f0ff;
+            box-shadow: 0 0 10px #00f0ff, 0 0 20px #00f0ff;
+        }
+
+        /* Hide scrollbar for clean UI */
+        ::-webkit-scrollbar {
+            display: none;
+        }
+        
+        /* Grid background pattern */
+        .grid-bg {
+            background-size: 40px 40px;
+            background-image: 
+                linear-gradient(to right, rgba(59, 73, 75, 0.1) 1px, transparent 1px),
+                linear-gradient(to bottom, rgba(59, 73, 75, 0.1) 1px, transparent 1px);
+        }
+    </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-background text-on-background min-h-screen flex flex-col relative grid-bg pb-24 md:pb-0 pt-20">
+<!-- Ambient background glows -->
+<div class="fixed top-[10%] left-[20%] w-[300px] h-[300px] rounded-full bg-primary-container opacity-5 blur-[100px] pointer-events-none z-0"></div>
+<div class="fixed bottom-[20%] right-[10%] w-[400px] h-[400px] rounded-full bg-tertiary-container opacity-5 blur-[120px] pointer-events-none z-0"></div>
+<!-- TopAppBar -->
+<header class="fixed top-0 w-full z-50 bg-surface/10 backdrop-blur-xl border-b border-outline-variant/30 shadow-[0_0_40px_rgba(0,0,0,0.5)]">
+<div class="flex justify-between items-center px-margin-mobile md:px-margin-desktop py-unit w-full h-16 max-w-container-max mx-auto">
+<!-- Leading Avatar -->
+<div class="flex-shrink-0 cursor-pointer hover:bg-surface-bright/20 transition-all duration-300 rounded-full p-1 scale-95 active:scale-90">
+<img alt="User profile biometric sensor image" class="w-10 h-10 rounded-full border border-primary-fixed-dim/50 shadow-[0_0_10px_rgba(0,219,233,0.3)] object-cover" data-alt="A futuristic, high-resolution close-up portrait of a user serving as a biometric sensor profile image. The image is bathed in soft, cool blue and cyan neon lighting, creating a modern, tech-forward aesthetic. The mood is secure and advanced, fitting for a cutting-edge financial platform interface." src="https://lh3.googleusercontent.com/aida-public/AB6AXuDvRIORoRV7fTqyxUjolmSvLkgBiUUqAEbo-Qyo8eAVcaSTflc_zKaXHMiMgdy8Lpib_QJzbDFukfxkwqJpHT0Jcg5qBZoRc2L1JFEGfioDOKKaeaL9gk1Wkdpx3SROANcw7HhkmkTeh5hmIGYCy01MvVa_OeoFTqScfmWmAodPelEJ7Lj-19V9FmoICggA6_WfieLJ5_UUKOBooadOJ4TIJrXnS_6f_i-4oZQwXEF4XIV9bBQWHHs5_ENSvUD0wKfIY9oW961RxN2t"/>
+</div>
+<!-- Headline -->
+<div class="flex-grow flex justify-center">
+<h1 class="font-display-lg text-headline-lg-mobile md:text-headline-lg font-bold tracking-widest text-primary-fixed-dim drop-shadow-[0_0_15px_rgba(0,219,233,0.5)]">
+                    NEURAL FINANCE
+                </h1>
+</div>
+<!-- Trailing Icon -->
+<div class="flex-shrink-0 cursor-pointer text-on-surface-variant hover:bg-surface-bright/20 transition-all duration-300 rounded-full p-2 scale-95 active:scale-90">
+<span class="material-symbols-outlined" data-icon="notifications_active" style="font-variation-settings: 'FILL' 1;">notifications_active</span>
+</div>
+</div>
+</header>
+<!-- Main Content Canvas -->
+<main class="flex-grow z-10 w-full max-w-container-max mx-auto px-margin-mobile md:px-margin-desktop space-y-gutter mt-6">
+<!-- Header & Search Section -->
+<section class="space-y-4">
+<h2 class="font-headline-lg-mobile md:font-headline-lg text-headline-lg-mobile md:text-headline-lg text-primary-fixed neon-glow-primary">Pulse Activity</h2>
+<!-- Search Bar -->
+<div class="relative w-full md:w-1/2 glass-panel rounded-xl flex items-center px-4 py-3 border-b border-b-transparent neon-border-focus transition-all duration-300">
+<span class="material-symbols-outlined text-outline mr-3" data-icon="search">search</span>
+<input class="bg-transparent border-none w-full text-body-md font-body-md text-on-surface placeholder:text-outline focus:ring-0 outline-none" placeholder="Trace transaction..." type="text"/>
+<span class="material-symbols-outlined text-outline ml-3 cursor-pointer hover:text-primary-fixed transition-colors" data-icon="tune">tune</span>
+</div>
+</section>
+<!-- Trend Graph Section -->
+<section class="glass-card rounded-xl p-6 relative overflow-hidden h-64 md:h-80 flex flex-col justify-between group">
+<div class="absolute inset-0 chart-gradient-area opacity-50 z-0 mix-blend-screen"></div>
+<div class="relative z-10 flex justify-between items-start mb-4">
+<div>
+<h3 class="font-label-mono text-label-mono text-outline mb-1 uppercase tracking-wider">Velocity Flow</h3>
+<div class="flex items-baseline space-x-2">
+<span class="font-headline-lg-mobile md:font-headline-lg text-headline-lg-mobile md:text-headline-lg font-bold text-on-surface">45,920</span>
+<span class="text-label-mono font-label-mono text-secondary-fixed-dim neon-glow-success">+12.4%</span>
+</div>
+</div>
+<div class="flex space-x-2">
+<button class="px-3 py-1 rounded-full bg-surface-bright/50 border border-outline-variant text-label-mono font-label-mono text-on-surface-variant hover:text-primary hover:border-primary-container transition-all">1W</button>
+<button class="px-3 py-1 rounded-full bg-primary-container/20 border border-primary-container text-label-mono font-label-mono text-primary-fixed shadow-[0_0_10px_rgba(0,240,255,0.2)]">1M</button>
+<button class="px-3 py-1 rounded-full bg-surface-bright/50 border border-outline-variant text-label-mono font-label-mono text-on-surface-variant hover:text-primary hover:border-primary-container transition-all">3M</button>
+</div>
+</div>
+<!-- Simulated SVG Chart -->
+<div class="relative w-full h-full z-10 flex items-end">
+<svg class="w-full h-full preserve-3d" preserveaspectratio="none" viewbox="0 0 1000 200">
+<defs>
+<lineargradient id="glowLine" x1="0%" x2="100%" y1="0%" y2="0%">
+<stop offset="0%" stop-color="#00dbe9" stop-opacity="0.2"></stop>
+<stop offset="50%" stop-color="#00dbe9" stop-opacity="1"></stop>
+<stop offset="100%" stop-color="#00dbe9" stop-opacity="0.2"></stop>
+</lineargradient>
+<filter height="140%" id="neonGlow" width="140%" x="-20%" y="-20%">
+<fegaussianblur result="blur" stddeviation="8"></fegaussianblur>
+<femerge>
+<femergenode in="blur"></femergenode>
+<femergenode in="SourceGraphic"></femergenode>
+</femerge>
+</filter>
+</defs>
+<path d="M0,150 Q50,180 100,100 T200,120 T300,50 T400,140 T500,80 T600,160 T700,60 T800,110 T900,40 T1000,90" fill="none" filter="url(#neonGlow)" stroke="url(#glowLine)" stroke-width="3"></path>
+<!-- Data Points -->
+<circle cx="300" cy="50" fill="#fff" filter="url(#neonGlow)" r="4"></circle>
+<circle cx="700" cy="60" fill="#fff" filter="url(#neonGlow)" r="4"></circle>
+<circle cx="900" cy="40" fill="#fff" filter="url(#neonGlow)" r="4"></circle>
+</svg>
+</div>
+<div class="relative z-10 flex justify-between mt-2 border-t border-outline-variant/30 pt-2 font-label-mono text-label-mono text-outline opacity-60">
+<span>01</span><span>05</span><span>10</span><span>15</span><span>20</span><span>25</span><span>30</span>
+</div>
+</section>
+<!-- Transactions List -->
+<section class="space-y-4 pb-10">
+<h3 class="font-label-mono text-label-mono text-outline uppercase tracking-widest border-b border-outline-variant/30 pb-2 mb-4">Recent Nodes</h3>
+<div class="space-y-3">
+<!-- Income Transaction -->
+<div class="glass-panel rounded-lg p-4 flex items-center justify-between hover:bg-surface-bright/30 transition-colors cursor-pointer group">
+<div class="flex items-center space-x-4">
+<div class="w-12 h-12 rounded-full bg-secondary-container/10 border border-secondary-fixed/30 flex items-center justify-center shadow-[0_0_15px_rgba(42,229,0,0.1)] group-hover:shadow-[0_0_20px_rgba(42,229,0,0.3)] transition-shadow">
+<span class="material-symbols-outlined text-secondary-fixed-dim" data-icon="work">work</span>
+</div>
+<div>
+<p class="font-body-md text-body-md text-on-surface font-medium">Salary Deposit</p>
+<p class="font-label-mono text-label-mono text-outline">Neural Corp • 10:42 AM</p>
+</div>
+</div>
+<div class="text-right">
+<p class="font-headline-lg-mobile text-[18px] text-secondary-fixed-dim neon-glow-success font-semibold">+8,250.00</p>
+<p class="font-label-mono text-label-mono text-secondary/50">Completed</p>
+</div>
+</div>
+<!-- Expense Transaction -->
+<div class="glass-panel rounded-lg p-4 flex items-center justify-between hover:bg-surface-bright/30 transition-colors cursor-pointer group">
+<div class="flex items-center space-x-4">
+<div class="w-12 h-12 rounded-full bg-tertiary-container/10 border border-tertiary-fixed-dim/30 flex items-center justify-center shadow-[0_0_15px_rgba(255,171,243,0.1)] group-hover:shadow-[0_0_20px_rgba(255,171,243,0.3)] transition-shadow">
+<span class="material-symbols-outlined text-tertiary-fixed-dim" data-icon="shopping_cart">shopping_cart</span>
+</div>
+<div>
+<p class="font-body-md text-body-md text-on-surface font-medium">Provisions</p>
+<p class="font-label-mono text-label-mono text-outline">Sector 4 Market • Yesterday</p>
+</div>
+</div>
+<div class="text-right">
+<p class="font-headline-lg-mobile text-[18px] text-tertiary-fixed-dim neon-glow-expense font-semibold">-145.20</p>
+<p class="font-label-mono text-label-mono text-tertiary/50">Processed</p>
+</div>
+</div>
+<!-- Expense Transaction -->
+<div class="glass-panel rounded-lg p-4 flex items-center justify-between hover:bg-surface-bright/30 transition-colors cursor-pointer group">
+<div class="flex items-center space-x-4">
+<div class="w-12 h-12 rounded-full bg-tertiary-container/10 border border-tertiary-fixed-dim/30 flex items-center justify-center shadow-[0_0_15px_rgba(255,171,243,0.1)] group-hover:shadow-[0_0_20px_rgba(255,171,243,0.3)] transition-shadow">
+<span class="material-symbols-outlined text-tertiary-fixed-dim" data-icon="bolt">bolt</span>
+</div>
+<div>
+<p class="font-body-md text-body-md text-on-surface font-medium">Energy Grid Hub</p>
+<p class="font-label-mono text-label-mono text-outline">Utility • Oct 24</p>
+</div>
+</div>
+<div class="text-right">
+<p class="font-headline-lg-mobile text-[18px] text-tertiary-fixed-dim neon-glow-expense font-semibold">-89.50</p>
+<p class="font-label-mono text-label-mono text-tertiary/50">Processed</p>
+</div>
+</div>
+<!-- Expense Transaction -->
+<div class="glass-panel rounded-lg p-4 flex items-center justify-between hover:bg-surface-bright/30 transition-colors cursor-pointer group">
+<div class="flex items-center space-x-4">
+<div class="w-12 h-12 rounded-full bg-tertiary-container/10 border border-tertiary-fixed-dim/30 flex items-center justify-center shadow-[0_0_15px_rgba(255,171,243,0.1)] group-hover:shadow-[0_0_20px_rgba(255,171,243,0.3)] transition-shadow">
+<span class="material-symbols-outlined text-tertiary-fixed-dim" data-icon="flight_takeoff">flight_takeoff</span>
+</div>
+<div>
+<p class="font-body-md text-body-md text-on-surface font-medium">Orbital Transport</p>
+<p class="font-label-mono text-label-mono text-outline">Travel • Oct 22</p>
+</div>
+</div>
+<div class="text-right">
+<p class="font-headline-lg-mobile text-[18px] text-tertiary-fixed-dim neon-glow-expense font-semibold">-450.00</p>
+<p class="font-label-mono text-label-mono text-tertiary/50">Processed</p>
+</div>
+</div>
+</div>
+</section>
+</main>
+<!-- BottomNavBar (Mobile Only based on platform pivot rule, though instructed to include, applying md:hidden to respect platform rule if applicable, but JSON says 'docked full-width bottom-0', so we follow JSON layout) -->
+<nav class="md:hidden fixed bottom-0 w-full flex justify-around items-center h-16 px-margin-mobile z-50 bg-surface/20 backdrop-blur-2xl rounded-t-xl border-t border-primary-container/20 shadow-[0_-10px_30px_rgba(0,240,255,0.15)]">
+<!-- Nexus (Inactive) -->
+<div class="flex flex-col items-center justify-center text-outline grayscale opacity-60 hover:opacity-100 hover:text-primary-fixed animate-pulse-slow active:scale-110 cursor-pointer">
+<span class="material-symbols-outlined mb-1 text-xl" data-icon="grid_view">grid_view</span>
+<span class="font-label-mono text-[10px] uppercase tracking-widest">Nexus</span>
+</div>
+<!-- Vault (Inactive) -->
+<div class="flex flex-col items-center justify-center text-outline grayscale opacity-60 hover:opacity-100 hover:text-primary-fixed animate-pulse-slow active:scale-110 cursor-pointer">
+<span class="material-symbols-outlined mb-1 text-xl" data-icon="account_balance_wallet">account_balance_wallet</span>
+<span class="font-label-mono text-[10px] uppercase tracking-widest">Vault</span>
+</div>
+<!-- Pulse (Active) - Semantic Match for Transactions/Activity -->
+<div class="flex flex-col items-center justify-center text-primary-fixed-dim drop-shadow-[0_0_8px_rgba(0,219,233,0.8)] relative after:content-[''] after:absolute after:-bottom-1 after:w-1 after:h-1 after:bg-primary-fixed-dim after:rounded-full cursor-pointer">
+<span class="material-symbols-outlined mb-1 text-xl" data-icon="query_stats" data-weight="fill" style="font-variation-settings: 'FILL' 1;">query_stats</span>
+<span class="font-label-mono text-[10px] uppercase tracking-widest text-primary-fixed-dim">Pulse</span>
+</div>
+<!-- Targets (Inactive) -->
+<div class="flex flex-col items-center justify-center text-outline grayscale opacity-60 hover:opacity-100 hover:text-primary-fixed animate-pulse-slow active:scale-110 cursor-pointer">
+<span class="material-symbols-outlined mb-1 text-xl" data-icon="track_changes">track_changes</span>
+<span class="font-label-mono text-[10px] uppercase tracking-widest">Targets</span>
+</div>
+<!-- Insight (Inactive) -->
+<div class="flex flex-col items-center justify-center text-outline grayscale opacity-60 hover:opacity-100 hover:text-primary-fixed animate-pulse-slow active:scale-110 cursor-pointer">
+<span class="material-symbols-outlined mb-1 text-xl" data-icon="candlestick_chart">candlestick_chart</span>
+<span class="font-label-mono text-[10px] uppercase tracking-widest">Insight</span>
+</div>
+</nav>
+</body></html>

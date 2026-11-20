@@ -1,0 +1,20 @@
+Ты работаешь в проекте Finance на Windows; деплой и команды на VPS — через SSH.
+Рабочий каталог на сервере: /home/infinity/Finance (только он; не использовать каталоги других проектов).
+
+Перед любой выкладкой на сервер:
+1) В PowerShell из корня этого репозитория выполни (с точкой в начале строки):
+   . ".\vps door\load-ssh-env.ps1"
+   При необходимости переопредели значения в vps door\finance-ssh-env.local.ps1 (файл в .gitignore; выполняется после load-ssh-env.ps1).
+
+2) Проверь переменные (не выводи содержимое приватного ключа в чат):
+   Test-Path -LiteralPath $env:FINANCE_SSH_KEY
+   echo $env:FINANCE_SSH_USER $env:FINANCE_SSH_HOST $env:FINANCE_REMOTE_DIR
+
+3) Для копирования файлов на сервер используй ssh/scp с ключом -i $env:FINANCE_SSH_KEY и пользователем $env:FINANCE_SSH_USER@$env:FINANCE_SSH_HOST. Удалённый каталог — $env:FINANCE_REMOTE_DIR (и подкаталоги внутри него).
+
+4) Для скриптов, скопированных из Vernatun и ожидающих старые имена переменных, после load-ssh-env заданы зеркала: VERNATUN_SSH_KEY, VERNATUN_SSH_USER, VERNATUN_SSH_HOST, VERNATUN_REMOTE_BOT_DIR (последний указывает на /home/infinity/Finance).
+
+5) Если в этом проекте лежат скрипты деплоя из Vernatun — вызывай их из корня репозитория после load-ssh-env.
+
+Не утверждай, что деплой выполнен, если ssh/scp завершился с ошибкой; приведи текст ошибки.
+Перед отчётом пользователю: оркестратор докладывает по ролям; функциональность должна быть проверена (сборка, ssh-доступ, сервис на VPS — по задаче), без проверки не называй работу завершённой.

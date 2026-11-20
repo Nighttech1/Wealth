@@ -1,0 +1,167 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Building2, RefreshCw } from "lucide-react";
+import {
+  categoryMappingsApi,
+  SUPPORTED_BANKS,
+  type BankCategoryMappingItem,
+  type BankCategoryMappingsDto,
+  type BudgetCategoryOption,
+} from "../../services/categoryMappingsApi";
+
+function groupBudgetCategories(categories: BudgetCategoryOption[]) {
+  const income = categories.filter((c) => c.flow === "income");
+  const expense = categories.filter((c) => c.flow === "expense");
+  return { income, expense };
+}
+
+export function BankCategoryMappingsPanel() {
+  const [bank, setBank] = useState("vtb");
+  const [data, setData] = useState<BankCategoryMappingsDto | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [savingId, setSavingId] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const dto = await categoryMappingsApi.list(bank);
+      setData(dto);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoading(false);
+    }
+  }, [bank]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const grouped = useMemo(
+    () => (data ? groupBudgetCategories(data.budget_categories) : null),
+    [data]
+  );
+
+  async function onMappingChange(item: BankCategoryMappingItem, lineId: string | null) {
+    setSavingId(item.id);
+    try {
+      await categoryMappingsApi.save({
+        bank_key: bank,
+        raw_bank_category: item.raw_bank_category,
+        internal_budget_line_id: lineId,
+      });
+      await load();
+    } catch (e) {
+      alert(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSavingId(null);
+    }
+  }
+
+  return (
+    <section className="glass-card mt-6 p-6 shadow-glow-sm md:p-8">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <Building2 className="h-5 w-5 text-cyan-400" aria-hidden />
+          <div>
+            <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-400">
+              Маппинг категорий банков
+            </h2>
+            <p className="mt-1 text-sm text-slate-500">
+              Слева — категория из банка (после экспорта Tampermonkey), справа — строка бюджета
+              (доход или расход) в Wealth Symmetry.
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => void load()}
+          className="inline-flex items-center gap-2 rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-400 hover:text-cyan-300"
+        >
+          <RefreshCw className="h-3.5 w-3.5" />
+          Обновить
+        </button>
+      </div>
+
+      <label className="mt-6 block max-w-xs">
+        <span className="text-xs font-medium uppercase tracking-wider text-slate-500">Банк</span>
+        <select
+          value={bank}
+          onChange={(e) => setBank(e.target.value)}
+          className="mt-2 w-full rounded-xl border border-slate-800 bg-slate-950/60 px-4 py-3 text-sm text-slate-200 focus:border-cyan-500/50 focus:outline-none"
+        >
+          {Object.entries(SUPPORTED_BANKS).map(([key, label]) => (
+            <option key={key} value={key}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      {loading && <p className="mt-6 text-sm text-slate-500">Загрузка…</p>}
+      {error && (
+        <p className="mt-6 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">
+          {error}
+        </p>
+      )}
+
+      {!loading && !error && data && data.mappings.length === 0 && (
+        <div className="mt-6 rounded-xl border border-slate-800 bg-slate-950/40 px-4 py-4 text-sm text-slate-500">
+          <p>Пока нет категорий от {data.bank_label}.</p>
+          <ol className="mt-3 list-decimal space-y-1 pl-5">
+            <li>Установите Tampermonkey и скрипт `userscripts/vtb_ingest.user.js`</li>
+            <li>Откройте «История» на online.vtb.ru и прокрутите список операций</li>
+            <li>Нажмите «Экспорт в WS»</li>
+            <li>Вернитесь сюда и нажмите «Обновить»</li>
+          </ol>
+        </div>
+      )}
+
+      {!loading && !error && data && data.mappings.length > 0 && grouped && (
+        <ul className="mt-6 space-y-3">
+          {data.mappings.map((item) => (
+            <li
+              key={item.id}
+              className="grid gap-3 rounded-xl border border-slate-800/80 bg-white/5 p-4 md:grid-cols-2 md:items-center"
+            >
+              <div>
+                <p className="font-medium text-slate-100">{item.raw_bank_category}</p>
+                {item.internal_budget_line_title && (
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    Сейчас: {item.internal_budget_line_title}
+                    {item.internal_budget_flow === "income" ? " (доход)" : " (расход)"}
+                  </p>
+                )}
+              </div>
+              <select
+                value={item.internal_budget_line_id ?? ""}
+                disabled={savingId === item.id}
+                onChange={(e) =>
+                  void onMappingChange(item, e.target.value ? e.target.value : null)
+                }
+                className="w-full rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2.5 text-sm text-slate-200 focus:border-cyan-500/50 focus:outline-none disabled:opacity-60"
+              >
+                <option value="">— Неразмеченное —</option>
+                <optgroup label="Доходы">
+                  {grouped.income.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.title}
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="Расходы">
+                  {grouped.expense.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.title}
+                    </option>
+                  ))}
+                </optgroup>
+              </select>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}

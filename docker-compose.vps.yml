@@ -1,0 +1,40 @@
+# Запуск на VPS в /home/infinity/Wealth
+# API слушает localhost:81 (nginx проксирует https://wealth.nighttech.ru/api/)
+
+name: wealth
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: finance
+      POSTGRES_PASSWORD: finance
+      POSTGRES_DB: finance
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/migrations:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U finance -d finance"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  api:
+    image: finapp/api:latest
+    ports:
+      - "127.0.0.1:81:8000"
+    environment:
+      DATABASE_URL: postgresql://finance:finance@postgres:5432/finance
+      INGEST_API_KEY: ${INGEST_API_KEY:-dev-ingest-key-change-me}
+      JWT_SECRET: ${JWT_SECRET:-dev-jwt-secret-change-me}
+      DEV_USER_EMAIL: ${DEV_USER_EMAIL:-owner@finance.local}
+      CORS_ALLOW_LOCALHOST_REGEX: "0"
+      CORS_ORIGINS: https://wealth.nighttech.ru
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_API_BASE_URL: ${OPENAI_API_BASE_URL:-https://api.openai.com/v1}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  pgdata: {}

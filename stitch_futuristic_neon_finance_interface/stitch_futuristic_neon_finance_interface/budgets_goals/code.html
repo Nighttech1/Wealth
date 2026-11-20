@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Budgets &amp; Goals Planning</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@100..800&amp;family=JetBrains+Mono:ital,wght@0,100..800;1,100..800&amp;family=Hanken+Grotesk:ital,wght@0,100..900;1,100..900&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    "colors": {
+                        "surface-container-high": "#272a31",
+                        "tertiary-fixed-dim": "#ffabf3",
+                        "surface-bright": "#363940",
+                        "surface-variant": "#32353c",
+                        "tertiary-container": "#ffc9f4",
+                        "surface": "#10131a",
+                        "secondary-fixed-dim": "#2ae500",
+                        "on-error-container": "#ffdad6",
+                        "inverse-primary": "#006970",
+                        "on-secondary-fixed": "#022100",
+                        "surface-container-lowest": "#0b0e14",
+                        "primary-fixed-dim": "#00dbe9",
+                        "on-primary-container": "#006970",
+                        "background": "#10131a",
+                        "surface-tint": "#00dbe9",
+                        "on-tertiary": "#5b005b",
+                        "on-error": "#690005",
+                        "on-tertiary-container": "#a900a9",
+                        "error": "#ffb4ab",
+                        "surface-container": "#1d2026",
+                        "surface-container-low": "#191c22",
+                        "on-secondary-container": "#0f6d00",
+                        "outline-variant": "#3b494b",
+                        "on-tertiary-fixed": "#380038",
+                        "on-surface": "#e1e2eb",
+                        "on-surface-variant": "#b9cacb",
+                        "tertiary": "#fff3f9",
+                        "on-secondary-fixed-variant": "#095300",
+                        "primary-fixed": "#7df4ff",
+                        "secondary-container": "#2ff801",
+                        "primary": "#dbfcff",
+                        "on-tertiary-fixed-variant": "#810081",
+                        "on-background": "#e1e2eb",
+                        "secondary": "#d7ffc5",
+                        "primary-container": "#00f0ff",
+                        "on-primary": "#00363a",
+                        "error-container": "#93000a",
+                        "surface-dim": "#10131a",
+                        "on-primary-fixed-variant": "#004f54",
+                        "secondary-fixed": "#79ff5b",
+                        "inverse-on-surface": "#2e3037",
+                        "outline": "#849495",
+                        "inverse-surface": "#e1e2eb",
+                        "tertiary-fixed": "#ffd7f5",
+                        "on-secondary": "#053900",
+                        "on-primary-fixed": "#002022",
+                        "surface-container-highest": "#32353c"
+                    },
+                    "borderRadius": {
+                        "DEFAULT": "0.125rem",
+                        "lg": "0.25rem",
+                        "xl": "0.5rem",
+                        "full": "0.75rem"
+                    },
+                    "spacing": {
+                        "unit": "4px",
+                        "container-max": "1440px",
+                        "margin-desktop": "40px",
+                        "margin-mobile": "16px",
+                        "gutter": "24px"
+                    },
+                    "fontFamily": {
+                        "label-mono": ["JetBrains Mono"],
+                        "display-lg": ["Sora"],
+                        "headline-lg-mobile": ["Sora"],
+                        "headline-lg": ["Sora"],
+                        "body-md": ["Hanken Grotesk"]
+                    },
+                    "fontSize": {
+                        "label-mono": ["12px", { "lineHeight": "16px", "letterSpacing": "0.05em", "fontWeight": "500" }],
+                        "display-lg": ["48px", { "lineHeight": "56px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+                        "headline-lg-mobile": ["24px", { "lineHeight": "32px", "fontWeight": "600" }],
+                        "headline-lg": ["32px", { "lineHeight": "40px", "fontWeight": "600" }],
+                        "body-md": ["16px", { "lineHeight": "24px", "fontWeight": "400" }]
+                    }
+                }
+            }
+        }
+    </script>
+<style>
+        body {
+            background-color: theme('colors.background');
+            color: theme('colors.on-background');
+            background-image: radial-gradient(circle at 50% 0%, rgba(0, 219, 233, 0.05) 0%, transparent 70%);
+            background-attachment: fixed;
+        }
+        
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: theme('colors.surface-variant'); border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: theme('colors.primary-fixed-dim'); }
+
+        .glass-panel {
+            background: rgba(39, 42, 49, 0.15);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border: 1px solid rgba(132, 148, 149, 0.1);
+            border-top: 1px solid rgba(0, 219, 233, 0.3);
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.3);
+        }
+
+        .neon-text-primary {
+            text-shadow: 0 0 10px rgba(0, 219, 233, 0.6);
+        }
+        
+        .neon-text-secondary {
+            text-shadow: 0 0 10px rgba(42, 229, 0, 0.6);
+        }
+
+        .chart-glow {
+            filter: drop-shadow(0 0 8px rgba(0, 219, 233, 0.5));
+        }
+        
+        .gauge-ring-bg { stroke: theme('colors.surface-variant'); }
+        .gauge-ring-fg-primary { stroke: theme('colors.primary-fixed-dim'); filter: drop-shadow(0 0 4px theme('colors.primary-fixed-dim')); }
+        .gauge-ring-fg-secondary { stroke: theme('colors.secondary-fixed-dim'); filter: drop-shadow(0 0 4px theme('colors.secondary-fixed-dim')); }
+        .gauge-ring-fg-tertiary { stroke: theme('colors.tertiary-fixed-dim'); filter: drop-shadow(0 0 4px theme('colors.tertiary-fixed-dim')); }
+
+        /* Progress Bar Animation */
+        @keyframes fillProgress {
+            from { width: 0; }
+        }
+        .animate-progress {
+            animation: fillProgress 1.5s cubic-bezier(0.1, 0.8, 0.2, 1) forwards;
+        }
+    </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="font-body-md text-body-md min-h-screen flex flex-col pb-20 md:pb-0">
+<!-- TopAppBar -->
+<header class="fixed top-0 w-full z-50 bg-surface/10 backdrop-blur-xl border-b border-outline-variant/30 shadow-[0_0_40px_rgba(0,0,0,0.5)]">
+<div class="flex justify-between items-center px-margin-mobile md:px-margin-desktop py-unit w-full h-16">
+<div class="flex items-center gap-4">
+<div class="w-10 h-10 rounded-full overflow-hidden border border-primary-fixed-dim/30 shadow-[0_0_10px_rgba(0,219,233,0.3)]">
+<img alt="User Profile" class="w-full h-full object-cover" src="https://lh3.googleusercontent.com/aida-public/AB6AXuDm437yECpK6H4DCgykD5FAldLdcHqUSq-3RjjjCbsd1Eayhxq0tpKw_ONDUG6TiGRS_BATmiS8TZ1LQGZDKl2xEXO2faVSuEEeynIYxPzg4tXmxAi_o2B35GlU6DSUfIFYFgFCq_fJJsgGxlSz01k5s9XVp3UbZgmL4qeflsxqNQApraHHe4nuQksIYnzWaPSVhwDXWEIau6rs59O08VCzYMMRL1zfM6qGks--4I1QPFu6bUwny--4QskXqEv8LxOtYpb_Zff2UVdu"/>
+</div>
+<h1 class="font-display-lg text-headline-lg-mobile md:text-headline-lg font-bold tracking-widest text-primary-fixed-dim drop-shadow-[0_0_15px_rgba(0,219,233,0.5)] hidden md:block">
+                    NEURAL FINANCE
+                </h1>
+<h1 class="font-display-lg text-headline-lg-mobile font-bold tracking-widest text-primary-fixed-dim drop-shadow-[0_0_15px_rgba(0,219,233,0.5)] md:hidden">
+                    NF
+                </h1>
+</div>
+<!-- Desktop Nav Cluster (Hidden on Mobile) -->
+<nav class="hidden md:flex items-center gap-8">
+<a class="font-label-mono text-label-mono text-on-surface-variant hover:opacity-100 hover:text-primary-fixed hover:bg-surface-bright/20 transition-all duration-300 px-3 py-2 rounded-lg flex items-center gap-2" href="#">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 0;">grid_view</span>
+                    Nexus
+                </a>
+<a class="font-label-mono text-label-mono text-on-surface-variant hover:opacity-100 hover:text-primary-fixed hover:bg-surface-bright/20 transition-all duration-300 px-3 py-2 rounded-lg flex items-center gap-2" href="#">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 0;">account_balance_wallet</span>
+                    Vault
+                </a>
+<a class="font-label-mono text-label-mono text-on-surface-variant hover:opacity-100 hover:text-primary-fixed hover:bg-surface-bright/20 transition-all duration-300 px-3 py-2 rounded-lg flex items-center gap-2" href="#">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 0;">query_stats</span>
+                    Pulse
+                </a>
+<!-- Active State -->
+<a class="font-label-mono text-label-mono text-primary-fixed-dim drop-shadow-[0_0_8px_rgba(0,219,233,0.8)] relative after:content-[''] after:absolute after:-bottom-1 after:left-1/2 after:-translate-x-1/2 after:w-1 after:h-1 after:bg-primary-fixed-dim after:rounded-full hover:bg-surface-bright/20 transition-all duration-300 px-3 py-2 rounded-lg flex items-center gap-2" href="#">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 1;">track_changes</span>
+                    Targets
+                </a>
+<a class="font-label-mono text-label-mono text-on-surface-variant hover:opacity-100 hover:text-primary-fixed hover:bg-surface-bright/20 transition-all duration-300 px-3 py-2 rounded-lg flex items-center gap-2" href="#">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 0;">candlestick_chart</span>
+                    Insight
+                </a>
+</nav>
+<button class="text-primary-fixed-dim scale-95 active:scale-90 transition-transform hover:bg-surface-bright/20 p-2 rounded-full">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 1;">notifications_active</span>
+</button>
+</div>
+</header>
+<!-- Main Content -->
+<main class="flex-1 mt-20 px-margin-mobile md:px-margin-desktop max-w-container-max mx-auto w-full grid grid-cols-4 md:grid-cols-12 gap-gutter">
+<!-- Page Title & Summary -->
+<div class="col-span-4 md:col-span-12 mb-4">
+<h2 class="font-headline-lg-mobile md:text-headline-lg text-primary-fixed neon-text-primary mb-2">Targets &amp; Allocation</h2>
+<p class="text-on-surface-variant font-label-mono text-label-mono uppercase tracking-widest">Q3 Optimization Protocol Active</p>
+</div>
+<!-- Left Column: Budgets -->
+<div class="col-span-4 md:col-span-8 flex flex-col gap-gutter">
+<!-- Global Budget Overview Card -->
+<div class="glass-panel rounded-xl p-6 relative overflow-hidden">
+<div class="absolute -right-20 -top-20 w-64 h-64 bg-primary-fixed-dim/10 rounded-full blur-3xl pointer-events-none"></div>
+<h3 class="font-label-mono text-label-mono text-on-surface-variant mb-6 uppercase tracking-widest">Active Budgets vs Actual</h3>
+<div class="space-y-8">
+<!-- Housing Category -->
+<div>
+<div class="flex justify-between items-center mb-2">
+<div class="flex items-center gap-3">
+<div class="w-8 h-8 rounded-full bg-surface-variant flex items-center justify-center border border-outline-variant">
+<span class="material-symbols-outlined text-primary-fixed-dim text-sm" style="font-variation-settings: 'FILL' 1;">home</span>
+</div>
+<span class="font-body-md text-on-surface">Infrastructure (Housing)</span>
+</div>
+<div class="text-right">
+<span class="font-label-mono text-primary-fixed-dim neon-text-primary">$2,450</span>
+<span class="font-label-mono text-on-surface-variant text-xs ml-1">/ $3,000</span>
+</div>
+</div>
+<div class="h-2 w-full bg-surface-container-high rounded-full overflow-hidden">
+<div class="h-full bg-gradient-to-r from-primary-fixed-dim to-primary rounded-full animate-progress shadow-[0_0_10px_rgba(0,219,233,0.8)]" style="width: 81%;"></div>
+</div>
+</div>
+<!-- Transportation Category -->
+<div>
+<div class="flex justify-between items-center mb-2">
+<div class="flex items-center gap-3">
+<div class="w-8 h-8 rounded-full bg-surface-variant flex items-center justify-center border border-outline-variant">
+<span class="material-symbols-outlined text-secondary-fixed-dim text-sm" style="font-variation-settings: 'FILL' 1;">directions_car</span>
+</div>
+<span class="font-body-md text-on-surface">Mobility (Transport)</span>
+</div>
+<div class="text-right">
+<span class="font-label-mono text-secondary-fixed-dim neon-text-secondary">$420</span>
+<span class="font-label-mono text-on-surface-variant text-xs ml-1">/ $500</span>
+</div>
+</div>
+<div class="h-2 w-full bg-surface-container-high rounded-full overflow-hidden">
+<div class="h-full bg-gradient-to-r from-secondary-fixed-dim to-secondary rounded-full animate-progress shadow-[0_0_10px_rgba(42,229,0,0.8)]" style="width: 84%;"></div>
+</div>
+</div>
+<!-- Food Category (Warning State) -->
+<div>
+<div class="flex justify-between items-center mb-2">
+<div class="flex items-center gap-3">
+<div class="w-8 h-8 rounded-full bg-surface-variant flex items-center justify-center border border-error-container">
+<span class="material-symbols-outlined text-error text-sm" style="font-variation-settings: 'FILL' 1;">restaurant</span>
+</div>
+<span class="font-body-md text-on-surface">Sustenance (Dining)</span>
+</div>
+<div class="text-right">
+<span class="font-label-mono text-error drop-shadow-[0_0_5px_rgba(255,180,171,0.8)]">$850</span>
+<span class="font-label-mono text-on-surface-variant text-xs ml-1">/ $800</span>
+</div>
+</div>
+<div class="h-2 w-full bg-surface-container-high rounded-full overflow-hidden">
+<div class="h-full bg-gradient-to-r from-error to-error-container rounded-full animate-progress shadow-[0_0_10px_rgba(255,180,171,0.8)]" style="width: 100%;"></div>
+</div>
+</div>
+</div>
+</div>
+<!-- Spending Trends (Abstract Chart) -->
+<div class="glass-panel rounded-xl p-6 h-64 flex flex-col justify-between">
+<h3 class="font-label-mono text-label-mono text-on-surface-variant uppercase tracking-widest">Velocity Analysis</h3>
+<div class="flex-1 w-full relative mt-4">
+<!-- SVG representation of a glowing area chart -->
+<svg class="absolute inset-0 w-full h-full chart-glow" preserveaspectratio="none" viewbox="0 0 100 100">
+<defs>
+<lineargradient id="chartGradient" x1="0" x2="0" y1="0" y2="1">
+<stop offset="0%" stop-color="rgba(0, 219, 233, 0.4)"></stop>
+<stop offset="100%" stop-color="rgba(0, 219, 233, 0.0)"></stop>
+</lineargradient>
+</defs>
+<!-- Background Area -->
+<path d="M0,100 L0,70 Q10,50 25,65 T50,40 T75,55 T100,20 L100,100 Z" fill="url(#chartGradient)"></path>
+<!-- Glowing Line -->
+<path d="M0,70 Q10,50 25,65 T50,40 T75,55 T100,20" fill="none" stroke="theme('colors.primary-fixed-dim')" stroke-linecap="round" stroke-width="2"></path>
+</svg>
+<!-- Overlay Data Points -->
+<div class="absolute bottom-0 left-[25%] w-px h-full border-l border-dashed border-outline-variant/30"></div>
+<div class="absolute bottom-0 left-[75%] w-px h-full border-l border-dashed border-outline-variant/30"></div>
+</div>
+</div>
+</div>
+<!-- Right Column: Goals -->
+<div class="col-span-4 flex flex-col gap-gutter">
+<!-- Goals Progress Meters -->
+<div class="glass-panel rounded-xl p-6">
+<h3 class="font-label-mono text-label-mono text-on-surface-variant mb-6 uppercase tracking-widest text-center">Acquisition Targets</h3>
+<div class="flex flex-col items-center gap-8">
+<!-- Goal 1 -->
+<div class="relative w-32 h-32 flex items-center justify-center">
+<svg class="absolute inset-0 w-full h-full -rotate-90" viewbox="0 0 100 100">
+<!-- Background Ring -->
+<circle class="gauge-ring-bg" cx="50" cy="50" fill="none" r="45" stroke-width="8"></circle>
+<!-- Foreground Ring -->
+<circle class="gauge-ring-fg-primary" cx="50" cy="50" fill="none" r="45" stroke-dasharray="282.7" stroke-dashoffset="70" stroke-linecap="round" stroke-width="8"></circle>
+</svg>
+<div class="text-center z-10">
+<div class="font-display-lg text-headline-lg-mobile text-primary-fixed-dim neon-text-primary">75<span class="text-sm">%</span></div>
+<div class="font-label-mono text-[10px] text-on-surface-variant uppercase mt-1">Terminal</div>
+</div>
+</div>
+<div class="w-full flex justify-between gap-4">
+<!-- Goal 2 -->
+<div class="relative w-24 h-24 flex items-center justify-center">
+<svg class="absolute inset-0 w-full h-full -rotate-90" viewbox="0 0 100 100">
+<circle class="gauge-ring-bg" cx="50" cy="50" fill="none" r="40" stroke-width="6"></circle>
+<circle class="gauge-ring-fg-secondary" cx="50" cy="50" fill="none" r="40" stroke-dasharray="251.2" stroke-dashoffset="125" stroke-linecap="round" stroke-width="6"></circle>
+</svg>
+<div class="text-center z-10">
+<div class="font-headline-lg-mobile text-secondary-fixed-dim neon-text-secondary">50<span class="text-xs">%</span></div>
+<div class="font-label-mono text-[8px] text-on-surface-variant uppercase mt-1">Vehicle</div>
+</div>
+</div>
+<!-- Goal 3 -->
+<div class="relative w-24 h-24 flex items-center justify-center">
+<svg class="absolute inset-0 w-full h-full -rotate-90" viewbox="0 0 100 100">
+<circle class="gauge-ring-bg" cx="50" cy="50" fill="none" r="40" stroke-width="6"></circle>
+<circle class="gauge-ring-fg-tertiary" cx="50" cy="50" fill="none" r="40" stroke-dasharray="251.2" stroke-dashoffset="188" stroke-linecap="round" stroke-width="6"></circle>
+</svg>
+<div class="text-center z-10">
+<div class="font-headline-lg-mobile text-tertiary-fixed-dim drop-shadow-[0_0_5px_rgba(255,171,243,0.8)]">25<span class="text-xs">%</span></div>
+<div class="font-label-mono text-[8px] text-on-surface-variant uppercase mt-1">Reserve</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+<!-- Action Area -->
+<div class="glass-panel rounded-xl p-6 border-t-primary-fixed-dim/50">
+<div class="flex items-start justify-between mb-4">
+<div>
+<h4 class="font-headline-lg-mobile text-on-surface mb-1 text-lg">Reallocate Funds</h4>
+<p class="font-label-mono text-label-mono text-on-surface-variant">Surplus detected in 'Utilities'.</p>
+</div>
+<span class="material-symbols-outlined text-primary-fixed-dim animate-pulse">auto_awesome</span>
+</div>
+<button class="w-full py-3 rounded-lg border border-primary-fixed-dim/50 bg-primary-fixed-dim/10 text-primary-fixed font-label-mono uppercase tracking-wider hover:bg-primary-fixed-dim/20 hover:shadow-[0_0_15px_rgba(0,219,233,0.4)] transition-all duration-300">
+                    Execute Transfer
+                </button>
+</div>
+</div>
+</main>
+<!-- BottomNavBar (Mobile Only) -->
+<nav class="md:hidden fixed bottom-0 w-full bg-surface/20 backdrop-blur-2xl border-t border-primary-container/20 shadow-[0_-10px_30px_rgba(0,240,255,0.15)] flex justify-around items-center h-16 px-margin-mobile z-50 rounded-t-xl">
+<a class="flex flex-col items-center justify-center text-outline grayscale opacity-60 hover:opacity-100 hover:text-primary-fixed animate-pulse-slow active:scale-110" href="#">
+<span class="material-symbols-outlined mb-1" style="font-variation-settings: 'FILL' 0;">grid_view</span>
+<span class="font-label-mono text-[10px]">Nexus</span>
+</a>
+<a class="flex flex-col items-center justify-center text-outline grayscale opacity-60 hover:opacity-100 hover:text-primary-fixed animate-pulse-slow active:scale-110" href="#">
+<span class="material-symbols-outlined mb-1" style="font-variation-settings: 'FILL' 0;">account_balance_wallet</span>
+<span class="font-label-mono text-[10px]">Vault</span>
+</a>
+<a class="flex flex-col items-center justify-center text-outline grayscale opacity-60 hover:opacity-100 hover:text-primary-fixed animate-pulse-slow active:scale-110" href="#">
+<span class="material-symbols-outlined mb-1" style="font-variation-settings: 'FILL' 0;">query_stats</span>
+<span class="font-label-mono text-[10px]">Pulse</span>
+</a>
+<!-- Active State -->
+<a class="flex flex-col items-center justify-center text-primary-fixed-dim drop-shadow-[0_0_8px_rgba(0,219,233,0.8)] relative after:content-[''] after:absolute after:-bottom-1 after:w-1 after:h-1 after:bg-primary-fixed-dim after:rounded-full animate-pulse-slow active:scale-110" href="#">
+<span class="material-symbols-outlined mb-1" style="font-variation-settings: 'FILL' 1;">track_changes</span>
+<span class="font-label-mono text-[10px]">Targets</span>
+</a>
+<a class="flex flex-col items-center justify-center text-outline grayscale opacity-60 hover:opacity-100 hover:text-primary-fixed animate-pulse-slow active:scale-110" href="#">
+<span class="material-symbols-outlined mb-1" style="font-variation-settings: 'FILL' 0;">candlestick_chart</span>
+<span class="font-label-mono text-[10px]">Insight</span>
+</a>
+</nav>
+</body></html>

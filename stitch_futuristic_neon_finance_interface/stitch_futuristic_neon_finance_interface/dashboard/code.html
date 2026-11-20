@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Neural Finance - Dashboard</title>
+<!-- Tailwind CSS -->
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<!-- Google Fonts: Sora & JetBrains Mono -->
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600&amp;family=JetBrains+Mono:wght@500;700&amp;family=Sora:wght@400;600;700;800&amp;display=swap" rel="stylesheet"/>
+<!-- Material Symbols -->
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<!-- Tailwind Configuration -->
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    "colors": {
+                        "surface-container-high": "#272a31",
+                        "tertiary-fixed-dim": "#ffabf3",
+                        "surface-bright": "#363940",
+                        "surface-variant": "#32353c",
+                        "tertiary-container": "#ffc9f4",
+                        "surface": "#10131a",
+                        "secondary-fixed-dim": "#2ae500",
+                        "on-error-container": "#ffdad6",
+                        "inverse-primary": "#006970",
+                        "on-secondary-fixed": "#022100",
+                        "surface-container-lowest": "#0b0e14",
+                        "primary-fixed-dim": "#00dbe9",
+                        "on-primary-container": "#006970",
+                        "background": "#10131a",
+                        "surface-tint": "#00dbe9",
+                        "on-tertiary": "#5b005b",
+                        "on-error": "#690005",
+                        "on-tertiary-container": "#a900a9",
+                        "error": "#ffb4ab",
+                        "surface-container": "#1d2026",
+                        "surface-container-low": "#191c22",
+                        "on-secondary-container": "#0f6d00",
+                        "outline-variant": "#3b494b",
+                        "on-tertiary-fixed": "#380038",
+                        "on-surface": "#e1e2eb",
+                        "on-surface-variant": "#b9cacb",
+                        "tertiary": "#fff3f9",
+                        "on-secondary-fixed-variant": "#095300",
+                        "primary-fixed": "#7df4ff",
+                        "secondary-container": "#2ff801",
+                        "primary": "#dbfcff",
+                        "on-tertiary-fixed-variant": "#810081",
+                        "on-background": "#e1e2eb",
+                        "secondary": "#d7ffc5",
+                        "primary-container": "#00f0ff",
+                        "on-primary": "#00363a",
+                        "error-container": "#93000a",
+                        "surface-dim": "#10131a",
+                        "on-primary-fixed-variant": "#004f54",
+                        "secondary-fixed": "#79ff5b",
+                        "inverse-on-surface": "#2e3037",
+                        "outline": "#849495",
+                        "inverse-surface": "#e1e2eb",
+                        "tertiary-fixed": "#ffd7f5",
+                        "on-secondary": "#053900",
+                        "on-primary-fixed": "#002022",
+                        "surface-container-highest": "#32353c"
+                    },
+                    "borderRadius": {
+                        "DEFAULT": "0.125rem",
+                        "lg": "0.25rem",
+                        "xl": "0.5rem",
+                        "full": "0.75rem"
+                    },
+                    "spacing": {
+                        "unit": "4px",
+                        "container-max": "1440px",
+                        "margin-desktop": "40px",
+                        "margin-mobile": "16px",
+                        "gutter": "24px"
+                    },
+                    "fontFamily": {
+                        "label-mono": ["JetBrains Mono"],
+                        "display-lg": ["Sora"],
+                        "headline-lg-mobile": ["Sora"],
+                        "headline-lg": ["Sora"],
+                        "body-md": ["Hanken Grotesk"]
+                    },
+                    "fontSize": {
+                        "label-mono": ["12px", { "lineHeight": "16px", "letterSpacing": "0.05em", "fontWeight": "500" }],
+                        "display-lg": ["48px", { "lineHeight": "56px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+                        "headline-lg-mobile": ["24px", { "lineHeight": "32px", "fontWeight": "600" }],
+                        "headline-lg": ["32px", { "lineHeight": "40px", "fontWeight": "600" }],
+                        "body-md": ["16px", { "lineHeight": "24px", "fontWeight": "400" }]
+                    }
+                }
+            }
+        }
+    </script>
+<style>
+        /* Custom Styles for Glow and Animations */
+        body {
+            background-color: #050614; /* Deep Indigo base */
+            background-image: 
+                linear-gradient(rgba(0, 219, 233, 0.03) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(0, 219, 233, 0.03) 1px, transparent 1px);
+            background-size: 40px 40px;
+            color: #e1e2eb;
+            overflow-x: hidden;
+        }
+
+        .glass-panel {
+            background: rgba(16, 19, 26, 0.4);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border-top: 1px solid rgba(0, 219, 233, 0.3);
+            border-bottom: 1px solid rgba(0, 219, 233, 0.05);
+            box-shadow: 0 4px 30px rgba(0, 0, 0, 0.5);
+        }
+
+        .neon-glow {
+            filter: drop-shadow(0 0 10px rgba(0, 219, 233, 0.8));
+        }
+
+        .neon-glow-secondary {
+            filter: drop-shadow(0 0 8px rgba(47, 248, 1, 0.6));
+        }
+
+        .chart-line {
+            stroke: #00dbe9;
+            stroke-width: 2;
+            fill: none;
+            filter: drop-shadow(0 4px 6px rgba(0, 219, 233, 0.5));
+        }
+
+        .chart-area {
+            fill: url(#area-gradient);
+            opacity: 0.3;
+        }
+        
+        .pulse-dot {
+            animation: pulse-ring 2s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+        }
+
+        @keyframes pulse-ring {
+            0% { transform: scale(0.8); opacity: 1; box-shadow: 0 0 0 0 rgba(0, 219, 233, 0.7); }
+            70% { transform: scale(1.2); opacity: 0; box-shadow: 0 0 0 10px rgba(0, 219, 233, 0); }
+            100% { transform: scale(0.8); opacity: 0; box-shadow: 0 0 0 0 rgba(0, 219, 233, 0); }
+        }
+
+        .floating-crystal {
+            animation: float 6s ease-in-out infinite;
+        }
+
+        @keyframes float {
+            0% { transform: translateY(0px) rotate(0deg); }
+            50% { transform: translateY(-15px) rotate(5deg); }
+            100% { transform: translateY(0px) rotate(0deg); }
+        }
+
+        /* Progress Ring */
+        .progress-ring__circle {
+            transition: stroke-dashoffset 0.35s;
+            transform: rotate(-90deg);
+            transform-origin: 50% 50%;
+        }
+        
+        /* Bar chart styling */
+        .bar-3d {
+            background: linear-gradient(180deg, #00dbe9 0%, rgba(0,219,233,0.1) 100%);
+            border-top: 2px solid #fff;
+            box-shadow: 0 0 10px rgba(0,219,233,0.4);
+            position: relative;
+        }
+        .bar-3d::after {
+            content: '';
+            position: absolute;
+            top: 0;
+            right: -4px;
+            width: 4px;
+            height: 100%;
+            background: rgba(0,219,233,0.3);
+            transform: skewY(45deg);
+            transform-origin: top;
+        }
+        
+        .bar-3d-secondary {
+            background: linear-gradient(180deg, #2ff801 0%, rgba(47,248,1,0.1) 100%);
+            border-top: 2px solid #fff;
+            box-shadow: 0 0 10px rgba(47,248,1,0.4);
+            position: relative;
+        }
+    </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="font-body-md text-on-surface antialiased min-h-screen flex flex-col pt-[80px] pb-[80px] md:pb-0">
+<!-- TopAppBar -->
+<header class="fixed top-0 w-full z-50 bg-surface/10 backdrop-blur-xl border-b border-outline-variant/30 shadow-[0_0_40px_rgba(0,0,0,0.5)]">
+<div class="flex justify-between items-center px-margin-mobile py-unit w-full max-w-container-max mx-auto h-[72px]">
+<!-- Leading: Avatar -->
+<div class="flex items-center gap-3">
+<div class="w-10 h-10 rounded-full border border-primary-fixed-dim p-0.5 glow-box relative overflow-hidden group">
+<div class="absolute inset-0 bg-primary-fixed-dim/20 group-hover:bg-primary-fixed-dim/40 transition-colors z-10"></div>
+<img alt="User profile biometric sensor image" class="w-full h-full rounded-full object-cover mix-blend-luminosity opacity-80" data-alt="A highly detailed, futuristic biometric profile avatar. A silhouette of a human head constructed from glowing cyan data nodes and wireframe mesh, set against a deep indigo background. The lighting is low-key with intense neon blue edge lighting, creating a sleek, high-tech cybersecurity aesthetic." src="https://lh3.googleusercontent.com/aida-public/AB6AXuDavF_A-yx70-yrKEk4pVW3DiRu5B7VV6vgJxP7SPPP-H6N71bJqh5Gxkh_KFTxArePkilFk61S2VkR259yp1TrUwp1mWMVBpJU5f4_9gzPdGgp4Q-x468n_qJyK74tLvhPnVyYiQAgJdh6mWns4dlPhx2yE0QB4GTntP18_1s24HgGN-uU-FbVUtPHG-lB_Vh9gRGLYRxqtubG4Vwj3i4825WDXVWtTZ3JRgYwqQ1CHGJqZkXeKWIY405fI2AdZFuU3hCVCtXpcSWj"/>
+</div>
+</div>
+<!-- Headline -->
+<div class="flex-1 text-center">
+<h1 class="font-display-lg text-headline-lg-mobile font-bold tracking-widest text-primary-fixed-dim drop-shadow-[0_0_15px_rgba(0,219,233,0.5)] uppercase">
+                    NEURAL FINANCE
+                </h1>
+</div>
+<!-- Trailing: Icon -->
+<div class="flex items-center">
+<button class="w-10 h-10 flex items-center justify-center rounded-full text-on-surface-variant hover:bg-surface-bright/20 transition-all duration-300 scale-95 active:scale-90 relative">
+<span class="material-symbols-outlined text-[24px]">notifications_active</span>
+<span class="absolute top-2 right-2 w-2 h-2 bg-secondary-fixed-dim rounded-full animate-pulse shadow-[0_0_8px_rgba(42,229,0,0.8)]"></span>
+</button>
+</div>
+</div>
+<!-- Desktop Navigation Integration (Hidden on mobile) -->
+<nav class="hidden md:flex justify-center gap-8 py-2 border-t border-outline-variant/20 bg-surface/5">
+<a class="font-label-mono text-label-mono flex flex-col items-center justify-center text-primary-fixed-dim drop-shadow-[0_0_8px_rgba(0,219,233,0.8)] relative after:content-[''] after:absolute after:-bottom-1 after:w-full after:h-0.5 after:bg-primary-fixed-dim hover:opacity-100 transition-all" href="#">
+                Nexus
+            </a>
+<a class="font-label-mono text-label-mono flex flex-col items-center justify-center text-outline grayscale opacity-60 hover:opacity-100 hover:text-primary-fixed transition-all" href="#">
+                Vault
+            </a>
+<a class="font-label-mono text-label-mono flex flex-col items-center justify-center text-outline grayscale opacity-60 hover:opacity-100 hover:text-primary-fixed transition-all" href="#">
+                Pulse
+            </a>
+<a class="font-label-mono text-label-mono flex flex-col items-center justify-center text-outline grayscale opacity-60 hover:opacity-100 hover:text-primary-fixed transition-all" href="#">
+                Targets
+            </a>
+<a class="font-label-mono text-label-mono flex flex-col items-center justify-center text-outline grayscale opacity-60 hover:opacity-100 hover:text-primary-fixed transition-all" href="#">
+                Insight
+            </a>
+</nav>
+</header>
+<!-- Main Content Canvas -->
+<main class="flex-1 w-full max-w-container-max mx-auto px-margin-mobile md:px-margin-desktop py-6">
+<!-- Bento Grid Layout -->
+<div class="grid grid-cols-4 md:grid-cols-12 gap-gutter auto-rows-[minmax(180px,auto)]">
+<!-- Centerpiece: Floating Crystal & Global Map (Spans 4 mobile, 8 desktop) -->
+<div class="col-span-4 md:col-span-8 row-span-2 glass-panel rounded-xl p-6 relative overflow-hidden flex flex-col">
+<div class="absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(0,219,233,0.1)_0%,transparent_70%)] pointer-events-none"></div>
+<div class="flex justify-between items-start z-10 mb-4">
+<div>
+<h2 class="font-headline-lg-mobile md:font-headline-lg text-primary-fixed-dim tracking-wider uppercase drop-shadow-[0_0_10px_rgba(0,219,233,0.5)]">Global Node Network</h2>
+<p class="font-label-mono text-label-mono text-on-surface-variant mt-1">REALTIME TRACING [ACTIVE]</p>
+</div>
+<div class="flex gap-2">
+<span class="px-3 py-1 bg-surface-bright/30 border border-primary-fixed-dim/30 rounded text-xs font-label-mono text-primary-fixed-dim">SYNCED</span>
+<span class="px-3 py-1 bg-secondary-fixed-dim/10 border border-secondary-fixed-dim/30 rounded text-xs font-label-mono text-secondary-fixed-dim pulse-dot">LIVE</span>
+</div>
+</div>
+<!-- Abstract Visual Area -->
+<div class="flex-1 relative flex items-center justify-center min-h-[300px]">
+<!-- Decorative Low Poly Shape (CSS representation) -->
+<div class="absolute left-[10%] top-[20%] w-32 h-32 floating-crystal opacity-60 pointer-events-none hidden md:block">
+<svg class="w-full h-full drop-shadow-[0_0_15px_rgba(0,219,233,0.8)]" viewbox="0 0 100 100">
+<polygon fill="url(#poly-grad-1)" opacity="0.7" points="50,10 90,40 50,90 10,40"></polygon>
+<polygon fill="url(#poly-grad-2)" opacity="0.9" points="50,10 90,40 50,50"></polygon>
+<polygon fill="url(#poly-grad-3)" opacity="0.8" points="50,10 10,40 50,50"></polygon>
+<polygon fill="url(#poly-grad-4)" opacity="0.6" points="10,40 50,90 50,50"></polygon>
+<defs>
+<lineargradient id="poly-grad-1" x1="0%" x2="100%" y1="0%" y2="100%"><stop offset="0%" stop-color="#00dbe9" stop-opacity="0.8"></stop><stop offset="100%" stop-color="#006970" stop-opacity="0.2"></stop></lineargradient>
+<lineargradient id="poly-grad-2" x1="0%" x2="0%" y1="0%" y2="100%"><stop offset="0%" stop-color="#7df4ff" stop-opacity="0.9"></stop><stop offset="100%" stop-color="#00dbe9" stop-opacity="0.4"></stop></lineargradient>
+<lineargradient id="poly-grad-3" x1="100%" x2="0%" y1="0%" y2="100%"><stop offset="0%" stop-color="#00f0ff" stop-opacity="0.7"></stop><stop offset="100%" stop-color="#004f54" stop-opacity="0.3"></stop></lineargradient>
+<lineargradient id="poly-grad-4" x1="100%" x2="0%" y1="100%" y2="0%"><stop offset="0%" stop-color="#00dbe9" stop-opacity="0.5"></stop><stop offset="100%" stop-color="#10131a" stop-opacity="0.8"></stop></lineargradient>
+</defs>
+</svg>
+</div>
+<!-- Stylized Map Placeholder (Using a deep abstract map image) -->
+<div class="relative w-full max-w-2xl h-full mt-8">
+<img alt="Abstract map visualization" class="w-full h-full object-cover rounded-lg opacity-30 mix-blend-screen grayscale contrast-150" data-alt="A stylized, futuristic world map rendered as a grid of glowing data points on a dark indigo background. The continents are formed by dense clusters of cyan and neon green dots. High-tech targeting reticles and sweeping scanning lines overlay the map, giving it a war-room or command center tactical feel. Lighting is intense, localized, and digital." src="https://lh3.googleusercontent.com/aida-public/AB6AXuA2fItw7tQklJy2y3AtwWwScqVBqzDgAhOc-Ie483VwsQXmz072ui4Bzo8h-mgjIk7fIY5q5wU0Zrgf6A7HkhLA0mUC1RXpEbtthWffws7qEzwjGLMqwICfmfQNZ4nwXhwUx-KDw03eV-GKlTEnpZLnShmcy43roxEwBPNM0vAZCVQUuggpcwY2DxsjJA5A7tCXRDazFU5Hxomjq-_UgDWRq_TflYNYLHYTaRfddpCcAWg7nUFVlTLGAWT2rMDix82wtpY0ovKCgbpv"/>
+<!-- Map Pins -->
+<div class="absolute top-[30%] left-[20%] w-2 h-2 bg-secondary-fixed-dim rounded-full shadow-[0_0_10px_rgba(42,229,0,1)] animate-ping"></div>
+<div class="absolute top-[40%] left-[45%] w-2 h-2 bg-primary-fixed-dim rounded-full shadow-[0_0_10px_rgba(0,219,233,1)] pulse-dot"></div>
+<div class="absolute top-[25%] right-[30%] w-2 h-2 bg-tertiary-fixed-dim rounded-full shadow-[0_0_10px_rgba(255,171,243,1)]"></div>
+<div class="absolute bottom-[30%] right-[20%] w-2 h-2 bg-primary-fixed-dim rounded-full shadow-[0_0_10px_rgba(0,219,233,1)] pulse-dot"></div>
+</div>
+</div>
+<!-- Footer Stats -->
+<div class="mt-4 border-t border-primary-fixed-dim/20 pt-4 flex justify-between">
+<div class="flex items-center gap-4 w-full">
+<div class="flex-1 h-1 bg-surface-bright rounded overflow-hidden">
+<div class="h-full bg-primary-fixed-dim shadow-[0_0_8px_rgba(0,219,233,0.8)] w-[45%]"></div>
+</div>
+<span class="font-label-mono text-label-mono text-on-surface-variant">110 <span class="text-white">AMET</span></span>
+<span class="font-label-mono text-label-mono text-on-surface-variant">215 <span class="text-white">MAGNA</span></span>
+<span class="font-label-mono text-label-mono text-primary-fixed-dim">455 <span class="text-white">AMET</span></span>
+</div>
+</div>
+</div>
+<!-- Top Right: High Poly Area Chart (Spans 4 mobile, 4 desktop) -->
+<div class="col-span-4 md:col-span-4 glass-panel rounded-xl p-4 flex flex-col">
+<div class="flex justify-between items-center mb-2">
+<h3 class="font-label-mono text-label-mono text-on-surface-variant uppercase tracking-widest">Volume Spectrum</h3>
+<span class="material-symbols-outlined text-primary-fixed-dim text-[16px]">show_chart</span>
+</div>
+<div class="flex-1 relative mt-4">
+<!-- SVG Area Chart -->
+<svg class="w-full h-full preserve-3d" style="filter: drop-shadow(0 10px 10px rgba(0,0,0,0.5));" viewbox="0 0 400 200">
+<defs>
+<lineargradient id="area-grad" x1="0%" x2="0%" y1="0%" y2="100%">
+<stop offset="0%" stop-color="#00dbe9" stop-opacity="0.8"></stop>
+<stop offset="50%" stop-color="#2ff801" stop-opacity="0.4"></stop>
+<stop offset="100%" stop-color="#10131a" stop-opacity="0"></stop>
+</lineargradient>
+</defs>
+<!-- Low poly mountains effect -->
+<polygon class="neon-glow" fill="url(#area-grad)" points="0,200 40,120 80,180 120,60 160,150 200,20 240,130 280,90 320,160 360,70 400,190 400,200" stroke="#00dbe9" stroke-width="1"></polygon>
+<!-- Data Labels -->
+<text class="neon-glow" fill="#fff" font-family="JetBrains Mono" font-size="10" text-anchor="middle" x="120" y="50">91K</text>
+<text class="neon-glow" fill="#fff" font-family="JetBrains Mono" font-size="12" font-weight="bold" text-anchor="middle" x="200" y="10">145K</text>
+<text class="neon-glow" fill="#fff" font-family="JetBrains Mono" font-size="10" text-anchor="middle" x="280" y="80">80K</text>
+</svg>
+</div>
+</div>
+<!-- Middle Right: Wave Line Chart (Spans 4 mobile, 4 desktop) -->
+<div class="col-span-4 md:col-span-4 glass-panel rounded-xl p-4 flex flex-col">
+<div class="flex justify-between items-center mb-4">
+<h3 class="font-label-mono text-label-mono text-on-surface-variant uppercase tracking-widest">Frequency Analysis</h3>
+</div>
+<div class="flex-1 relative">
+<!-- SVG Wave Chart -->
+<svg class="w-full h-full" viewbox="0 0 300 150">
+<defs>
+<lineargradient id="wave-grad" x1="0%" x2="100%" y1="0%" y2="0%">
+<stop offset="0%" stop-color="#00dbe9"></stop>
+<stop offset="100%" stop-color="#2ff801"></stop>
+</lineargradient>
+<!-- Grid Pattern -->
+<pattern height="30" id="grid" patternunits="userSpaceOnUse" width="30">
+<path d="M 30 0 L 0 0 0 30" fill="none" stroke="rgba(255,255,255,0.05)" stroke-width="0.5"></path>
+</pattern>
+</defs>
+<rect fill="url(#grid)" height="150" width="300"></rect>
+<!-- Axes -->
+<line stroke="rgba(255,255,255,0.2)" stroke-width="1" x1="0" x2="300" y1="130" y2="130"></line>
+<line stroke="rgba(255,255,255,0.2)" stroke-width="1" x1="20" x2="20" y1="0" y2="150"></line>
+<!-- Smooth wave path -->
+<path d="M 20 80 C 60 20, 100 140, 140 80 C 180 20, 220 140, 260 80 C 280 50, 300 90, 300 90" fill="none" stroke="url(#wave-grad)" stroke-width="3" style="filter: drop-shadow(0 4px 8px rgba(0,219,233,0.6));"></path>
+<!-- Secondary faint wave -->
+<path d="M 20 100 C 80 40, 120 120, 180 60 C 240 0, 280 110, 300 80" fill="none" stroke="rgba(255,255,255,0.3)" stroke-width="1"></path>
+</svg>
+<div class="flex justify-between mt-2 font-label-mono text-[9px] text-outline">
+<span>SUN</span><span>MON</span><span>TUE</span><span>WED</span><span>THU</span><span>FRI</span><span>SAT</span>
+</div>
+</div>
+</div>
+<!-- Bottom Left: Bar Charts (Spans 4 mobile, 5 desktop) -->
+<div class="col-span-4 md:col-span-5 glass-panel rounded-xl p-6 flex flex-col">
+<h3 class="font-headline-lg-mobile md:font-headline-lg text-white mb-6">DASHBOARD UI</h3>
+<div class="flex-1 flex items-end justify-between gap-2 h-40 mt-auto">
+<!-- 3D Bar Items -->
+<div class="flex flex-col items-center gap-2 w-full">
+<div class="w-full max-w-[24px] h-[30%] bar-3d-secondary mt-auto rounded-t-sm transition-all hover:h-[40%]"></div>
+<span class="font-label-mono text-label-mono text-outline">SUN</span>
+</div>
+<div class="flex flex-col items-center gap-2 w-full">
+<div class="w-full max-w-[24px] h-[60%] bar-3d mt-auto rounded-t-sm transition-all hover:h-[70%]"></div>
+<span class="font-label-mono text-label-mono text-white">MON</span>
+</div>
+<div class="flex flex-col items-center gap-2 w-full">
+<div class="w-full max-w-[24px] h-[20%] bar-3d-secondary mt-auto rounded-t-sm transition-all hover:h-[30%]"></div>
+<span class="font-label-mono text-label-mono text-outline">TUE</span>
+</div>
+<div class="flex flex-col items-center gap-2 w-full">
+<div class="w-full max-w-[24px] h-[45%] bar-3d mt-auto rounded-t-sm transition-all hover:h-[55%]"></div>
+<span class="font-label-mono text-label-mono text-white">WED</span>
+</div>
+<div class="flex flex-col items-center gap-2 w-full">
+<div class="w-full max-w-[24px] h-[80%] bar-3d mt-auto rounded-t-sm transition-all hover:h-[90%]"></div>
+<span class="font-label-mono text-label-mono text-white">THU</span>
+</div>
+<div class="flex flex-col items-center gap-2 w-full">
+<div class="w-full max-w-[24px] h-[35%] bar-3d-secondary mt-auto rounded-t-sm transition-all hover:h-[45%]"></div>
+<span class="font-label-mono text-label-mono text-outline">FRI</span>
+</div>
+<div class="flex flex-col items-center gap-2 w-full">
+<div class="w-full max-w-[24px] h-[75%] bar-3d mt-auto rounded-t-sm transition-all hover:h-[85%]"></div>
+<span class="font-label-mono text-label-mono text-white">SAT</span>
+</div>
+</div>
+</div>
+<!-- Bottom Middle: Donut Charts (Spans 4 mobile, 3 desktop) -->
+<div class="col-span-4 md:col-span-3 glass-panel rounded-xl p-6 flex flex-col justify-center items-center gap-6">
+<div class="flex w-full justify-between gap-4">
+<!-- Donut 1 -->
+<div class="flex flex-col items-center">
+<div class="relative w-16 h-16">
+<svg class="w-full h-full" viewbox="0 0 36 36">
+<path class="text-surface-bright" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" stroke="currentColor" stroke-dasharray="100, 100" stroke-width="3"></path>
+<path class="text-primary-fixed-dim neon-glow" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" stroke="currentColor" stroke-dasharray="50, 100" stroke-width="3"></path>
+</svg>
+<div class="absolute inset-0 flex items-center justify-center font-display-lg text-[14px] font-bold text-white">50</div>
+</div>
+<span class="font-label-mono text-[10px] text-outline mt-2 uppercase">Magna</span>
+</div>
+<!-- Donut 2 -->
+<div class="flex flex-col items-center">
+<div class="relative w-16 h-16">
+<svg class="w-full h-full" viewbox="0 0 36 36">
+<path class="text-surface-bright" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" stroke="currentColor" stroke-dasharray="100, 100" stroke-width="3"></path>
+<path class="text-secondary-fixed-dim neon-glow-secondary" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" stroke="currentColor" stroke-dasharray="75, 100" stroke-width="3"></path>
+</svg>
+<div class="absolute inset-0 flex items-center justify-center font-display-lg text-[14px] font-bold text-white">75</div>
+</div>
+<span class="font-label-mono text-[10px] text-outline mt-2 uppercase">Amet</span>
+</div>
+<!-- Donut 3 -->
+<div class="flex flex-col items-center">
+<div class="relative w-16 h-16">
+<svg class="w-full h-full" viewbox="0 0 36 36">
+<path class="text-surface-bright" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" stroke="currentColor" stroke-dasharray="100, 100" stroke-width="3"></path>
+<path class="text-tertiary-fixed-dim neon-glow" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" stroke="currentColor" stroke-dasharray="25, 100" stroke-width="3"></path>
+</svg>
+<div class="absolute inset-0 flex items-center justify-center font-display-lg text-[14px] font-bold text-white">25</div>
+</div>
+<span class="font-label-mono text-[10px] text-outline mt-2 uppercase">Dolor</span>
+</div>
+</div>
+</div>
+<!-- Bottom Right: Central KPI Blob (Spans 4 mobile, 4 desktop) -->
+<div class="col-span-4 md:col-span-4 glass-panel rounded-xl p-6 relative flex items-center justify-center overflow-hidden">
+<!-- Abstract organic shape background -->
+<div class="absolute w-[120%] h-[120%] opacity-40 mix-blend-screen" style="background: radial-gradient(circle at center, #00dbe9 0%, transparent 60%); filter: blur(20px);"></div>
+<!-- Central dark circle -->
+<div class="w-32 h-32 rounded-full bg-surface-container-lowest border-2 border-primary-fixed-dim/50 z-10 flex flex-col items-center justify-center shadow-[0_0_30px_rgba(0,219,233,0.3)]">
+<span class="font-display-lg text-headline-lg text-white font-bold">83.7</span>
+<span class="font-label-mono text-label-mono text-primary-fixed-dim mt-1">NUBES</span>
+</div>
+</div>
+</div>
+</main>
+<!-- BottomNavBar -->
+<nav class="md:hidden fixed bottom-0 w-full flex justify-around items-center h-16 px-margin-mobile z-50 bg-surface/20 backdrop-blur-2xl border-t border-primary-container/20 rounded-t-xl shadow-[0_-10px_30px_rgba(0,240,255,0.15)]">
+<!-- Active Tab: Nexus (Assuming Nexus maps to Dashboard/Home) -->
+<a class="flex flex-col items-center justify-center text-primary-fixed-dim drop-shadow-[0_0_8px_rgba(0,219,233,0.8)] relative after:content-[''] after:absolute after:-bottom-1 after:w-1 after:h-1 after:bg-primary-fixed-dim after:rounded-full animate-pulse-slow active:scale-110 w-16" href="#">
+<span class="material-symbols-outlined text-[24px] mb-1" style="font-variation-settings: 'FILL' 1;">grid_view</span>
+<span class="font-label-mono text-[10px]">Nexus</span>
+</a>
+<!-- Inactive Tabs -->
+<a class="flex flex-col items-center justify-center text-outline grayscale opacity-60 hover:opacity-100 hover:text-primary-fixed animate-pulse-slow active:scale-110 w-16" href="#">
+<span class="material-symbols-outlined text-[24px] mb-1">account_balance_wallet</span>
+<span class="font-label-mono text-[10px]">Vault</span>
+</a>
+<a class="flex flex-col items-center justify-center text-outline grayscale opacity-60 hover:opacity-100 hover:text-primary-fixed animate-pulse-slow active:scale-110 w-16" href="#">
+<span class="material-symbols-outlined text-[24px] mb-1">query_stats</span>
+<span class="font-label-mono text-[10px]">Pulse</span>
+</a>
+<a class="flex flex-col items-center justify-center text-outline grayscale opacity-60 hover:opacity-100 hover:text-primary-fixed animate-pulse-slow active:scale-110 w-16" href="#">
+<span class="material-symbols-outlined text-[24px] mb-1">track_changes</span>
+<span class="font-label-mono text-[10px]">Targets</span>
+</a>
+<a class="flex flex-col items-center justify-center text-outline grayscale opacity-60 hover:opacity-100 hover:text-primary-fixed animate-pulse-slow active:scale-110 w-16" href="#">
+<span class="material-symbols-outlined text-[24px] mb-1">candlestick_chart</span>
+<span class="font-label-mono text-[10px]">Insight</span>
+</a>
+</nav>
+</body></html>
