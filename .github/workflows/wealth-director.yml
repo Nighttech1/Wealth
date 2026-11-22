@@ -45,7 +45,8 @@ jobs:
       - name: Stage and deploy on existing Wealth VPS
         run: |
           set -euo pipefail
-          remote=/home/infinity/Wealth
+          remote=$(ssh wealth-target bash -s < scripts/locate-wealth.sh)
+          [[ "$remote" =~ ^/[a-zA-Z0-9._/-]+$ ]]
           stage=$(ssh wealth-target "cd $remote && mktemp -d .director.XXXXXXXX")
           [[ "$stage" =~ ^\.director\.[a-zA-Z0-9]+$ ]]
           dest="$remote/$stage"

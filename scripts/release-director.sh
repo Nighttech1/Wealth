@@ -2,14 +2,14 @@
 set -euo pipefail
 stage=$1
 sha=$2
-cd /home/infinity/Wealth
+cd "$(dirname "$stage")"
 test -f docker-compose.vps.yml
 python3 "$stage/prepare-director-env.py" "$stage"
 cd "$stage"
 chmod 600 director.env
 tar xzf backend.tgz
 docker build -q -t "wealth-director:$sha" backend >/dev/null
-cd /home/infinity/Wealth
+cd "$(dirname "$stage")"
 env_args=()
 if [[ -f .env ]]; then env_args+=(--env-file .env); fi
 compose=(docker compose --project-directory "$PWD" "${env_args[@]}" --env-file "$stage/director.env" -f "$stage/docker-compose.vps.yml")
