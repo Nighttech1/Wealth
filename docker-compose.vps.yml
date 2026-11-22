@@ -44,10 +44,13 @@ services:
   telegram:
     image: ${WEALTH_API_IMAGE:-finapp/api:latest}
     profiles: ["telegram"]
+    network_mode: host
     command: ["python", "-m", "app.director.telegram"]
     restart: unless-stopped
     depends_on: [api]
     environment:
+      WEALTH_INTERNAL_API: http://127.0.0.1:81
+      WEALTH_TELEGRAM_PROXY: ${WEALTH_TELEGRAM_PROXY:-}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_OWNER_ID: ${TELEGRAM_OWNER_ID:-}
       WEALTH_BOT_KEY: ${WEALTH_BOT_KEY:-}

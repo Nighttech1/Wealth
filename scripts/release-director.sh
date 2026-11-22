@@ -15,6 +15,14 @@ fi
 python3 "$stage/prepare-director-env.py" "$stage"
 sed -i '/^WEALTH_API_IMAGE=/d' "$stage/director.env"
 echo "WEALTH_API_IMAGE=wealth-api:$sha" >> "$stage/director.env"
+# Detect the existing loopback-only Telegram egress before binding the bot.
+for proxy in http://127.0.0.1:10809 socks5h://127.0.0.1:10808; do
+  if curl -x "$proxy" --max-time 8 -fsS -o /dev/null https://api.telegram.org/; then
+    sed -i '/^WEALTH_TELEGRAM_PROXY=/d' "$stage/director.env"
+    echo "WEALTH_TELEGRAM_PROXY=$proxy" >> "$stage/director.env"
+    break
+  fi
+done
 gzip -dc "$stage/wealth-images.gz" | docker load
 tar xzf "$stage/wealth-db.tgz"
 compose=(docker compose --project-directory "$app")
@@ -83,6 +91,30 @@ cp "$vhost" "$stage/nginx.before"
 install -m 644 "$stage/wealth.conf" "$vhost"
 if ! nginx -t; then cp "$stage/nginx.before" "$vhost"; exit 1; fi
 systemctl reload nginx
+for attempt in {1..10}; do
+  [[ "$(curl --max-time 6 -s -o /dev/null -w '%{http_code}' "https://$domain/" || true)" == 303 ]] && break
+  sleep 1
+done
 test "$(curl -sS -o /dev/null -w '%{http_code}' "https://$domain/")" = 303
 curl -fsS "https://$domain/api/v1/session/login" | grep -q 'Пароль владельца'
 "${compose[@]}" exec -T api python -m app.director.sms_smoke
+
+"${compose[@]}" exec -T telegram python - <<'PYCODE'
+import os,httpx
+try:
+    with httpx.Client(proxy=os.getenv("WEALTH_TELEGRAM_PROXY") or None, timeout=15) as tg:
+        r=tg.get("https://api.telegram.org/bot"+os.environ["TELEGRAM_BOT_TOKEN"]+"/getMe")
+        r.raise_for_status()
+        print("Telegram verified: @"+r.json()["result"]["username"])
+    response=httpx.post(os.environ["WEALTH_INTERNAL_API"]+"/api/v1/director/message",
+                        headers={"Authorization":"Bearer "+os.environ["WEALTH_BOT_KEY"]},json={"text":"/help"})
+    response.raise_for_status()
+    print("Telegram-to-Wealth service access verified")
+except Exception as exc:
+    raise SystemExit("Telegram verification failed: " + type(exc).__name__)
+PYCODE
+if [[ -s "$app/downloads/wealth-sms.apk" ]]; then
+  install -d -m 755 "$web/downloads"
+  install -m 644 "$app/downloads/wealth-sms.apk" "$web/downloads/wealth-sms.apk.next"
+  mv "$web/downloads/wealth-sms.apk"{.next,}
+fi

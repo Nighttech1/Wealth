@@ -15,8 +15,8 @@ def main():
         raise SystemExit("Configure Telegram owner, token and Wealth password")
     history = []
     offset = None
-    with httpx.Client(base_url=f"https://api.telegram.org/bot{token}/", timeout=60) as tg, \
-         httpx.Client(base_url="http://api:8000", headers={"Authorization": "Bearer " + key}, timeout=55) as api:
+    with httpx.Client(base_url=f"https://api.telegram.org/bot{token}/", timeout=60, proxy=os.getenv("WEALTH_TELEGRAM_PROXY") or None) as tg, \
+         httpx.Client(base_url=os.getenv("WEALTH_INTERNAL_API","http://api:8000"), headers={"Authorization": "Bearer " + key}, timeout=55) as api:
         while True:
             try:
                 batch = tg.post("getUpdates", json={"offset":offset, "timeout":30, "allowed_updates":["message"]})
