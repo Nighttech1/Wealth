@@ -49,5 +49,5 @@ jobs:
           dest="$remote/$stage"
           trap 'ssh wealth-target "rm -rf -- $dest"' EXIT
           tar czf "$RUNNER_TEMP/backend.tgz" backend
-          scp "$RUNNER_TEMP/backend.tgz" docker-compose.vps.yml "$RUNNER_TEMP/director.env" wealth-target:"$dest/"
+          scp db/migrations/009_sms_bridge.sql "$RUNNER_TEMP/backend.tgz" docker-compose.vps.yml "$RUNNER_TEMP/director.env" wealth-target:"$dest/"
           ssh wealth-target bash -s -- "$dest" "$GITHUB_SHA" < scripts/release-director.sh

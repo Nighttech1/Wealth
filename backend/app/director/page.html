@@ -4,9 +4,18 @@
 <a href="/">Wealth</a> · <a href="/parsing">Заявки на подтверждение</a><h1>Финансовый директор</h1>
 <form id="chat"><label for="msg">Сообщение</label><input id="msg" type="text" required maxlength="3500" placeholder="Сводка или Расход 350 кофе"> <button>Отправить</button></form>
 <h2>Т-Банк</h2><form id="bank"><label for="file">CSV истории операций по рублёвому счёту</label><input id="file" type="file" accept=".csv" required><button>Создать заявку</button></form>
+<h2>Банковские SMS</h2><button id="pair">Привязать телефон</button>
+<button id="recent">Предварительные операции</button><button id="revoke">Отозвать доступ телефонов</button>
 <pre id="result" role="status" aria-live="polite"></pre>
 <script>
 const output=document.querySelector('#result');
+for (const [id,path,method] of [['pair','code','POST'],['recent','recent','GET'],['revoke','revoke','POST']]) {
+ document.getElementById(id).onclick=async()=>{
+  if(id==='revoke' && !confirm('Отключить все телефоны?')) return;
+  try {const r=await fetch('/api/v1/director/sms/'+path,{method});const d=await r.json();output.textContent=d.reply||d.detail;}
+  catch {output.textContent='Не удалось связаться с Wealth'}
+ };
+}
 async function post(form,path,body,type){
  const button=form.querySelector('button'); button.disabled=true;
  try {

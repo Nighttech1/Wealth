@@ -1,0 +1,57 @@
+package ru.nighttech.wealth.sms;
+
+import android.app.Activity;
+import android.app.job.JobScheduler;
+import android.os.Bundle;
+import android.widget.*;
+import android.Manifest;
+import android.content.pm.PackageManager;
+import org.json.JSONObject;
+
+public class Home extends Activity {
+    EditText code;
+    TextView status;
+    Button pair;
+    void refresh(){
+        android.content.SharedPreferences p=Sync.prefs(this);
+        status.setText((Sync.active(this)?"Телефон привязан":"Сбор выключен")+"\n"+
+                p.getString("status","")+"\nДоставлено: "+p.getInt("sent",0)+" · Пропущено: "+p.getInt("skipped",0));
+    }
+    public void onCreate(Bundle b){
+        super.onCreate(b);
+        LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(32,64,32,32);setContentView(box);
+        TextView about=new TextView(this);
+        about.setText("Wealth · Банковские SMS\n\nС момента включения читаем входящие от ВТБ и Т-Банка. На wealth.nighttech.ru передаются банк, время и сумма распознанной операции. Коды и текст SMS остаются на телефоне.");
+        box.addView(about);code=new EditText(this);code.setSingleLine(true);code.setHint("Одноразовый код из Wealth");box.addView(code);
+        pair=new Button(this);pair.setText("Привязать и включить");box.addView(pair);
+        status=new TextView(this);box.addView(status);
+        pair.setOnClickListener(v->{
+            if(Sync.active(this)){refresh();return;}
+            if(code.getText().toString().trim().length()<20){status.setText("Получите код в разделе Банковские SMS на сайте Wealth.");return;}
+            if(checkSelfPermission(Manifest.permission.READ_SMS)!=PackageManager.PERMISSION_GRANTED)
+                requestPermissions(new String[]{Manifest.permission.READ_SMS},1);
+            else bind();
+        });
+        Button check=new Button(this);check.setText("Проверить доставку");box.addView(check);
+        check.setOnClickListener(v->{if(Sync.active(this))Sync.schedule(this);refresh();});
+        Button stop=new Button(this);stop.setText("Остановить и отвязать здесь");box.addView(stop);
+        stop.setOnClickListener(v->{getSystemService(JobScheduler.class).cancelAll();Sync.prefs(this).edit().clear().commit();refresh();});
+        refresh();
+    }
+    public void onRequestPermissionsResult(int req,String[] perms,int[] result){
+        super.onRequestPermissionsResult(req,perms,result);
+        if(req==1 && result.length>0 && result[0]==PackageManager.PERMISSION_GRANTED)bind();
+        else status.setText("Доступ к SMS не выдан. Сбор выключен.");
+    }
+    void bind(){
+        pair.setEnabled(false);String value=code.getText().toString().trim();
+        Sync.worker.execute(()->{
+            try{
+                String token=Wire.post("pair",null,new JSONObject().put("code",value)).getString("token");
+                Sync.prefs(this).edit().putString("token",token).putLong("since",System.currentTimeMillis()).commit();
+                Sync.schedule(this);runOnUiThread(()->{code.setText("");refresh();pair.setEnabled(true);});
+            }catch(Exception e){runOnUiThread(()->{status.setText("Не удалось привязать. Проверьте сеть и срок кода.");pair.setEnabled(true);});}
+        });
+    }
+}

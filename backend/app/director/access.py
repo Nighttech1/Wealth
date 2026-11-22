@@ -23,6 +23,10 @@ async def owner_access(request, call_next):
         if len(key) >= 32 and secrets.compare_digest(request.headers.get("authorization", "").encode(),
                                                      ("Bearer " + key).encode()):
             return await call_next(request)
+    if path in {"/api/v1/director/sms/pair", "/api/v1/director/sms/events"} and request.method == "POST":
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "no-store"
+        return response
     password = os.getenv("WEALTH_OWNER_PASSWORD", "")
     if len(password) < 20:
         return JSONResponse({"detail": "Owner access is not configured"}, status_code=503)

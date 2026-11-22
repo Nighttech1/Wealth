@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from app.config import settings
 from app.db import db_connection
 from app.director.approval import confirm, preview
+from app.director.sms import recent as recent_sms
 from app.director.dates import move_manual_request
 from app.director.statement import MOSCOW, parse_statement
 from app.models import TransactionModel
@@ -23,7 +24,7 @@ from app.services.bank_parser_settings import get_bank_parser_enabled
 from app.user_context import get_or_create_default_user_id
 
 router = APIRouter(prefix="/api/v1/director", tags=["director"])
-HELP = ("Сводка · Заявки · Расход 350 кофе · Доход 5000 аванс. "
+HELP = ("Сводка · СМС (предварительные операции) · Заявки · Расход 350 кофе · Доход 5000 аванс. "
         "Перенос UUID ГГГГ-ММ-ДД меняет дату ручной заявки. Можно указать дату: Расход 350 2026-11-22 кофе. Отмена UUID отменяет ожидающую заявку. "
         "Просмотр UUID показывает ручную заявку и команду подтверждения. Банковские заявки подтверждаются в «Парсинге».")
 POLICY = ("Ты финансовый директор владельца Wealth. Отвечай по-русски. У тебя только сводка "
@@ -92,6 +93,8 @@ def message(body: Message):
     cmd = text.casefold()
     if cmd in {"/start", "/help", "помощь"}:
         return {"reply": HELP}
+    if cmd in {"смс", "sms"}:
+        return recent_sms()
     if cmd in {"/summary", "сводка"}:
         return {"reply": summary()}
     user = get_or_create_default_user_id()

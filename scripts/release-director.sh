@@ -16,6 +16,7 @@ compose=(docker compose --project-directory "$PWD" "${env_args[@]}" --env-file "
 # Check installed DB schema before replacing the API.
 "${compose[@]}" exec -T postgres psql -U finance -d finance -v ON_ERROR_STOP=1 -qc 'select id from public.parsing_requests limit 0'
 "${compose[@]}" run --rm --no-deps --pull never --entrypoint python api -c 'import os; e=os.environ; assert len(e["WEALTH_OWNER_PASSWORD"])>=20 and len(e["INGEST_API_KEY"])>=24 and len(e["JWT_SECRET"])>=32 and not e["INGEST_API_KEY"].startswith("dev-") and not e["JWT_SECRET"].startswith("dev-")'
+"${compose[@]}" exec -T postgres psql -U finance -d finance -1 -v ON_ERROR_STOP=1 < "$stage/009_sms_bridge.sql"
 old=$(docker inspect -f '{{.Image}}' "$("${compose[@]}" ps -q api)")
 docker tag "wealth-director:$sha" finapp/api:latest
 rollback() {
@@ -35,6 +36,8 @@ if "${compose[@]}" run --rm --no-deps --entrypoint python telegram -c 'import os
   "${compose[@]}" run --rm --no-deps --entrypoint python telegram -c 'import os,httpx; e=os.environ; assert int(e["TELEGRAM_OWNER_ID"])>0 and len(e["WEALTH_BOT_KEY"])>=32; assert httpx.get("https://api.telegram.org/bot"+e["TELEGRAM_BOT_TOKEN"]+"/getMe").is_success'
   "${compose[@]}" up -d --no-deps --force-recreate telegram
 fi
+test "$(curl --max-time 15 -sS -o /dev/null -w '%{http_code}' https://wealth.nighttech.ru/api/v1/director/sms/recent)" = 401
+test "$(curl --max-time 15 -sS -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"code":"this-is-not-a-valid-pairing-code"}' https://wealth.nighttech.ru/api/v1/director/sms/pair)" = 403
 install -m 600 "$stage/director.env" .director.env.next
 mv .director.env.next .director.env
 cp "$stage/docker-compose.vps.yml" docker-compose.vps.yml.next
