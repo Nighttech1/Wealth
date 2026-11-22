@@ -366,13 +366,15 @@ def get_request_detail(
 def approve_request(
     conn: Connection, user_id: UUID, request_id: UUID
 ) -> tuple[ParsingRequestOut | None, list[BudgetCellChangeOut]]:
+    conn.execute("SELECT id FROM public.parsing_requests WHERE user_id=%s AND id=%s FOR UPDATE",
+                 (user_id, request_id))
     detail = get_request_detail(conn, user_id, request_id)
     if not detail:
         return None, []
     if detail.status != "pending":
         raise ValueError("request is not pending")
 
-    inserted = 0
+    inserted_items = []
     for item in detail.items:
         if item.item_status != "new" or not item.external_id:
             continue
@@ -393,7 +395,7 @@ def approve_request(
             ),
         )
         if cur.rowcount and cur.rowcount > 0:
-            inserted += 1
+            inserted_items.append(item.model_dump())
 
     conn.execute(
         """
@@ -403,13 +405,13 @@ def approve_request(
         WHERE id = %s AND user_id = %s
         """,
         (
-            __import__("json").dumps({"inserted_on_approve": inserted}),
+            __import__("json").dumps({"inserted_on_approve": len(inserted_items)}),
             request_id,
             user_id,
         ),
     )
     updated = get_request_detail(conn, user_id, request_id)
-    return updated, detail.cell_changes
+    return updated, _build_cell_changes(inserted_items)
 
 
 def reject_request(conn: Connection, user_id: UUID, request_id: UUID) -> ParsingRequestOut | None:

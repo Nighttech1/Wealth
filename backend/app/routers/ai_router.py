@@ -28,7 +28,7 @@ def _api_key_from_request(request: Request) -> str:
 
 def _upstream_base_from_request(request: Request) -> str:
     custom = request.headers.get("X-OpenAI-Base-Url", "").strip().rstrip("/")
-    if custom:
+    if custom and not settings.openai_api_key:
         return custom
     return settings.openai_api_base_url.rstrip("/") or _DEFAULT_UPSTREAM
 

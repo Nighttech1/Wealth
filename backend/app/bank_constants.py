@@ -7,4 +7,5 @@ UNMAPPED_CATEGORY: Final[str] = "Неразмеченное"
 
 SUPPORTED_BANKS: Final[dict[str, str]] = {
     BANK_KEY_VTB: "ВТБ Онлайн",
+    "tbank": "Т-Банк",
 }

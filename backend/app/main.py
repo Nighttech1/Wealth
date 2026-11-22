@@ -4,6 +4,8 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.director.access import owner_access
+from app.director.router import router as director_router
 from app.config import settings
 from app.routers.ai_router import router as ai_router
 from app.routers.assets_router import router as assets_router
@@ -35,6 +37,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.middleware("http")(owner_access)
+app.include_router(director_router)
 app.include_router(ai_router)
 app.include_router(ingest_router)
 app.include_router(auth_router)

@@ -1,22 +1,26 @@
 // ==UserScript==
 // @name         Wealth Symmetry — экспорт ВТБ Онлайн
 // @namespace    https://wealth-symmetry.local
-// @version      0.6.0
+// @version      0.7.0
 // @description  Пассивный экспорт истории операций и аналитики ВТБ в Wealth Symmetry
 // @author       Wealth Symmetry
 // @match        https://online.vtb.ru/*
-// @match        https://*.vtb.ru/*
 // @grant        GM_xmlhttpRequest
-// @connect      localhost
-// @connect      127.0.0.1
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @grant        GM_registerMenuCommand
+// @connect      wealth.nighttech.ru
 // @run-at       document-idle
 // ==/UserScript==
 
 (function () {
   "use strict";
 
-  const API_BASE = "http://localhost:18080";
-  const INGEST_API_KEY = "dev-ingest-key-change-me";
+  const API_BASE = "https://wealth.nighttech.ru";
+  GM_registerMenuCommand("Ключ импорта Wealth", () => {
+    const value = window.prompt("Введите отдельный ключ импорта Wealth");
+    if (value && value.trim()) { GM_setValue("wealthIngestKey", value.trim()); location.reload(); }
+  });
   const BTN_ID = "ws-vtb-export-btn";
 
   const AMOUNT_RE = /^[+-]?\s*[\d\s]+(?:[,.]\d+)?\s*₽\s*$/;
@@ -513,21 +517,21 @@
         method: "GET",
         url: `${API_BASE}/api/v1/ingest/parser-status`,
         headers: {
-          Authorization: `Bearer ${INGEST_API_KEY}`,
+          Authorization: `Bearer ${GM_getValue("wealthIngestKey", "")}`,
         },
         onload(response) {
           if (response.status >= 200 && response.status < 300) {
             try {
-              resolve(JSON.parse(response.responseText).enabled !== false);
+              resolve(JSON.parse(response.responseText).enabled === true);
             } catch {
-              resolve(true);
+              resolve(false);
             }
           } else {
-            resolve(true);
+            resolve(false);
           }
         },
         onerror() {
-          resolve(true);
+          resolve(false);
         },
       });
     });
@@ -540,7 +544,7 @@
         url: `${API_BASE}/api/v1/ingest/vtb`,
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${INGEST_API_KEY}`,
+          Authorization: `Bearer ${GM_getValue("wealthIngestKey", "")}`,
         },
         data: JSON.stringify({ transactions }),
         onload(response) {
@@ -553,7 +557,7 @@
           } else if (response.status === 403) {
             reject(
               new Error(
-                "Парсер отключён в Wealth Symmetry. Включите его в разделе «Парсинг» на localhost."
+                "Парсер отключён в Wealth Symmetry. Включите его в разделе «Парсинг» на wealth.nighttech.ru."
               )
             );
           } else {
@@ -561,7 +565,7 @@
           }
         },
         onerror() {
-          reject(new Error("Сеть недоступна. Запущен ли API на localhost:18080?"));
+          reject(new Error("Сеть недоступна. Запущен ли API на wealth.nighttech.ru?"));
         },
       });
     });
@@ -631,7 +635,7 @@
       if (btn.dataset.parserOff === "1") {
         alert(
           "Парсер банковских сайтов отключён в Wealth Symmetry.\n\n" +
-            "Включите его в разделе «Парсинг» на localhost, если хотите снова отправлять данные."
+            "Включите его в разделе «Парсинг» на wealth.nighttech.ru, если хотите снова отправлять данные."
         );
         return;
       }

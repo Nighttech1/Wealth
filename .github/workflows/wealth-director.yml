@@ -1,0 +1,51 @@
+name: Deploy Wealth director
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['backend/app/director/**', '.github/workflows/wealth-director.yml']
+permissions:
+  contents: read
+concurrency:
+  group: wealth-production
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify release configuration
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+          DIRECTOR_ENV: ${{ secrets.WEALTH_DIRECTOR_ENV }}
+        run: |
+          set -eu
+          for name in VPS_HOST VPS_USER VPS_SSH_KEY VPS_KNOWN_HOSTS DIRECTOR_ENV; do
+            if [[ -z "${!name}" ]]; then echo "::error::Missing $name (DIRECTOR_ENV uses WEALTH_DIRECTOR_ENV)"; exit 1; fi
+          done
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_deploy
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          [[ "$VPS_HOST" =~ ^[a-zA-Z0-9.-]+$ && "$VPS_USER" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_-]*$ ]]
+          printf 'Host wealth-target\n HostName %s\n User %s\n IdentityFile ~/.ssh/id_deploy\n StrictHostKeyChecking yes\n BatchMode yes\n' "$VPS_HOST" "$VPS_USER" > ~/.ssh/config
+          printf '%s\n' "$DIRECTOR_ENV" > "$RUNNER_TEMP/director.env"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r backend/requirements.txt
+      - run: cd backend && python -m pytest tests/test_director_access.py tests/test_director_statement.py -q
+      - name: Stage and deploy on existing Wealth VPS
+        run: |
+          set -euo pipefail
+          remote=/home/infinity/Wealth
+          stage=$(ssh wealth-target "cd $remote && mktemp -d .director.XXXXXXXX")
+          [[ "$stage" =~ ^\.director\.[a-zA-Z0-9]+$ ]]
+          dest="$remote/$stage"
+          trap 'ssh wealth-target "rm -rf -- $dest"' EXIT
+          tar czf "$RUNNER_TEMP/backend.tgz" backend
+          scp "$RUNNER_TEMP/backend.tgz" docker-compose.vps.yml "$RUNNER_TEMP/director.env" wealth-target:"$dest/"
+          ssh wealth-target bash -s -- "$dest" "$GITHUB_SHA" < scripts/release-director.sh

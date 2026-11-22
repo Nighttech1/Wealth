@@ -1,0 +1,29 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Финансовый директор · Wealth</title>
+<style>body{font:17px/1.55 system-ui;background:#101923;color:#e5edf5;margin:3em auto;max-width:44em;padding:0 1em}button,input{font:inherit;border-radius:.5em;padding:.55em;margin:.25em 0}a{color:#8ee1c6}input[type=text]{width:min(92%,30em)}pre{white-space:pre-wrap}label{display:block}</style>
+<a href="/">Wealth</a> · <a href="/parsing">Заявки на подтверждение</a><h1>Финансовый директор</h1>
+<form id="chat"><label for="msg">Сообщение</label><input id="msg" type="text" required maxlength="3500" placeholder="Сводка или Расход 350 кофе"> <button>Отправить</button></form>
+<h2>Т-Банк</h2><form id="bank"><label for="file">CSV истории операций по рублёвому счёту</label><input id="file" type="file" accept=".csv" required><button>Создать заявку</button></form>
+<pre id="result" role="status" aria-live="polite"></pre>
+<script>
+const output=document.querySelector('#result');
+async function post(form,path,body,type){
+ const button=form.querySelector('button'); button.disabled=true;
+ try {
+  const res=await fetch('/api/v1/director/'+path,{method:'POST',headers:{'Content-Type':type},body});
+  const data=await res.json(); output.textContent=data.reply||data.detail||'Ошибка запроса'; return res.ok;
+ }catch{output.textContent='Связь прервалась. Проверьте список заявок.';return false}
+ finally{button.disabled=false}
+}
+let draft, eventId, history=[];
+document.querySelector('#chat').onsubmit=async e=>{
+ e.preventDefault();const input=document.querySelector('#msg');
+ if(input.value!==draft){draft=input.value;eventId=crypto.randomUUID()}
+ if(await post(e.target,'message',JSON.stringify({text:draft,event_id:eventId,history}),'application/json')){history=[...history,{role:'user',content:draft},{role:'assistant',content:output.textContent.slice(0,3500)}].slice(-8);input.value='';draft=null}
+};
+document.querySelector('#bank').onsubmit=async e=>{
+ e.preventDefault();const file=document.querySelector('#file').files[0];
+ if(file.size>2000000){output.textContent='Максимальный размер 2 МБ';return}
+ await post(e.target,'statement',file,'text/csv');
+};
+</script></html>

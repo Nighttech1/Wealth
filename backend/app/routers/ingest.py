@@ -34,6 +34,6 @@ def ingest_vtb_endpoint(
     payload: VtbIngestPayload,
     _token: str = Depends(verify_ingest_token),
 ) -> IngestResponse:
-    user_id = payload.user_id or get_or_create_default_user_id()
+    user_id = get_or_create_default_user_id()
     with db_connection() as conn:
         return ingest_vtb(conn, user_id, payload)

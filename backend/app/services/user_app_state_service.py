@@ -91,16 +91,6 @@ def upsert_user_app_state(
                     }
 
                 if not force_empty_sync:
-                    if has_meaningful_keys(existing_keys) and not has_meaningful_keys(filtered):
-                        conn.commit()
-                        return {
-                            "conflict": True,
-                            "reason": "empty_push",
-                            "message": "Отклонено: входящий дамп пустой, на сервере есть данные",
-                            "keys": existing_keys,
-                            "updated_at": existing_at or _utc_now_iso(),
-                        }
-
                     destructive = find_destructive_key_clears(existing_keys, filtered)
                     if destructive:
                         conn.commit()
@@ -108,6 +98,16 @@ def upsert_user_app_state(
                             "conflict": True,
                             "reason": "destructive_clear",
                             "message": f"Отклонено: попытка затереть разделы: {', '.join(destructive)}",
+                            "keys": existing_keys,
+                            "updated_at": existing_at or _utc_now_iso(),
+                        }
+
+                    if has_meaningful_keys(existing_keys) and not has_meaningful_keys(filtered):
+                        conn.commit()
+                        return {
+                            "conflict": True,
+                            "reason": "empty_push",
+                            "message": "Отклонено: входящий дамп пустой, на сервере есть данные",
                             "keys": existing_keys,
                             "updated_at": existing_at or _utc_now_iso(),
                         }
