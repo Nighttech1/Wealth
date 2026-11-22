@@ -26,8 +26,16 @@ install -m 600 "$stage/director.env" .director.env.next
 mv .director.env.next .director.env
 install -m 600 "$stage/docker-compose.vps.yml" docker-compose.vps.yml
 "${compose[@]}" up -d --wait --wait-timeout 120 postgres
+psql=("${compose[@]}" exec -T postgres psql -X -U finance -d finance -v ON_ERROR_STOP=1)
+"${psql[@]}" -qc 'CREATE TABLE IF NOT EXISTS wealth_schema_versions(name text PRIMARY KEY)'
+# Databases initialized via the old initdb mount already contain migration 002.
+"${psql[@]}" -qc "INSERT INTO wealth_schema_versions SELECT '002_asset_categories.sql' WHERE to_regclass('public.asset_categories') IS NOT NULL AND EXISTS (SELECT FROM pg_constraint WHERE conrelid=to_regclass('public.assets') AND conname='assets_category_slug_check') ON CONFLICT DO NOTHING"
 for sql in db/migrations/*.sql; do
-  "${compose[@]}" exec -T postgres psql -U finance -d finance -1 -v ON_ERROR_STOP=1 < "$sql" >/dev/null
+  name=$(basename "$sql")
+  [[ "$name" =~ ^[0-9]+_[a-z0-9_]+\.sql$ ]]
+  if [[ "$("${psql[@]}" -Atqc "SELECT count(*) FROM wealth_schema_versions WHERE name='$name'")" == 0 ]]; then
+    { cat "$sql"; echo; echo "INSERT INTO wealth_schema_versions VALUES ('$name');"; } | "${psql[@]}" -1 >/dev/null
+  fi
 done
 "${compose[@]}" up -d --no-deps api
 for attempt in {1..30}; do curl -fsS http://127.0.0.1:81/health >/dev/null 2>&1 && break; sleep 1; done
