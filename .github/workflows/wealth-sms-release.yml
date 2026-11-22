@@ -1,0 +1,51 @@
+name: Sign private Wealth SMS release
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['android-sms/**', '.github/workflows/wealth-sms-release.yml', 'scripts/sign-wealth-apk.sh']
+permissions:
+  contents: read
+concurrency: wealth-android-release
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - run: gradle --no-daemon -p android-sms testReleaseUnitTest assembleRelease
+      - name: Package signer and aligned APK
+        run: |
+          set -euo pipefail
+          sdk="$ANDROID_HOME/build-tools/35.0.0"
+          "$sdk/zipalign" -P 16 -f 4 android-sms/build/outputs/apk/release/*-unsigned.apk "$RUNNER_TEMP/wealth.apk"
+          mkdir -p "$RUNNER_TEMP/wealth-sign"
+          cp "$sdk/lib/apksigner.jar" "$RUNNER_TEMP/wealth-sign/"
+          printf 'FROM eclipse-temurin:17-jre\nCOPY apksigner.jar /opt/apksigner.jar\n' > "$RUNNER_TEMP/wealth-sign/Dockerfile"
+          docker build -q -t wealth-apk-signer:17 "$RUNNER_TEMP/wealth-sign"
+          docker save wealth-apk-signer:17 | gzip -1 > "$RUNNER_TEMP/wealth-sign.gz"
+      - name: Sign and stage APK on the deployment VPS
+        env:
+          HOST: ${{ secrets.VPS_HOST }}
+          DEPLOY_USER: ${{ secrets.VPS_USER }}
+          PRIVATE_KEY: ${{ secrets.VPS_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          printf '%s\n' "$PRIVATE_KEY" > ~/.ssh/wealth
+          args=(-o StrictHostKeyChecking=yes -o BatchMode=yes -i ~/.ssh/wealth)
+          target="$DEPLOY_USER@$HOST"
+          dest=$(ssh "${args[@]}" "$target" 'mktemp -d /tmp/wealth-apk.XXXXXXXX')
+          [[ "$dest" =~ ^/tmp/wealth-apk\.[a-zA-Z0-9]+$ ]]
+          trap 'ssh "${args[@]}" "$target" "sudo -n rm -rf -- $dest"' EXIT
+          scp "${args[@]}" "$RUNNER_TEMP/wealth.apk" "$RUNNER_TEMP/wealth-sign.gz" scripts/sign-wealth-apk.sh "$target:$dest/"
+          ssh "${args[@]}" "$target" "sudo -n bash '$dest/sign-wealth-apk.sh' '$dest'"
