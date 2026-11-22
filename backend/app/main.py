@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.director.sms import router as sms_router
+from app.director.sessions import router as sessions_router
 from app.director.access import owner_access
 from app.director.router import router as director_router
 from app.config import settings
@@ -41,6 +42,7 @@ app.add_middleware(
 app.middleware("http")(owner_access)
 app.include_router(director_router)
 app.include_router(sms_router)
+app.include_router(sessions_router)
 app.include_router(ai_router)
 app.include_router(ingest_router)
 app.include_router(auth_router)

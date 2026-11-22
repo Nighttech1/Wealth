@@ -4,6 +4,7 @@ stage=$1
 sha=$2
 cd /home/infinity/Wealth
 test -f docker-compose.vps.yml
+python3 "$stage/prepare-director-env.py" "$stage"
 cd "$stage"
 chmod 600 director.env
 tar xzf backend.tgz
@@ -17,9 +18,18 @@ compose=(docker compose --project-directory "$PWD" "${env_args[@]}" --env-file "
 "${compose[@]}" exec -T postgres psql -U finance -d finance -v ON_ERROR_STOP=1 -qc 'select id from public.parsing_requests limit 0'
 "${compose[@]}" run --rm --no-deps --pull never --entrypoint python api -c 'import os; e=os.environ; assert len(e["WEALTH_OWNER_PASSWORD"])>=20 and len(e["INGEST_API_KEY"])>=24 and len(e["JWT_SECRET"])>=32 and not e["INGEST_API_KEY"].startswith("dev-") and not e["JWT_SECRET"].startswith("dev-")'
 "${compose[@]}" exec -T postgres psql -U finance -d finance -1 -v ON_ERROR_STOP=1 < "$stage/009_sms_bridge.sql"
+"${compose[@]}" exec -T postgres psql -U finance -d finance -1 -v ON_ERROR_STOP=1 < "$stage/010_wealth_sessions.sql"
+vhost=$(readlink -f /etc/nginx/sites-enabled/wealth.nighttech.ru)
+test -f "$vhost"
+cp "$vhost" "$stage/nginx.original"
+cp "$vhost" "$stage/nginx.new"
+python3 "$stage/guard-wealth-nginx.py" "$stage/nginx.new"
 old=$(docker inspect -f '{{.Image}}' "$("${compose[@]}" ps -q api)")
 docker tag "wealth-director:$sha" finapp/api:latest
 rollback() {
+  if [[ -f "$stage/nginx-installed" ]]; then
+    sudo -n cp "$stage/nginx.original" "$vhost" && sudo -n nginx -t && sudo -n systemctl reload nginx || true
+  fi
   docker tag "$old" finapp/api:latest
   local previous_env=()
   if [[ -f .env ]]; then previous_env+=(--env-file .env); fi
@@ -39,6 +49,14 @@ fi
 test "$(curl --max-time 15 -sS -o /dev/null -w '%{http_code}' https://wealth.nighttech.ru/api/v1/director/sms/recent)" = 401
 test "$(curl --max-time 15 -sS -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"code":"this-is-not-a-valid-pairing-code"}' https://wealth.nighttech.ru/api/v1/director/sms/pair)" = 403
 "${compose[@]}" exec -T api python -m app.director.sms_smoke
+if ! cmp -s "$stage/nginx.new" "$stage/nginx.original"; then
+  sudo -n cp "$stage/nginx.new" "$vhost"
+  touch "$stage/nginx-installed"
+  sudo -n nginx -t
+  sudo -n systemctl reload nginx
+fi
+test "$(curl -sS -o /dev/null -w '%{http_code}' https://wealth.nighttech.ru/)" = 303
+curl -fsS https://wealth.nighttech.ru/api/v1/session/login | grep -q 'Пароль владельца'
 install -m 600 "$stage/director.env" .director.env.next
 mv .director.env.next .director.env
 cp "$stage/docker-compose.vps.yml" docker-compose.vps.yml.next

@@ -5,6 +5,7 @@ import time
 import os
 import secrets
 
+from app.director.sessions import COOKIE, valid
 from fastapi.responses import JSONResponse
 
 
@@ -27,6 +28,8 @@ async def owner_access(request, call_next):
         response = await call_next(request)
         response.headers["Cache-Control"] = "no-store"
         return response
+    if path in {"/api/v1/session/login","/api/v1/session/work","/api/v1/session/setup"}:
+        return await call_next(request)
     password = os.getenv("WEALTH_OWNER_PASSWORD", "")
     if len(password) < 20:
         return JSONResponse({"detail": "Owner access is not configured"}, status_code=503)
@@ -37,7 +40,12 @@ async def owner_access(request, call_next):
     valid_cookie = (expiry.isascii() and expiry.isdigit() and len(expiry) <= 11
                     and int(time.time()) < int(expiry)
                     and secrets.compare_digest(signature.encode(), session_signature(password, expiry).encode()))
-    if not (basic or valid_cookie):
+    scoped = request.cookies.get(COOKIE, "")
+    director_path = (path == "/api/v1/director" and request.method == "GET") or (path == "/api/v1/director/message" and request.method == "POST")
+    bearer = supplied.removeprefix("Bearer ") if supplied.startswith("Bearer ") else ""
+    allowed = (basic or valid_cookie or valid(scoped,"browser")
+               or (director_path and (valid(scoped,"director") or valid(bearer,"director"))))
+    if not allowed:
         return JSONResponse({"detail": "Требуется вход владельца"}, status_code=401,
                             headers={"WWW-Authenticate": 'Basic realm="Wealth", charset="UTF-8"'})
     if request.method not in {"HEAD", "GET", "OPTIONS"}:

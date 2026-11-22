@@ -1,0 +1,32 @@
+name: Authorize Wealth director session
+on:
+  push:
+    branches: [main]
+    paths: ['.wealth/work-session.json']
+permissions:
+  contents: read
+jobs:
+  authorize:
+    if: github.repository == 'Nighttech1/Wealth' && github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Register short-lived digest on the VPS
+        env:
+          HOST: ${{ secrets.VPS_HOST }}
+          DEPLOY_USER: ${{ secrets.VPS_USER }}
+          PRIVATE_KEY: ${{ secrets.VPS_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          digest=$(jq -r '.sha256 // empty' .wealth/work-session.json)
+          [[ -n "$digest" ]] || exit 0
+          [[ "$digest" =~ ^[a-f0-9]{64}$ ]]
+          age=$(( $(date +%s) - $(git show -s --format=%ct HEAD) ))
+          (( age >= -60 && age < 600 ))
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%s\n' "$PRIVATE_KEY" > ~/.ssh/wealth
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -i ~/.ssh/wealth "$DEPLOY_USER@$HOST" \
+            "docker exec \$(docker ps -q --filter label=com.docker.compose.project=wealth --filter label=com.docker.compose.service=api) python -m app.director.sessions $digest"

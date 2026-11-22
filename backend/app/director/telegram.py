@@ -27,7 +27,10 @@ def main():
                     if chat.get("type") == "private" and chat.get("id") == owner and msg.get("from", {}).get("id") == owner:
                         text = msg.get("text", "")
                         reply = "Отправьте текстовую команду, например «Сводка»."
-                        if text:
+                        if text == "/password":
+                            res = api.post("/api/v1/session/setup")
+                            reply = res.json()["reply"] if res.is_success else "Не удалось создать ссылку."
+                        elif text:
                             event = uuid5(NAMESPACE_URL, f"wealth:telegram:{owner}:{msg['message_id']}")
                             res = api.post("/api/v1/director/message", json={"text":text, "event_id":str(event), "history":history})
                             if res.status_code >= 500:
@@ -38,7 +41,7 @@ def main():
                                 if res.is_success:
                                     history = (history + [{"role":"user","content":text[:3500]},
                                                           {"role":"assistant","content":reply[:3500]}])[-8:]
-                        sent = tg.post("sendMessage", json={"chat_id":owner, "text":reply[:4096]})
+                        sent = tg.post("sendMessage", json={"chat_id":owner, "text":reply[:4096], "link_preview_options":{"is_disabled":True}})
                         sent.raise_for_status()
                     offset = update["update_id"] + 1
             except (httpx.HTTPError, ValueError, KeyError):
