@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+set -euo pipefail
+domain=wealth.nighttech.ru
+api=$(docker ps --filter label=com.docker.compose.project=wealth --filter label=com.docker.compose.service=api -q)
+tg=$(docker ps --filter label=com.docker.compose.project=wealth --filter label=com.docker.compose.service=telegram -q)
+curl -fsS http://127.0.0.1:81/health
+echo "Nginx TLS listeners:"
+ss -H -lntp 'sport = :443' | cut -c1-180
+echo | openssl s_client -connect "$domain:443" -servername "$domain" 2>/dev/null | openssl x509 -noout -subject -ext subjectAltName
+echo "Nginx listener configuration:"
+nginx -T 2>/dev/null | grep -E '^[[:space:]]*(listen .*443|server_name .*wealth\.nighttech|ssl_preread|map \$ssl_preread)' | sort -u
+for attempt in {1..8}; do
+  if [[ "$(curl --max-time 8 -s -w '%{http_code}' -o /dev/null https://$domain/ || true)" == 303 ]]; then break; fi
+  sleep 2
+done
+test "$(curl -sS -o /dev/null -w '%{http_code}' https://$domain/)" = 303
+curl -fsS https://$domain/api/v1/session/login | grep -q 'Пароль владельца'
+docker exec "$api" python -m app.director.sms_smoke
+docker exec -i "$api" python - <<'PY'
+import secrets, httpx
+from app.director.sessions import authorize,digest
+t=secrets.token_urlsafe(32)
+authorize(digest(t),"director",1)
+with httpx.Client(base_url="https://wealth.nighttech.ru") as c:
+    h={"Authorization":"Bearer "+t}
+    assert c.post("/api/v1/director/message",headers=h,json={"text":"/help"}).is_success
+    assert c.get("/api/v1/session/check",headers=h).status_code==401
+print("Director session accepted and confined to director operations")
+PY
+if [[ -s /opt/wealth/downloads/wealth-sms.apk ]]; then
+  install -d -m 755 /var/www/wealth.nighttech.ru/downloads
+  install -m 644 /opt/wealth/downloads/wealth-sms.apk /var/www/wealth.nighttech.ru/downloads/wealth-sms.apk.next
+  mv /var/www/wealth.nighttech.ru/downloads/wealth-sms.apk{.next,}
+  docker exec -i "$api" python - <<'PY'
+import hashlib, os,httpx
+url="https://wealth.nighttech.ru/downloads/wealth-sms.apk"
+assert httpx.get(url).status_code==303
+r=httpx.get(url,auth=("owner",os.environ["WEALTH_OWNER_PASSWORD"]))
+r.raise_for_status()
+assert r.content[:2]==b"PK"
+print("Protected APK SHA256",hashlib.sha256(r.content).hexdigest())
+PY
+fi
+docker exec -i "$tg" python - <<'PY'
+import os,httpx
+try:
+    r=httpx.get("https://api.telegram.org/bot"+os.environ["TELEGRAM_BOT_TOKEN"]+"/getMe",timeout=12)
+    assert r.is_success
+    print("Telegram bot verified:",r.json()["result"]["username"])
+except Exception:
+    raise SystemExit("Telegram getMe could not be verified")
+PY
