@@ -53,4 +53,4 @@ jobs:
           trap 'ssh wealth-target "rm -rf -- $dest"' EXIT
           tar czf "$RUNNER_TEMP/backend.tgz" backend
           scp scripts/guard-wealth-nginx.py db/migrations/010_wealth_sessions.sql scripts/prepare-director-env.py db/migrations/009_sms_bridge.sql "$RUNNER_TEMP/backend.tgz" docker-compose.vps.yml "$RUNNER_TEMP/director.env" wealth-target:"$dest/"
-          ssh wealth-target bash -s -- "$dest" "$GITHUB_SHA" < scripts/release-director.sh
+          ssh wealth-target "if docker info >/dev/null 2>&1; then exec bash -s -- '$dest' '$GITHUB_SHA'; else exec sudo -n bash -s -- '$dest' '$GITHUB_SHA'; fi" < scripts/release-director.sh

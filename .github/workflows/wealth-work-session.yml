@@ -29,4 +29,4 @@ jobs:
           printf '%s\n' "$PRIVATE_KEY" > ~/.ssh/wealth
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
           ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -i ~/.ssh/wealth "$DEPLOY_USER@$HOST" \
-            "docker exec \$(docker ps -q --filter label=com.docker.compose.project=wealth --filter label=com.docker.compose.service=api) python -m app.director.sessions $digest"
+            "if docker info >/dev/null 2>&1; then d=docker; else d='sudo -n docker'; fi; \$d exec \$(\$d ps -q --filter label=com.docker.compose.project=wealth --filter label=com.docker.compose.service=api) python -m app.director.sessions $digest"
