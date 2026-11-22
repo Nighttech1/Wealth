@@ -8,7 +8,7 @@ from app.db import db_connection
 from app.director.sms import digest
 
 
-def main():
+def main(base_url="https://wealth.nighttech.ru/api/v1/director/sms/"):
     user = uuid4()
     value = secrets.token_urlsafe(24)
     with db_connection() as conn:
@@ -16,7 +16,7 @@ def main():
         conn.execute("""INSERT INTO sms_devices(user_id,pairing_hash,expires_at)
                      VALUES (%s,%s,now()+interval '1 minute')""", (user, digest(value)))
     try:
-        with httpx.Client(base_url="https://wealth.nighttech.ru/api/v1/director/sms/", timeout=15) as client:
+        with httpx.Client(base_url=base_url, timeout=15) as client:
             result = client.post("pair", json={"code":value})
             result.raise_for_status()
             headers = {"Authorization":"Bearer " + result.json()["token"]}

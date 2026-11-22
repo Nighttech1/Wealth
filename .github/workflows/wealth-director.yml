@@ -62,5 +62,7 @@ jobs:
           [[ "$dest" =~ ^/tmp/wealth-release\.[a-zA-Z0-9]+$ ]]
           trap 'ssh wealth-target "sudo -n rm -rf -- $dest"' EXIT
           scp "$RUNNER_TEMP"/wealth-{images.gz,site.tgz,db.tgz} "$RUNNER_TEMP/director.env" \
-            docker-compose.vps.yml deploy/nginx-wealth.nighttech.ru.conf scripts/{prepare-director-env.py,guard-wealth-nginx.py} wealth-target:"$dest/"
-          ssh wealth-target "sudo -n bash -s -- '$dest' '$GITHUB_SHA'" < scripts/release-director.sh
+            docker-compose.vps.yml deploy/nginx-wealth.nighttech.ru.conf scripts/{release-director.sh,prepare-director-env.py,guard-wealth-nginx.py} wealth-target:"$dest/"
+          ssh wealth-target "sudo -n bash '$dest/release-director.sh' '$dest' '$GITHUB_SHA'" < /dev/null
+          test "$(curl -sS -o /dev/null -w '%{http_code}' https://wealth.nighttech.ru/)" = 303
+          curl -fsS https://wealth.nighttech.ru/api/v1/session/login | grep -q 'Пароль владельца'

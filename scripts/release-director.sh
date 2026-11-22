@@ -42,6 +42,7 @@ for attempt in {1..30}; do curl -fsS http://127.0.0.1:81/health >/dev/null 2>&1 
 curl -fsS http://127.0.0.1:81/health
 test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:81/api/v1/director)" = 401
 curl -fsS http://127.0.0.1:81/api/v1/session/login | grep -q 'Пароль владельца'
+"${compose[@]}" exec -T api python -c 'from app.director.sms_smoke import main; main("http://127.0.0.1:8000/api/v1/director/sms/")'
 echo 'Wealth API, DB migrations and private access verified on 127.0.0.1:81'
 install -d -m 755 "$web" "$web/.well-known/acme-challenge"
 tar xzf "$stage/wealth-site.tgz" -C "$web"
