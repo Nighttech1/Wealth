@@ -19,7 +19,7 @@ if cid:
     previous = dict(entry.split("=",1) for entry in entries)
 
 extra = []
-for name in ("WEALTH_OWNER_PASSWORD","WEALTH_BOT_KEY","JWT_SECRET","INGEST_API_KEY"):
+for name in ("WEALTH_DB_PASSWORD","WEALTH_OWNER_PASSWORD","WEALTH_BOT_KEY","JWT_SECRET","INGEST_API_KEY"):
     if name in keys:
         continue
     value = previous.get(name,"")

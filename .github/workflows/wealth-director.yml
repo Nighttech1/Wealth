@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['scripts/locate-wealth.sh', 'scripts/release-director.sh', 'backend/app/director/**', '.github/workflows/wealth-director.yml']
+    paths: ['scripts/release-director.sh', 'scripts/prepare-director-env.py', 'backend/**', 'web/**', 'db/migrations/**', 'deploy/**', 'docker-compose.vps.yml', '.github/workflows/wealth-director.yml']
 permissions:
   contents: read
 concurrency:
@@ -42,15 +42,25 @@ jobs:
           python-version: '3.12'
       - run: pip install -r backend/requirements.txt
       - run: cd backend && python -m pytest tests/test_director_access.py tests/test_director_statement.py -q
-      - name: Stage and deploy on existing Wealth VPS
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci && npm run build
+        working-directory: web
+      - name: Prepare verified images and frontend
         run: |
           set -euo pipefail
-          remote=$(ssh wealth-target bash -s < scripts/locate-wealth.sh)
-          [[ "$remote" =~ ^/[a-zA-Z0-9._/-]+$ ]]
-          stage=$(ssh wealth-target "cd $remote && mktemp -d .director.XXXXXXXX")
-          [[ "$stage" =~ ^\.director\.[a-zA-Z0-9]+$ ]]
-          dest="$remote/$stage"
-          trap 'ssh wealth-target "rm -rf -- $dest"' EXIT
-          tar czf "$RUNNER_TEMP/backend.tgz" backend
-          scp scripts/guard-wealth-nginx.py db/migrations/010_wealth_sessions.sql scripts/prepare-director-env.py db/migrations/009_sms_bridge.sql "$RUNNER_TEMP/backend.tgz" docker-compose.vps.yml "$RUNNER_TEMP/director.env" wealth-target:"$dest/"
-          ssh wealth-target "if docker info >/dev/null 2>&1; then exec bash -s -- '$dest' '$GITHUB_SHA'; else exec sudo -n bash -s -- '$dest' '$GITHUB_SHA'; fi" < scripts/release-director.sh
+          docker pull postgres:16-alpine
+          docker build -q -t "wealth-api:$GITHUB_SHA" backend
+          docker save "wealth-api:$GITHUB_SHA" postgres:16-alpine | gzip -1 > "$RUNNER_TEMP/wealth-images.gz"
+          tar czf "$RUNNER_TEMP/wealth-site.tgz" -C web/dist .
+          tar czf "$RUNNER_TEMP/wealth-db.tgz" db/migrations
+      - name: Deploy Wealth on port 81
+        run: |
+          set -euo pipefail
+          dest=$(ssh wealth-target 'mktemp -d /tmp/wealth-release.XXXXXXXX')
+          [[ "$dest" =~ ^/tmp/wealth-release\.[a-zA-Z0-9]+$ ]]
+          trap 'ssh wealth-target "sudo -n rm -rf -- $dest"' EXIT
+          scp "$RUNNER_TEMP"/wealth-{images.gz,site.tgz,db.tgz} "$RUNNER_TEMP/director.env" \
+            docker-compose.vps.yml deploy/nginx-wealth.nighttech.ru.conf scripts/{prepare-director-env.py,guard-wealth-nginx.py} wealth-target:"$dest/"
+          ssh wealth-target "sudo -n bash -s -- '$dest' '$GITHUB_SHA'" < scripts/release-director.sh

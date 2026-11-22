@@ -6,9 +6,10 @@ name: wealth
 services:
   postgres:
     image: postgres:16-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_USER: finance
-      POSTGRES_PASSWORD: finance
+      POSTGRES_PASSWORD: ${WEALTH_DB_PASSWORD:-finance}
       POSTGRES_DB: finance
     volumes:
       - pgdata:/var/lib/postgresql/data
@@ -20,7 +21,8 @@ services:
       retries: 5
 
   api:
-    image: finapp/api:latest
+    image: ${WEALTH_API_IMAGE:-finapp/api:latest}
+    restart: unless-stopped
     ports:
       - "127.0.0.1:81:8000"
     environment:
@@ -28,7 +30,7 @@ services:
       WEALTH_PRIVATE_API: "1"
       WEALTH_OWNER_PASSWORD: ${WEALTH_OWNER_PASSWORD:?Set a private owner password}
       WEALTH_DIRECTOR_MODEL: ${WEALTH_DIRECTOR_MODEL:-gpt-4o-mini}
-      DATABASE_URL: postgresql://finance:finance@postgres:5432/finance
+      DATABASE_URL: postgresql://finance:${WEALTH_DB_PASSWORD:-finance}@postgres:5432/finance
       INGEST_API_KEY: ${INGEST_API_KEY:?Set a private ingest key}
       JWT_SECRET: ${JWT_SECRET:?Set a private JWT secret}
       DEV_USER_EMAIL: ${DEV_USER_EMAIL:-owner@finance.local}
@@ -41,7 +43,7 @@ services:
         condition: service_healthy
 
   telegram:
-    image: finapp/api:latest
+    image: ${WEALTH_API_IMAGE:-finapp/api:latest}
     profiles: ["telegram"]
     command: ["python", "-m", "app.director.telegram"]
     restart: unless-stopped
