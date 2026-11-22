@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['backend/app/director/**', '.github/workflows/wealth-director.yml']
+    paths: ['scripts/locate-wealth.sh', 'scripts/release-director.sh', 'backend/app/director/**', '.github/workflows/wealth-director.yml']
 permissions:
   contents: read
 concurrency:
