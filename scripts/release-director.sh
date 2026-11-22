@@ -38,6 +38,7 @@ if "${compose[@]}" run --rm --no-deps --entrypoint python telegram -c 'import os
 fi
 test "$(curl --max-time 15 -sS -o /dev/null -w '%{http_code}' https://wealth.nighttech.ru/api/v1/director/sms/recent)" = 401
 test "$(curl --max-time 15 -sS -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"code":"this-is-not-a-valid-pairing-code"}' https://wealth.nighttech.ru/api/v1/director/sms/pair)" = 403
+"${compose[@]}" exec -T api python -m app.director.sms_smoke
 install -m 600 "$stage/director.env" .director.env.next
 mv .director.env.next .director.env
 cp "$stage/docker-compose.vps.yml" docker-compose.vps.yml.next
