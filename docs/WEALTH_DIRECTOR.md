@@ -12,8 +12,8 @@
 ## Настройка один раз
 
 1. В Telegram открой официальный @BotFather, выбери /newbot, задай имя и username. Сохрани полученный токен в менеджере паролей. Числовой ID владельца возьми из ранее настроенного списка владельцев своего бота Кортаны. Это ID твоего личного аккаунта.
-2. В Nighttech1/Wealth → Settings → Secrets and variables → Actions открой Repository secrets. Для доступа к серверу используются VPS_HOST, VPS_USER, VPS_SSH_KEY и VPS_KNOWN_HOSTS. Нужны пользователь с Docker и доступом к /home/infinity/Wealth, приватный deploy-ключ, соответствующий записи authorized_keys, и проверенная запись SSH known_hosts для VPS_HOST. Ключи из чужих репозиториев по умолчанию сюда не передаются.
-3. Добавь TELEGRAM_BOT_TOKEN и TELEGRAM_OWNER_ID отдельными Repository secrets. Для выкладки достаточно этих двух и четырёх секретов SSH. Служебные ключи при первом запуске создаются на VPS. При необходимости настрой OPENAI_API_KEY, OPENAI_API_BASE_URL и WEALTH_DIRECTOR_MODEL в серверном .env.
+2. В Nighttech1/Wealth → Settings → Secrets and variables → Actions открой Repository secrets. Для доступа к серверу используются VPS_HOST, VPS_USER, VPS_SSH_KEY и VPS_KNOWN_HOSTS. Нужны пользователь SSH с правом выполнить штатную установку через sudo на VPS, приватный deploy-ключ, соответствующий записи authorized_keys, и проверенная запись SSH known_hosts для VPS_HOST. Ключи из чужих репозиториев по умолчанию сюда не передаются.
+3. Добавь TELEGRAM_BOT_TOKEN и TELEGRAM_OWNER_ID отдельными Repository secrets. Для выкладки достаточно этих двух и четырёх секретов SSH. Служебные ключи при первом запуске создаются на VPS. При необходимости настрой OPENAI_API_KEY, OPENAI_API_BASE_URL и WEALTH_DIRECTOR_MODEL в /opt/wealth/.env.
 4. Выполни Actions → Deploy Wealth director → Run workflow → main. Для обычного входа задай пароль через команду /password в своём Telegram-боте. Для отдельного чата Work используй [инструкцию подключения сессии](WORK_SESSION.md).
 
 ## Приёмка
