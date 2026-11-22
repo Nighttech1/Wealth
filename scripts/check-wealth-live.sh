@@ -41,6 +41,12 @@ assert r.content[:2]==b"PK"
 print("Protected APK SHA256",hashlib.sha256(r.content).hexdigest())
 PY
 fi
+if docker inspect vernatun-telegram-proxy >/dev/null 2>&1; then
+  echo 'VPS Telegram egress network and listener metadata:'
+  docker inspect --format '{{.HostConfig.NetworkMode}} {{json .NetworkSettings.Ports}} {{range .Mounts}}{{.Destination}} {{end}}' vernatun-telegram-proxy
+  pid=$(docker inspect --format '{{.State.Pid}}' vernatun-telegram-proxy)
+  nsenter -t "$pid" -n ss -lntp | grep -E 'xray|socks' | head -12 || true
+fi
 docker exec -i "$tg" python - <<'PY'
 import os,httpx
 try:
