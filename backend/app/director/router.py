@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 
 from app.config import settings
 from app.db import db_connection
+from app.director.approval import confirm, preview
 from app.director.dates import move_manual_request
 from app.director.statement import MOSCOW, parse_statement
 from app.models import TransactionModel
@@ -24,7 +25,7 @@ from app.user_context import get_or_create_default_user_id
 router = APIRouter(prefix="/api/v1/director", tags=["director"])
 HELP = ("Сводка · Заявки · Расход 350 кофе · Доход 5000 аванс. "
         "Перенос UUID ГГГГ-ММ-ДД меняет дату ручной заявки. Можно указать дату: Расход 350 2026-11-22 кофе. Отмена UUID отменяет ожидающую заявку. "
-        "Подтвердите фактические операции в разделе «Парсинг» Wealth.")
+        "Просмотр UUID показывает ручную заявку и команду подтверждения. Банковские заявки подтверждаются в «Парсинге».")
 POLICY = ("Ты финансовый директор владельца Wealth. Отвечай по-русски. У тебя только сводка "
           "учтённых операций текущего месяца, отдельно по валютам. Она может быть неполной. "
           "Отличай оборот, остаток, капитал и денежный поток. Переводы между своими счетами "
@@ -98,6 +99,17 @@ def message(body: Message):
         with db_connection() as conn:
             rows = list_requests(conn, user)
         return {"reply": "\n".join(f"{r.id} · {r.title} · {r.status}" for r in rows[:12]) or "Заявок нет"}
+    if cmd.startswith(("просмотр ", "подтвердить ")):
+        parts = cmd.split()
+        try:
+            rid = UUID(parts[1])
+            if parts[0] == "просмотр" and len(parts) == 2:
+                return preview(user, rid)
+            if parts[0] == "подтвердить" and len(parts) == 3:
+                return confirm(user, rid, parts[2])
+        except ValueError:
+            pass
+        raise HTTPException(422, "Запросите «Просмотр UUID», затем используйте команду из ответа.")
     if cmd.startswith("перенос "):
         try:
             _, rid, day = text.split()
@@ -134,7 +146,7 @@ def message(body: Message):
             rid = create_request_from_transactions(conn, user, source="director", bank_key="director",
                     title=f"{kind} · {description}", raw_lake_id=None, transactions=[tx],
                     raw_items=[{"id": external, "description": description}])
-        return {"reply": f"Заявка {rid}: {when:%d.%m.%Y}, {amount} ₽, {description}. Подтвердите в «Парсинге»."}
+        return {"reply": f"Заявка {rid}: {when:%d.%m.%Y}, {amount} ₽, {description}. Для подтверждения отправьте «Просмотр {rid}»."}
     if not settings.openai_api_key:
         return {"reply": "Для свободного диалога нужен ключ модели. " + HELP}
     try:

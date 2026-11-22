@@ -23,9 +23,11 @@ jobs:
           DIRECTOR_ENV: ${{ secrets.WEALTH_DIRECTOR_ENV }}
         run: |
           set -eu
+          missing=0
           for name in VPS_HOST VPS_USER VPS_SSH_KEY VPS_KNOWN_HOSTS DIRECTOR_ENV; do
-            if [[ -z "${!name}" ]]; then echo "::error::Missing $name (DIRECTOR_ENV uses WEALTH_DIRECTOR_ENV)"; exit 1; fi
+            if [[ -z "${!name}" ]]; then echo "::error::Missing $name (DIRECTOR_ENV uses WEALTH_DIRECTOR_ENV)"; missing=1; fi
           done
+          (( missing == 0 ))
           umask 077
           mkdir -p ~/.ssh
           printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_deploy

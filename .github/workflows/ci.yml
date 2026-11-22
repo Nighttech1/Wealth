@@ -48,7 +48,7 @@ jobs:
 
       - name: Pytest
         working-directory: backend
-        run: pytest tests -v
+        run: python -m pytest tests -v
 
       - name: Docker Compose validate (dev + VPS)
         run: |
