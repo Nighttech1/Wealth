@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 domain=wealth.nighttech.ru
+df -h /var/lib/docker /opt/wealth
+db=$(docker ps -aq --filter label=com.docker.compose.project=wealth --filter label=com.docker.compose.service=postgres)
+docker inspect --format '{{.State.Status}} restart={{.RestartCount}} image={{.Image}}' "$db"
+docker logs --tail 60 "$db" 2>&1 | grep -Ei "no space|permission denied|exec format|incompatible|checksum|fatal:|panic:|could not|ready to accept|illegal instruction" | cut -c1-220 | tail -8 || true
+docker image ls --filter dangling=true --format '{{.ID}} {{.Size}}' | head -15 || true
+docker exec "$db" pg_isready -U finance -d finance
 api=$(docker ps --filter label=com.docker.compose.project=wealth --filter label=com.docker.compose.service=api -q)
 tg=$(docker ps --filter label=com.docker.compose.project=wealth --filter label=com.docker.compose.service=telegram -q)
 curl -fsS http://127.0.0.1:81/health
