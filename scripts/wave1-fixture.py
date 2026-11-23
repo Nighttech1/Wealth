@@ -1,0 +1,42 @@
+"""Seed and verify the isolated release database before browser checks."""
+import json
+from pathlib import Path
+from uuid import uuid4
+
+from app.db import db_connection
+from app.user_context import get_or_create_default_user_id
+
+
+def main():
+    owner = get_or_create_default_user_id()
+    event, external = uuid4(), str(uuid4())
+    at = "2026-11-23T14:00:00+03:00"
+    with db_connection() as conn:
+        for _ in range(2):
+            conn.execute("""INSERT INTO sms_events VALUES(%s,%s,'vtb',%s,-35000)
+                            ON CONFLICT DO NOTHING""", (owner, event, at))
+        conn.execute("INSERT INTO sms_events VALUES(%s,%s,'tbank',%s,500000)", (owner, uuid4(), at))
+        req = conn.execute("""INSERT INTO parsing_requests(user_id,source,title,status)
+                              VALUES(%s,'vtb','Контроль','approved') RETURNING id""", (owner,)).fetchone()[0]
+        conn.execute("""INSERT INTO parsing_request_items(request_id,external_id,occurred_at,amount)
+                        VALUES(%s,%s,%s,-350)""", (req, external, at))
+        conn.execute("""INSERT INTO transactions(user_id,external_id,occurred_at,amount,currency,category)
+                        VALUES(%s,%s,%s,-350,'RUB','Покупки')""", (owner, external, at))
+        budget = {"rowsByYear":{"2026":[{"id":"exp-test","kind":"line","months":[None]*9+[350,None,None]}]}}
+        state = {"keys":{"finance-budget-store":json.dumps(budget)}}
+        conn.execute("INSERT INTO user_app_state(user_id,state) VALUES(%s,%s)", (owner,json.dumps(state)))
+        report = conn.execute(Path("scripts/wave1-baseline.sql").read_text()).fetchone()[0]
+        assert sum(x["events"] for x in report["sms_totals"]) == 2
+        assert sum(x["income_kopecks"] for x in report["sms_totals"]) == 500000
+        assert sum(x["expense_kopecks"] for x in report["sms_totals"]) == 35000
+        assert report["possible_overlaps"][0]["candidates"] == 1
+        assert report["booked_totals"][0]["expense"] == 350
+        assert report["manual_fact_cells"][0]["actual"] == 350
+        assert report["manual_fact_cells"][0]["month_index"] == 9
+        assert report["statement_checks"][0]["matched_by_external_id"] == 1
+        # The UI checks start with a fresh browser, independent of local budget fixtures.
+        conn.execute("DELETE FROM user_app_state WHERE user_id=%s", (owner,))
+
+
+if __name__ == "__main__":
+    main()

@@ -79,7 +79,9 @@ def revoke():
 @router.get("/recent")
 def recent():
     with db_connection() as conn:
-        rows = conn.execute("""SELECT bank,received_at,kopecks FROM sms_events
-            WHERE user_id=%s ORDER BY received_at DESC LIMIT 50""", (get_or_create_default_user_id(),)).fetchall()
-    return {"reply": "\n".join(f"{t:%d.%m %H:%M %z} · {bank} · {k/100:+.2f} ₽" for bank,t,k in rows)
-            or "Событий пока нет"}
+        rows = conn.execute("""SELECT bank,received_at,kopecks,event_id FROM sms_events
+            WHERE user_id=%s ORDER BY received_at DESC,event_id DESC LIMIT 50""", (get_or_create_default_user_id(),)).fetchall()
+    return {"reply": "\n".join(f"{t:%d.%m %H:%M %z} · {bank} · {k/100:+.2f} ₽" for bank,t,k,_ in rows)
+            or "Событий пока нет",
+            "items": [{"bank": bank, "received_at": ts, "kopecks": amount, "id": event_id}
+                      for bank, ts, amount, event_id in rows]}

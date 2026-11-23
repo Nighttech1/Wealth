@@ -1,7 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
-import { AppPasswordGate } from "./components/AppPasswordGate";
-import { isAppAccessUnlocked } from "./utils/appAccessGate";
+import { TransactionsPage } from "./components/TransactionsPage";
 import { AppRestoreProvider } from "./context/AppRestoreContext";
 import { CloudSyncProvider } from "./context/CloudSyncContext";
 import { PortfolioProvider } from "./context/PortfolioContext";
@@ -36,11 +35,9 @@ function AutoBackupRunner() {
 }
 
 export default function App() {
-  const [unlocked, setUnlocked] = useState(() => isAppAccessUnlocked());
-
-  if (!unlocked) {
-    return <AppPasswordGate onUnlock={() => setUnlocked(true)} />;
-  }
+  useEffect(() => {
+    void fetch("/api/v1/session/refresh", { method: "POST" }).catch(() => undefined);
+  }, []);
 
   return (
     <AppRestoreProvider>
@@ -55,6 +52,7 @@ export default function App() {
         <Routes>
           <Route element={<AppLayout />}>
             <Route path="/" element={<AssetsDashboard showEmpty={false} />} />
+            <Route path="/transactions" element={<TransactionsPage />} />
             <Route path="/budget" element={<BudgetDashboard />} />
             <Route path="/parsing" element={<ParsingDashboard />} />
             <Route path="/scenarios/compare" element={<ScenariosCompareDashboard />} />

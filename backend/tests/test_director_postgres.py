@@ -53,10 +53,10 @@ def test_chat_confirmation_is_atomic_and_single_use(client, db_user_id, monkeypa
         assert json.loads(state["keys"]["finance-budget-store"])["rowsByYear"]["2026"][0]["months"][9] == 35.5
 
 
-def test_owner_only_temporary_login(client, db_user_id, monkeypatch):
+def test_owner_can_remember_and_revoke_browser(client, db_user_id, monkeypatch):
     from fastapi.testclient import TestClient
     from app.db import db_connection
-    from app.director.sessions import COOKIE, digest
+    from app.director.sessions import digest
     from app.main import app
 
     monkeypatch.setenv("WEALTH_PRIVATE_API", "1")
@@ -78,9 +78,10 @@ def test_owner_only_temporary_login(client, db_user_id, monkeypatch):
         token = issue()
         assert browser.post(root + "/login", json={"setup": token, "password": "test-password-twenty"}).status_code == 403
         response = browser.post(root + "/redeem", json={"token": token})
-        assert response.is_success and "Max-Age=3600" in response.headers["set-cookie"]
+        assert response.is_success and "Max-Age=31536000" in response.headers["set-cookie"]
         assert browser.post(root + "/redeem", json={"token": token}).status_code == 403
         assert browser.get(root + "/check").is_success
-        with db_connection() as conn:
-            conn.execute("DELETE FROM wealth_sessions WHERE digest=%s", (digest(browser.cookies[COOKIE]),))
+        assert browser.post(root + "/refresh").json()["remembered"]
+        assert browser.post(root + "/lock").status_code == 403
+        assert browser.post(root + "/lock", headers=bot).is_success
         assert browser.get(root + "/check").status_code == 401

@@ -13,6 +13,7 @@ from app.db import db_connection
 
 router = APIRouter(prefix="/api/v1/session")
 COOKIE = "__Host-wealth-session"
+REMEMBER_MINUTES = 365 * 24 * 60
 
 
 def digest(secret):
@@ -153,8 +154,30 @@ def redeem(body: Ticket):
         if not used:
             raise HTTPException(403, "Запросите новую ссылку в Telegram")
         conn.execute("""INSERT INTO wealth_sessions(digest,purpose,expires_at)
-                        VALUES (%s,'browser',now()+interval '1 hour')""", (digest(browser),))
-    return cookie(JSONResponse({"ok": True}), browser, 60)
+                        VALUES (%s,'browser', 'infinity'::timestamptz)""", (digest(browser),))
+    return cookie(JSONResponse({"ok": True}), browser, REMEMBER_MINUTES)
+
+
+@router.post("/refresh")
+def refresh_browser(request: Request):
+    token = request.cookies.get(COOKIE, "")
+    if not re.fullmatch(r"[a-zA-Z0-9_-]{40,100}", token):
+        return {"remembered": False}
+    with db_connection() as conn:
+        row = conn.execute("""SELECT 1 FROM wealth_sessions WHERE digest=%s
+                              AND purpose='browser' AND expires_at='infinity'""",
+                           (digest(token),)).fetchone()
+    if row:
+        return cookie(JSONResponse({"remembered": True}), token, REMEMBER_MINUTES)
+    return {"remembered": False}
+
+
+@router.post("/lock")
+def lock_browser(request: Request):
+    require_owner_bot(request)
+    with db_connection() as conn:
+        conn.execute("DELETE FROM wealth_sessions WHERE purpose IN ('browser','ticket','setup')")
+    return {"reply": "Доступ сохранённых браузеров отозван. Для установки пароля отправьте /password."}
 
 
 if __name__=="__main__":

@@ -29,7 +29,7 @@ async def owner_access(request, call_next):
         response.headers["Cache-Control"] = "no-store"
         return response
     if path in {"/api/v1/session/login","/api/v1/session/work","/api/v1/session/setup",
-                "/api/v1/session/ticket", "/api/v1/session/redeem"}:
+                "/api/v1/session/lock", "/api/v1/session/ticket", "/api/v1/session/redeem"}:
         return await call_next(request)
     password = os.getenv("WEALTH_OWNER_PASSWORD", "")
     if len(password) < 20:

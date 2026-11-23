@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['scripts/release-director.sh', 'scripts/prepare-director-env.py', 'backend/**', 'web/**', 'db/migrations/**', 'deploy/**', 'docker-compose.vps.yml', '.github/workflows/wealth-director.yml']
+    paths: ['scripts/release-director.sh', 'scripts/wave1-*', 'scripts/wealth_browser_check.py', 'scripts/prepare-director-env.py', 'backend/**', 'web/**', 'db/migrations/**', 'deploy/**', 'docker-compose.vps.yml', '.github/workflows/wealth-director.yml']
 permissions:
   contents: read
 concurrency:
@@ -12,6 +12,15 @@ concurrency:
 jobs:
   release:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: finance
+          POSTGRES_PASSWORD: fixture
+          POSTGRES_DB: finance
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 15
     steps:
       - uses: actions/checkout@v4
       - name: Verify release configuration
@@ -47,6 +56,23 @@ jobs:
           node-version: '22'
       - run: npm ci && npm run build
         working-directory: web
+      - name: Playwright before deployment (mobile and desktop)
+        env:
+          DATABASE_URL: postgresql://finance:fixture@127.0.0.1:5432/finance
+          WEALTH_PRIVATE_API: '1'
+          WEALTH_OWNER_PASSWORD: local-preview-owner-password
+          WEALTH_BOT_KEY: local-preview-bot-key-only-for-fixtures
+          INGEST_API_KEY: local-preview-ingest
+        run: |
+          pip install playwright==1.55.0
+          python -m playwright install --with-deps chromium
+          if ! command -v nginx >/dev/null; then sudo apt-get update -qq && sudo apt-get install -y nginx; fi
+          bash scripts/wave1-preview.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wealth-browser-preview
+          path: ui-evidence/*.png
+          if-no-files-found: error
       - name: Prepare verified images and frontend
         run: |
           set -euo pipefail
@@ -62,7 +88,9 @@ jobs:
           [[ "$dest" =~ ^/tmp/wealth-release\.[a-zA-Z0-9]+$ ]]
           trap 'ssh wealth-target "sudo -n rm -rf -- $dest"' EXIT
           scp "$RUNNER_TEMP"/wealth-{images.gz,site.tgz,db.tgz} "$RUNNER_TEMP/director.env" \
-            docker-compose.vps.yml deploy/nginx-wealth.nighttech.ru.conf scripts/{release-director.sh,prepare-director-env.py,guard-wealth-nginx.py} wealth-target:"$dest/"
+            docker-compose.vps.yml deploy/nginx-wealth.nighttech.ru.conf scripts/{release-director.sh,prepare-director-env.py,guard-wealth-nginx.py,wave1-baseline.sh,wave1-baseline.sql} wealth-target:"$dest/"
           ssh wealth-target "sudo -n bash '$dest/release-director.sh' '$dest' '$GITHUB_SHA'" < /dev/null
           test "$(curl -sS -o /dev/null -w '%{http_code}' https://wealth.nighttech.ru/)" = 303
           curl -fsS https://wealth.nighttech.ru/api/v1/session/login | grep -q 'Пароль владельца'
+      - name: Playwright on the deployed Wealth domain
+        run: python scripts/wealth_browser_check.py live

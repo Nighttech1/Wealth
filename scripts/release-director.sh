@@ -38,6 +38,10 @@ psql=("${compose[@]}" exec -T postgres psql -X -U finance -d finance -v ON_ERROR
 "${psql[@]}" -qc 'CREATE TABLE IF NOT EXISTS wealth_schema_versions(name text PRIMARY KEY)'
 # Databases initialized via the old initdb mount already contain migration 002.
 "${psql[@]}" -qc "INSERT INTO wealth_schema_versions SELECT '002_asset_categories.sql' WHERE to_regclass('public.asset_categories') IS NOT NULL AND EXISTS (SELECT FROM pg_constraint WHERE conrelid=to_regclass('public.assets') AND conname='assets_category_slug_check') ON CONFLICT DO NOTHING"
+# Capture existing installations before the next accounting migration.
+if [[ "$("${psql[@]}" -Atqc "SELECT to_regclass('public.sms_events') IS NOT NULL")" == t ]]; then
+  source "$stage/wave1-baseline.sh"
+fi
 for sql in db/migrations/*.sql; do
   name=$(basename "$sql")
   [[ "$name" =~ ^[0-9]+_[a-z0-9_]+\.sql$ ]]
