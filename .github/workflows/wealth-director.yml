@@ -46,6 +46,8 @@ jobs:
           printf 'Host wealth-target\n HostName %s\n User %s\n IdentityFile ~/.ssh/id_deploy\n StrictHostKeyChecking yes\n BatchMode yes\n' "$VPS_HOST" "$VPS_USER" > ~/.ssh/config
           [[ "$TELEGRAM_BOT_TOKEN" =~ ^[0-9]+:[A-Za-z0-9_-]+$ && "$TELEGRAM_OWNER_ID" =~ ^[0-9]+$ ]]
           printf 'TELEGRAM_BOT_TOKEN=%s\nTELEGRAM_OWNER_ID=%s\n' "$TELEGRAM_BOT_TOKEN" "$TELEGRAM_OWNER_ID" > "$RUNNER_TEMP/director.env"
+      - name: Recover space from unused Wealth release images
+        run: ssh wealth-target 'sudo -n bash -s' < scripts/wealth-release-space.sh
       - name: Check Wealth database status and release disk space
         run: |
           ssh wealth-target 'df -h /opt/wealth /var/lib/docker /tmp; df -i /var/lib/docker; sudo -n docker inspect --format "{{.State.Status}} restarts={{.RestartCount}} image={{.Image}}" wealth-postgres-1; sudo -n docker logs --tail 80 wealth-postgres-1 2>&1 | grep -Ei "no space|permission denied|exec format|incompatible|checksum|fatal:|panic:|could not|ready to accept" | cut -c1-240 | tail -10; sudo -n docker image ls --format "{{.Repository}} {{.Tag}} {{.ID}} {{.Size}}" | grep -E "^(postgres|wealth-api|<none>) " | head -35'
@@ -79,9 +81,8 @@ jobs:
       - name: Prepare verified images and frontend
         run: |
           set -euo pipefail
-          docker pull postgres:16-alpine
           docker build -q -t "wealth-api:$GITHUB_SHA" backend
-          docker save "wealth-api:$GITHUB_SHA" postgres:16-alpine | gzip -1 > "$RUNNER_TEMP/wealth-images.gz"
+          docker save "wealth-api:$GITHUB_SHA" | gzip -1 > "$RUNNER_TEMP/wealth-images.gz"
           tar czf "$RUNNER_TEMP/wealth-site.tgz" -C web/dist .
           tar czf "$RUNNER_TEMP/wealth-db.tgz" db/migrations
       - name: Deploy Wealth on port 81
