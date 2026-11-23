@@ -115,7 +115,7 @@ export function SettingsDashboard() {
       </section>
 
       <nav
-        className="mt-6 flex gap-1 rounded-xl border border-slate-800 bg-slate-950/60 p-1"
+        className="mt-6 grid grid-cols-3 gap-1 rounded-xl border border-slate-800 bg-slate-950/60 p-1 sm:flex"
         aria-label="Разделы настроек"
       >
         {TABS.map(({ id, label, icon: Icon }) => (
