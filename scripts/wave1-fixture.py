@@ -34,6 +34,16 @@ def main():
         assert report["manual_fact_cells"][0]["actual"] == 350
         assert report["manual_fact_cells"][0]["month_index"] == 9
         assert report["statement_checks"][0]["matched_by_external_id"] == 1
+        conn.execute("""INSERT INTO tinvest_accounts(user_id,account_id,name,total,currency)
+                        VALUES(%s,'qa-account','Тестовый ИИС',10000,'rub')""",(owner,))
+        conn.execute("""INSERT INTO tinvest_movements(user_id,account_id,operation_id,occurred_at,
+                           operation_type,name,ticker,amount,currency)
+                        SELECT %s,'qa-account',i::text,%s::timestamptz - i*interval '1 day',
+                           CASE WHEN i=51 THEN 'OPERATION_TYPE_DIVIDEND' ELSE 'OPERATION_TYPE_BUY' END,
+                           CASE WHEN i=51 THEN 'Дивиденды' ELSE 'Покупка' END,
+                           CASE WHEN i=51 THEN 'QAOLD' ELSE 'QABUY' END,
+                           CASE WHEN i=51 THEN 300 ELSE -i END,'rub'
+                        FROM generate_series(1,51) i""", (owner, at))
         # The UI checks start with a fresh browser, independent of local budget fixtures.
         conn.execute("DELETE FROM user_app_state WHERE user_id=%s", (owner,))
 

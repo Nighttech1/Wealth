@@ -3,15 +3,16 @@ import hashlib
 import hmac
 import os
 import ssl
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 
 import httpx
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, SecretStr
 from psycopg.rows import dict_row
 
+from app.director.history import Direction, Offset, Search, Sort, history_window, order_by, where
 from app.db import db_connection
 from app.user_context import get_or_create_default_user_id
 
@@ -155,15 +156,32 @@ def status():
 
 
 @router.get("/overview")
-def overview(offset: int = Query(0, ge=0)):
+def overview(offset: Offset = 0, q: Search = "", account: str = "", kind: str = "", currency: str = "",
+             direction: Direction = "", since: date | None = None, until: date | None = None, sort: Sort = "newest"):
     owner = get_or_create_default_user_id()
+    clauses, values = history_window("m.occurred_at", "m.amount", direction, since, until)
+    for column, value in (("m.account_id", account), ("m.operation_type", kind), ("m.currency", currency.lower())):
+        if value:
+            clauses.append(f"{column}=%s")
+            values.append(value)
+    term = q.strip()
+    if term:
+        clauses.append("""(strpos(lower(concat_ws(' ',m.name,m.ticker,a.name,m.currency,m.operation_type)),lower(%s))>0
+                           OR strpos(m.amount::text,%s)>0)""")
+        values.extend([term, term.replace(",", ".").replace(" ", "")])
+    order = order_by(sort, "m.occurred_at", "m.amount", "m.account_id,m.operation_id", "m.currency")
     with db_connection() as conn, conn.cursor(row_factory=dict_row) as cur:
         status = connection_status(cur, owner)
-        balances = cur.execute("""SELECT name,total,currency,synced_at FROM tinvest_accounts
-            WHERE user_id=%s AND active ORDER BY name,account_id""", (owner,)).fetchall()
+        all_accounts = cur.execute("""SELECT account_id,name,total,currency,synced_at,active FROM tinvest_accounts
+            WHERE user_id=%s ORDER BY name,account_id""", (owner,)).fetchall()
+        types = cur.execute("""SELECT operation_type AS value,min(name) AS label FROM tinvest_movements
+            WHERE user_id=%s GROUP BY operation_type ORDER BY label,value""", (owner,)).fetchall()
+        currencies = cur.execute("""SELECT DISTINCT currency FROM tinvest_movements
+            WHERE user_id=%s AND currency IS NOT NULL ORDER BY currency""", (owner,)).fetchall()
         movements = cur.execute("""SELECT m.account_id,m.operation_id,m.occurred_at,m.name,m.operation_type,
             m.ticker,m.amount,m.currency,a.name AS account FROM tinvest_movements m
-            JOIN tinvest_accounts a USING(user_id,account_id) WHERE m.user_id=%s
-            ORDER BY occurred_at DESC,m.account_id,m.operation_id LIMIT 51 OFFSET %s""", (owner, offset)).fetchall()
-    return {**status, "accounts": balances, "items": movements[:50],
-            "has_more": len(movements) > 50}
+            JOIN tinvest_accounts a USING(user_id,account_id) WHERE m.user_id=%s""" + where(clauses)
+            + f" ORDER BY {order} LIMIT 51 OFFSET %s", [owner, *values, offset]).fetchall()
+    return {**status, "accounts": [a for a in all_accounts if a["active"]], "items": movements[:50],
+            "filter_accounts": [{"value": a["account_id"], "label": a["name"]} for a in all_accounts],
+            "types": types, "currencies": [c["currency"] for c in currencies], "has_more": len(movements) > 50}

@@ -8,6 +8,7 @@ const button = "min-h-11 rounded-md border border-slate-600 px-4 text-cyan-300 d
 
 export function useInvestmentData<T>(resource: string, version: number) {
   const [data, setData] = useState<T | null>(null);
+  const [loadedResource, setLoadedResource] = useState("");
   const [loadError, setLoadError] = useState("");
   useEffect(() => {
     let pending: AbortController | undefined;
@@ -19,7 +20,7 @@ export function useInvestmentData<T>(resource: string, version: number) {
         const r = await fetch(base + resource, {cache: "no-store", signal: request.signal});
         if (!r.ok) throw Error();
         const next: T = await r.json();
-        if (!request.signal.aborted) { setData(next); setLoadError(""); }
+        if (!request.signal.aborted) { setData(next); setLoadedResource(resource); setLoadError(""); }
       } catch {
         if (!request.signal.aborted) setLoadError("Не удалось загрузить данные Wealth.");
       }
@@ -28,7 +29,7 @@ export function useInvestmentData<T>(resource: string, version: number) {
     const timer = window.setInterval(load, 20000);
     return () => { pending?.abort(); window.clearInterval(timer); };
   }, [resource, version]);
-  return {data, loadError};
+  return {data, loadError, pending: loadedResource !== resource};
 }
 
 export function TInvestConnection({data, onChanged}: {data: ConnectionStatus; onChanged: () => void}) {

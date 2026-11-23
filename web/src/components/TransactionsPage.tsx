@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 
+import { HistoryFilters, HistoryPages, useHistoryQuery } from "./HistoryFilters";
+
 type SmsItem = { id: string; bank: string; received_at: string; kopecks: number; line_id: string | null };
 
 type Category = { id: string; title: string; flow: string };
@@ -8,6 +10,8 @@ const money = new Intl.NumberFormat("ru-RU", { style: "currency", currency: "RUB
 const date = new Intl.DateTimeFormat("ru-RU", { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Moscow" });
 
 export function TransactionsPage() {
+  const history = useHistoryQuery();
+  const [hasMore, setHasMore] = useState(false);
   const [items, setItems] = useState<SmsItem[] | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
   const [saving, setSaving] = useState<string | null>(null);
@@ -22,10 +26,12 @@ export function TransactionsPage() {
     setError("");
     async function load() {
       try {
-        const res = await fetch("/api/v1/director/sms/recent", { signal: abort.signal, cache: "no-store" });
+        const res = await fetch("/api/v1/director/sms/recent" + history.suffix, { signal: abort.signal, cache: "no-store" });
         if (!res.ok) throw new Error(res.status === 401 ? "Откройте страницу входа Wealth." : "Не удалось получить операции.");
         const data = await res.json();
         if (!Array.isArray(data.items)) throw new Error("Сервер вернул неизвестный формат истории.");
+        if (abort.signal.aborted) return;
+        setHasMore(data.has_more);
         setItems(data.items);
         setCategories(data.categories);
       } catch (e) {
@@ -36,7 +42,7 @@ export function TransactionsPage() {
     }
     void load();
     return () => abort.abort();
-  }, [version]);
+  }, [version, history.suffix]);
 
   async function choose(id: string, line_id: string) {
     setSaving(id);
@@ -46,7 +52,7 @@ export function TransactionsPage() {
         method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({line_id})
       });
       if (!res.ok) throw new Error();
-      setItems(old => old?.map(item => item.id === id ? {...item, line_id} : item) ?? null);
+      setVersion(v => v + 1);
     } catch {
       setEditError("Не удалось сохранить статью бюджета. Повторите выбор.");
     } finally {
@@ -63,12 +69,16 @@ export function TransactionsPage() {
         <button type="button" disabled={busy} onClick={() => setVersion(v => v + 1)}
           className="min-h-11 rounded-lg border border-slate-600 px-4 text-sm text-cyan-300">Обновить</button>
       </div>
-      <p className="text-sm text-slate-300">Последние 50 операций из банковских SMS. Время московское. Автоучёт в бюджете ещё не включён.</p>
+      <p className="text-sm text-slate-300">Операции из банковских SMS. Время московское. Автоучёт в бюджете ещё не включён.</p>
+      <HistoryFilters apply={history.apply} searchHint="Банк, статья бюджета или сумма" filters={[
+        {key:"bank",label:"Банк",choices:[{value:"vtb",label:"ВТБ"},{value:"tbank",label:"Т-Банк"}]},
+        {key:"category",label:"Категория",choices:[{value:"uncategorized",label:"Без категории"}, ...categories.map(c => ({value:c.id,label:c.title}))]}
+      ]} />
       {busy && <p role="status">Загрузка операций…</p>}
       {error && <p role="alert">{error} <a className="underline" href="/api/v1/session/login">Вход в Wealth</a></p>}
-      {!busy && !error && items?.length === 0 && <p>Операций пока нет. После следующего SMS от банка нажмите «Проверить доставку» в Wealth SMS, затем «Обновить» здесь.</p>}
+      {!busy && !error && items?.length === 0 && (history.filtered || history.offset > 0 ? <p>По этим условиям операций нет.</p> : <p>Операций пока нет. После следующего SMS от банка нажмите «Проверить доставку» в Wealth SMS, затем «Обновить» здесь.</p>)}
       {editError && <p role="alert">{editError}</p>}
-      {items && items.length > 0 && <ul className="divide-y divide-slate-800" aria-label="Операции по SMS">
+      {!error && !busy && items && items.length > 0 && <ul className="divide-y divide-slate-800" aria-label="Операции по SMS">
         {items.map(item => <li key={item.id} className="flex items-center justify-between gap-3 py-3">
           <div><p>{item.bank === "vtb" ? "ВТБ" : "Т-Банк"}</p>
           <time className="text-sm text-slate-400" dateTime={item.received_at}>{date.format(new Date(item.received_at))}</time>
@@ -81,6 +91,7 @@ export function TransactionsPage() {
           <strong className={item.kopecks > 0 ? "text-emerald-300" : "text-slate-100"}>{money.format(item.kopecks / 100)}</strong>
         </li>)}
       </ul>}
+      {!busy && !error && <HistoryPages offset={history.offset} hasMore={hasMore} go={history.setOffset} />}
       <a className="inline-block py-2 text-cyan-300 underline" href="/api/v1/director#sms">Подключение телефона и загрузка Wealth SMS</a>
     </main>
   );

@@ -1,4 +1,6 @@
 """Owner pairing and write-only device feed. Never accept message text."""
+from datetime import date
+
 import hashlib
 import secrets
 from typing import Literal
@@ -8,6 +10,7 @@ from fastapi import APIRouter, Header, HTTPException
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from app.budget_categories_catalog import get_catalog_entry, list_budget_categories
+from app.director.history import Direction, Offset, Search, Sort, history_window, order_by, where
 from app.db import db_connection
 from app.user_context import get_or_create_default_user_id
 
@@ -113,12 +116,35 @@ def choose_category(event_id: UUID, choice: CategoryChoice):
 
 
 @router.get("/recent")
-def recent():
+def recent(offset: Offset = 0, q: Search = "", bank: Literal["vtb", "tbank", ""] = "",
+           category: str = "", direction: Direction = "", since: date | None = None,
+           until: date | None = None, sort: Sort = "newest"):
+    catalog = list_budget_categories()
+    clauses, values = history_window("received_at", "kopecks", direction, since, until)
+    if bank:
+        clauses.append("bank=%s")
+        values.append(bank)
+    if category == "uncategorized":
+        clauses.append("budget_line_id IS NULL")
+    elif category:
+        clauses.append("budget_line_id=%s")
+        values.append(category)
+    term = q.strip().casefold()
+    if term:
+        banks = [key for key, label in {"vtb":"втб vtb", "tbank":"т-банк тбанк тинькофф tinkoff tbank"}.items() if term in label]
+        lines = [c["id"] for c in catalog if term in c["title"].casefold()]
+        clauses.append("""(bank=ANY(%s) OR budget_line_id=ANY(%s) OR (budget_line_id IS NULL AND %s)
+            OR strpos((kopecks::numeric / 100)::numeric(20,2)::text,%s)>0)""")
+        values.extend([banks, lines, term in "без категории", term.replace(",", ".").replace(" ", "")])
+    order = order_by(sort, "received_at", "kopecks", "event_id DESC")
+    owner = get_or_create_default_user_id()
     with db_connection() as conn:
-        rows = conn.execute("""SELECT bank,received_at,kopecks,event_id,budget_line_id FROM sms_events
-            WHERE user_id=%s ORDER BY received_at DESC,event_id DESC LIMIT 50""", (get_or_create_default_user_id(),)).fetchall()
+        batch = conn.execute("""SELECT bank,received_at,kopecks,event_id,budget_line_id FROM sms_events
+            WHERE user_id=%s""" + where(clauses) + f" ORDER BY {order} LIMIT 51 OFFSET %s",
+            [owner, *values, offset]).fetchall()
+    rows = batch[:50]
     return {"reply": "\n".join(f"{t:%d.%m %H:%M %z} · {bank} · {k/100:+.2f} ₽" for bank,t,k,_,_ in rows)
             or "Событий пока нет",
             "items": [{"bank": bank, "received_at": ts, "kopecks": amount, "id": event_id, "line_id": line_id}
                       for bank, ts, amount, event_id, line_id in rows],
-            "categories": list_budget_categories()}
+            "categories": catalog, "has_more": len(batch) > 50}

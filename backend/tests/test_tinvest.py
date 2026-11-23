@@ -1,5 +1,5 @@
 """Run against the isolated release database, using deterministic broker pages."""
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 import json
 import os
 from uuid import uuid4
@@ -50,6 +50,8 @@ def test_sync_replays_and_recovers(monkeypatch):
     assert str(view["accounts"][0]["total"]).startswith("760.55")
     assert {i["currency"] for i in view["items"]} == {"rub","usd"}
     assert float(next(i["amount"] for i in view["items"] if i["operation_id"] == "buy")) == -5.125
+    assert [m["operation_id"] for m in bank.overview(0, account="test", currency="USD", q="покуп", direction="out", kind="OPERATION_TYPE_BUY")["items"]] == ["buy"]
+    assert not bank.overview(0, currency="rub", q="Покупка")["items"]
     for version in (2, 3, 3):
         with db_connection() as conn:
             conn.execute("UPDATE tinvest_connections SET next_sync=now()")
@@ -87,3 +89,26 @@ def test_sms_enrichment_preserves_manual_choice():
         with db_connection() as conn:
             conn.execute("DELETE FROM sms_events WHERE event_id=%s", (event,))
             conn.execute("DELETE FROM sms_devices WHERE token_hash=%s", (sms.digest(token),))
+
+
+def test_sms_filters_precede_pagination_and_use_moscow_dates():
+    owner = sms.get_or_create_default_user_id()
+    ids = [uuid4() for _ in range(52)]
+    start = datetime(2026, 4, 30, 20, 59, tzinfo=timezone.utc)
+    try:
+        with db_connection() as conn:
+            with conn.cursor() as cur:
+                cur.executemany("""INSERT INTO sms_events(user_id,event_id,bank,received_at,kopecks,budget_line_id)
+                        VALUES (%s,%s,'vtb',%s,%s,'food')""", [
+                    (owner, eid, start + timedelta(minutes=i), -100*(52-i)) for i,eid in enumerate(ids)])
+        first = sms.recent(bank="vtb")
+        assert first["has_more"] and len(first["items"]) == 50
+        assert [x["id"] for x in sms.recent(bank="vtb", offset=50)["items"]] == [ids[1], ids[0]]
+        assert sms.recent(q="52,00", category="food", bank="vtb", direction="out")["items"][0]["id"] == ids[0]
+        assert not sms.recent(q="52,00", since=date(2026,5,1))["items"]
+        assert sms.recent(until=date(2026,4,30), sort="oldest")["items"][0]["id"] == ids[0]
+        assert sms.recent(sort="amount_desc")["items"][0]["id"] == ids[-1]
+        assert sms.recent(sort="amount_asc")["items"][0]["id"] == ids[0]
+    finally:
+        with db_connection() as conn:
+            conn.execute("DELETE FROM sms_events WHERE user_id=%s AND event_id=ANY(%s)", (owner, ids))
