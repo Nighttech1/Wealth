@@ -25,6 +25,7 @@ jobs:
           set -euo pipefail
           sdk="$ANDROID_HOME/build-tools/35.0.0"
           "$sdk/zipalign" -P 16 -f 4 android-sms/build/outputs/apk/release/*-unsigned.apk "$RUNNER_TEMP/wealth.apk"
+          jq -er '.elements[0].versionName | strings' android-sms/build/outputs/apk/release/output-metadata.json > "$RUNNER_TEMP/version.txt"
           mkdir -p "$RUNNER_TEMP/wealth-sign"
           cp "$sdk/lib/apksigner.jar" "$RUNNER_TEMP/wealth-sign/"
           printf 'FROM eclipse-temurin:17-jre\nCOPY apksigner.jar /opt/apksigner.jar\n' > "$RUNNER_TEMP/wealth-sign/Dockerfile"
@@ -50,5 +51,5 @@ jobs:
           if ! ssh "${args[@]}" "$target" 'sudo -n docker image inspect wealth-apk-signer:17 >/dev/null'; then
             scp "${args[@]}" "$RUNNER_TEMP/wealth-sign.gz" "$target:$dest/"
           fi
-          scp "${args[@]}" "$RUNNER_TEMP/wealth.apk" scripts/sign-wealth-apk.sh "$target:$dest/"
+          scp "${args[@]}" "$RUNNER_TEMP/wealth.apk" "$RUNNER_TEMP/version.txt" scripts/sign-wealth-apk.sh "$target:$dest/"
           ssh "${args[@]}" "$target" "sudo -n bash '$dest/sign-wealth-apk.sh' '$dest'"
