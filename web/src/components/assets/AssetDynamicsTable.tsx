@@ -136,7 +136,8 @@ export function AssetDynamicsTable({
       `[data-column-id="${selectedColumnId}"]`,
     );
     if (el) {
-      el.scrollIntoView({ inline: "center", block: "nearest", behavior: "auto" });
+      const offset = el.getBoundingClientRect().left - scrollEl.getBoundingClientRect().left;
+      scrollEl.scrollLeft += offset + el.offsetWidth / 2 - scrollEl.clientWidth / 2;
     }
   }, [selectedColumnId, columns, selectedYear, scale]);
 

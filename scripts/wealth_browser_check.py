@@ -54,7 +54,7 @@ def verify(context, width):
     else:
         linked = False
     if not linked:
-        expect(pair).to_be_visible()
+        expect(pair).to_be_in_viewport(ratio=1)
         expect(download).to_be_visible()
         assert download.get_attribute("href") == "/downloads/wealth-sms.apk"
 
@@ -73,6 +73,7 @@ def verify(context, width):
 
     if linked:
         expect(linked_status).to_be_visible(timeout=25000)
+        expect(linked_status).to_be_in_viewport(ratio=1)
         expect(pair).to_have_count(0)
         expect(download).to_have_count(0)
         expect(panel.get_by_role("link", name="Посмотреть операции")).to_be_visible()
