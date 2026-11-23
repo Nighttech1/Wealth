@@ -27,8 +27,9 @@ def main():
                     if chat.get("type") == "private" and chat.get("id") == owner and msg.get("from", {}).get("id") == owner:
                         text = msg.get("text", "")
                         reply = "Отправьте текстовую команду, например «Сводка»."
-                        if text == "/password":
-                            res = api.post("/api/v1/session/setup")
+                        if text in {"/login", "/start login", "/password"}:
+                            path = "/api/v1/session/setup" if text == "/password" else "/api/v1/session/ticket"
+                            res = api.post(path)
                             reply = res.json()["reply"] if res.is_success else "Не удалось создать ссылку."
                         elif text:
                             event = uuid5(NAMESPACE_URL, f"wealth:telegram:{owner}:{msg['message_id']}")

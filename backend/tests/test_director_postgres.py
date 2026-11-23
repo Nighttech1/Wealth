@@ -51,3 +51,36 @@ def test_chat_confirmation_is_atomic_and_single_use(client, db_user_id, monkeypa
     with db_connection() as conn:
         state = conn.execute("SELECT state FROM public.user_app_state WHERE user_id=%s", (db_user_id,)).fetchone()[0]
         assert json.loads(state["keys"]["finance-budget-store"])["rowsByYear"]["2026"][0]["months"][9] == 35.5
+
+
+def test_owner_only_temporary_login(client, db_user_id, monkeypatch):
+    from fastapi.testclient import TestClient
+    from app.db import db_connection
+    from app.director.sessions import COOKIE, digest
+    from app.main import app
+
+    monkeypatch.setenv("WEALTH_PRIVATE_API", "1")
+    monkeypatch.setenv("WEALTH_OWNER_PASSWORD", "test-password-twenty-or-more")
+    monkeypatch.setenv("WEALTH_BOT_KEY", "x" * 32)
+    bot = {"Authorization": "Bearer " + "x" * 32}
+    root = "/api/v1/session"
+    with TestClient(app, base_url="https://wealth.nighttech.ru") as browser:
+        assert browser.post(root + "/ticket").status_code == 403
+        assert browser.get(root + "/check").status_code == 401
+        def issue():
+            response = browser.post(root + "/ticket", headers=bot)
+            assert response.is_success
+            return response.json()["reply"].split("#ticket=")[1]
+        expired = issue()
+        with db_connection() as conn:
+            conn.execute("UPDATE wealth_sessions SET expires_at=now() WHERE digest=%s", (digest(expired),))
+        assert browser.post(root + "/redeem", json={"token": expired}).status_code == 403
+        token = issue()
+        assert browser.post(root + "/login", json={"setup": token, "password": "test-password-twenty"}).status_code == 403
+        response = browser.post(root + "/redeem", json={"token": token})
+        assert response.is_success and "Max-Age=3600" in response.headers["set-cookie"]
+        assert browser.post(root + "/redeem", json={"token": token}).status_code == 403
+        assert browser.get(root + "/check").is_success
+        with db_connection() as conn:
+            conn.execute("DELETE FROM wealth_sessions WHERE digest=%s", (digest(browser.cookies[COOKIE]),))
+        assert browser.get(root + "/check").status_code == 401
