@@ -48,6 +48,28 @@ jobs:
           printf 'Host wealth-target\n HostName %s\n User %s\n IdentityFile ~/.ssh/id_deploy\n StrictHostKeyChecking yes\n BatchMode yes\n' "$VPS_HOST" "$VPS_USER" > ~/.ssh/config
           [[ "$TELEGRAM_BOT_TOKEN" =~ ^[0-9]+:[A-Za-z0-9_-]+$ && "$TELEGRAM_OWNER_ID" =~ ^[0-9]+$ ]]
           printf 'TELEGRAM_BOT_TOKEN=%s\nTELEGRAM_OWNER_ID=%s\n' "$TELEGRAM_BOT_TOKEN" "$TELEGRAM_OWNER_ID" > "$RUNNER_TEMP/director.env"
+      - name: Clear downloadable package caches for the approved recovery
+        if: github.event_name == 'push' && github.event.head_commit.message == 'Perform the approved Wealth disk recovery'
+        run: |
+          ssh wealth-target 'sudo -n bash -se' <<'RECOVERY'
+          set -euo pipefail
+          df -Pm /var/lib/docker
+          apt-get -o DPkg::Lock::Timeout=30 clean
+          for dir in /root/.cache/pip/http /root/.cache/pip/http-v2 /root/.npm/_cacache /var/lib/snapd/cache; do
+            if [[ -d "$dir" && ! -L "$dir" ]]; then
+              find "$dir" -xdev -type f -delete
+            fi
+          done
+          if command -v apt-get >/dev/null; then
+            # Downloadable package indexes. Retain release signatures, locks and the installed package database.
+            find /var/lib/apt/lists -maxdepth 1 -type f \( -name '*_Packages*' -o -name '*_Sources*' -o -name '*_Translation-*' -o -name '*_Contents-*' -o -name '*_Components-*' -o -name '*_dep11_*' -o -name '*_cnf_*' \) -delete
+            for file in /var/cache/apt/pkgcache.bin /var/cache/apt/srcpkgcache.bin; do
+              if [[ -f "$file" ]]; then rm -f -- "$file"; fi
+            done
+          fi
+          find /var/cache -xdev -mindepth 1 -maxdepth 1 -type d -exec du -sm {} + | sort -nr | head -20
+          df -Pm /var/lib/docker
+          RECOVERY
       - name: Recover space from unused Wealth release images
         run: ssh wealth-target 'sudo -n bash -s' < scripts/wealth-release-space.sh
       - name: Check Wealth database status and release disk space
