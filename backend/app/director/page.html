@@ -4,7 +4,9 @@
 <a href="/">Wealth</a> · <a href="/parsing">Заявки на подтверждение</a><h1>Финансовый директор</h1>
 <form id="chat"><label for="msg">Сообщение</label><input id="msg" type="text" required maxlength="3500" placeholder="Сводка или Расход 350 кофе"> <button>Отправить</button></form>
 <h2>Т-Банк</h2><form id="bank"><label for="file">CSV истории операций по рублёвому счёту</label><input id="file" type="file" accept=".csv" required><button>Создать заявку</button></form>
-<h2>Банковские SMS</h2><button id="pair">Привязать телефон</button>
+<h2 id="sms">Банковские SMS</h2>
+<p><a href="/downloads/wealth-sms.apk" download>Скачать Wealth SMS для Android</a></p>
+<button id="pair">Привязать телефон</button>
 <button id="recent">Предварительные операции</button><button id="revoke">Отозвать доступ телефонов</button>
 <pre id="result" role="status" aria-live="polite"></pre>
 <script>
