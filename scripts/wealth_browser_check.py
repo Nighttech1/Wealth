@@ -43,11 +43,15 @@ def verify(context, width):
     nav = page.get_by_role("navigation", name="Мобильная навигация" if width < 768 else "Основные разделы", exact=True)
     nav.get_by_role("link",name="Операции").click()
     expect(page.get_by_role("heading",name="История операций")).to_be_visible()
-    page.get_by_role("button",name="Обновить").click()
+    with page.expect_response(lambda r: r.request.method == "GET" and r.url == SITE + "/api/v1/director/sms/recent") as refreshed:
+        page.get_by_role("button",name="Обновить").click()
+    assert refreshed.value.ok, f"SMS history returned HTTP {refreshed.value.status}"
     expect(page.get_by_role("button",name="Обновить")).to_be_enabled()
     assert not page.get_by_role("alert").count()
     if LIVE:
-        assert page.get_by_role("list",name="Операции по SMS").count() or page.get_by_text("Операций пока нет.",exact=False).count()
+        history = page.get_by_role("list", name="Операции по SMS")
+        empty = page.get_by_text("Операций пока нет.", exact=False)
+        expect(history.or_(empty)).to_be_visible(timeout=25000)
     else:
         expect(page.get_by_role("list",name="Операции по SMS").get_by_role("listitem")).to_have_count(2)
         expect(page.get_by_text("ВТБ",exact=True)).to_be_visible()
