@@ -33,7 +33,7 @@ compose+=(--env-file "$stage/director.env" -f "$stage/docker-compose.vps.yml")
 install -m 600 "$stage/director.env" .director.env.next
 mv .director.env.next .director.env
 install -m 600 "$stage/docker-compose.vps.yml" docker-compose.vps.yml
-"${compose[@]}" up -d --wait --wait-timeout 120 postgres
+"${compose[@]}" up -d --no-recreate --wait --wait-timeout 120 postgres
 psql=("${compose[@]}" exec -T postgres psql -X -U finance -d finance -v ON_ERROR_STOP=1)
 "${psql[@]}" -qc 'CREATE TABLE IF NOT EXISTS wealth_schema_versions(name text PRIMARY KEY)'
 # Databases initialized via the old initdb mount already contain migration 002.
