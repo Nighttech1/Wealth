@@ -23,7 +23,13 @@ for proxy in http://127.0.0.1:10809 socks5h://127.0.0.1:10808; do
     break
   fi
 done
-gzip -dc "$stage/wealth-images.gz" | docker load
+if [[ -f "$stage/wealth-image-source" ]]; then
+  read -r match < "$stage/wealth-image-source"
+  [[ "$match" =~ ^[0-9a-f]{40}$ ]]
+  docker tag "wealth-api:$match" "wealth-api:$sha"
+else
+  gzip -dc "$stage/wealth-images.gz" | docker load
+fi
 tar xzf "$stage/wealth-db.tgz"
 compose=(docker compose --project-directory "$app")
 if [[ -f .env ]]; then compose+=(--env-file .env); fi

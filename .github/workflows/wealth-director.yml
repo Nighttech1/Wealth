@@ -23,6 +23,8 @@ jobs:
         options: --health-cmd "pg_isready -U finance" --health-interval 5s --health-timeout 5s --health-retries 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Verify release configuration
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -81,8 +83,23 @@ jobs:
       - name: Prepare verified images and frontend
         run: |
           set -euo pipefail
-          docker build -q -t "wealth-api:$GITHUB_SHA" backend
-          docker save "wealth-api:$GITHUB_SHA" | gzip -1 > "$RUNNER_TEMP/wealth-images.gz"
+          backend_tree=$(git rev-parse HEAD:backend)
+          tags=$(ssh wealth-target "sudo -n docker image ls wealth-api --format '{{.Tag}}'")
+          match=""
+          while read -r candidate; do
+            [[ "$candidate" =~ ^[0-9a-f]{40}$ ]] || continue
+            if [[ "$(git rev-parse --verify "$candidate:backend" 2>/dev/null || true)" == "$backend_tree" ]]; then
+              match=$candidate
+              break
+            fi
+          done <<< "$tags"
+          if [[ -n "$match" ]]; then
+            echo "$match" > "$RUNNER_TEMP/wealth-image-source"
+            echo "Reusing identical backend sources from an existing image"
+          else
+            docker build -q -t "wealth-api:$GITHUB_SHA" backend
+            docker save "wealth-api:$GITHUB_SHA" | gzip -1 > "$RUNNER_TEMP/wealth-images.gz"
+          fi
           tar czf "$RUNNER_TEMP/wealth-site.tgz" -C web/dist .
           tar czf "$RUNNER_TEMP/wealth-db.tgz" db/migrations
       - name: Deploy Wealth on port 81
@@ -91,7 +108,12 @@ jobs:
           dest=$(ssh wealth-target 'mktemp -d /tmp/wealth-release.XXXXXXXX')
           [[ "$dest" =~ ^/tmp/wealth-release\.[a-zA-Z0-9]+$ ]]
           trap 'ssh wealth-target "sudo -n rm -rf -- $dest"' EXIT
-          scp "$RUNNER_TEMP"/wealth-{images.gz,site.tgz,db.tgz} "$RUNNER_TEMP/director.env" \
+          if [[ -s "$RUNNER_TEMP/wealth-image-source" ]]; then
+            scp "$RUNNER_TEMP/wealth-image-source" wealth-target:"$dest/"
+          else
+            scp "$RUNNER_TEMP/wealth-images.gz" wealth-target:"$dest/"
+          fi
+          scp "$RUNNER_TEMP"/wealth-{site.tgz,db.tgz} "$RUNNER_TEMP/director.env" \
             docker-compose.vps.yml deploy/nginx-wealth.nighttech.ru.conf scripts/{release-director.sh,prepare-director-env.py,guard-wealth-nginx.py,wave1-baseline.sh,wave1-baseline.sql} wealth-target:"$dest/"
           ssh wealth-target "sudo -n bash '$dest/release-director.sh' '$dest' '$GITHUB_SHA'" < /dev/null
           test "$(curl -sS -o /dev/null -w '%{http_code}' https://wealth.nighttech.ru/)" = 303
