@@ -2,6 +2,14 @@
 set -euo pipefail
 domain=wealth.nighttech.ru
 df -h /var/lib/docker /opt/wealth
+python3 - <<'PY'
+import os
+s = os.statvfs("/var/lib/docker")
+print("Filesystem free MiB (total / unprivileged):", s.f_bfree*s.f_frsize//1048576,s.f_bavail*s.f_frsize//1048576)
+PY
+for dir in /var/www/wealth.nighttech.ru /home/infinity/Wealth /opt/wealth /var/cache/apt/archives /root/.cache /home /root /opt /var/www /var/backups /srv /usr /var/lib /var/cache /var/log /swapfile; do
+  if [[ -e "$dir" ]]; then du -xsm "$dir"; fi
+done
 db=$(docker ps -aq --filter label=com.docker.compose.project=wealth --filter label=com.docker.compose.service=postgres)
 docker inspect --format '{{.State.Status}} restart={{.RestartCount}} image={{.Image}}' "$db"
 docker logs --tail 60 "$db" 2>&1 | grep -Ei "no space|permission denied|exec format|incompatible|checksum|fatal:|panic:|could not|ready to accept|illegal instruction" | cut -c1-220 | tail -8 || true
