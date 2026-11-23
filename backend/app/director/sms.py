@@ -29,6 +29,16 @@ class Event(BaseModel):
     kopecks: int = Field(strict=True, ge=-10**14, le=10**14)
 
 
+@router.get("/status")
+def device_status():
+    owner = get_or_create_default_user_id()
+    with db_connection() as conn:
+        linked = conn.execute("""SELECT EXISTS (
+            SELECT 1 FROM sms_devices WHERE user_id=%s AND token_hash IS NOT NULL
+        )""", (owner,)).fetchone()[0]
+    return {"linked": linked}
+
+
 @router.post("/code")
 def code():
     user = get_or_create_default_user_id()

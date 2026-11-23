@@ -37,9 +37,48 @@ def verify(context, width):
             link = reply.json()["reply"].split("https://",1)[1]
         page.goto("https://"+link, wait_until="domcontentloaded")
 
-    download = page.get_by_role("link", name="Скачать Wealth SMS для Android")
-    expect(download).to_be_visible()
-    assert download.get_attribute("href") == "/downloads/wealth-sms.apk"
+    panel = page.get_by_role("region", name="Банковские SMS")
+    expect(panel).to_be_visible()
+    pair = panel.get_by_role("link", name="Привязать телефон", exact=True)
+    download = panel.get_by_role("link", name="Скачать Wealth SMS для Android")
+    linked_status = panel.get_by_text("Телефон привязан", exact=True)
+    status_path = "/api/v1/director/sms/status"
+    if LIVE:
+        linked = page.evaluate("""async path => {
+            const r = await fetch(path, {cache:'no-store'});
+            if (!r.ok) throw Error('Cannot verify phone status');
+            return (await r.json()).linked;
+        }""", status_path)
+        assert type(linked) is bool
+        print("Owner phone pairing verified:", "linked" if linked else "unlinked")
+    else:
+        linked = False
+    if not linked:
+        expect(pair).to_be_visible()
+        expect(download).to_be_visible()
+        assert download.get_attribute("href") == "/downloads/wealth-sms.apk"
+
+    if not LIVE:
+        pair.click()
+        page.get_by_role("button", name="Привязать телефон", exact=True).click()
+        result = page.locator("#result")
+        expect(result).to_contain_text("Код на 10 минут")
+        code = result.inner_text().split(": ", 1)[1]
+        page.get_by_role("link", name="Wealth", exact=True).click()
+        # A pending code must not count as a linked phone.
+        expect(pair).to_be_visible()
+        response = httpx.post("http://127.0.0.1:8081/api/v1/director/sms/pair", json={"code":code})
+        assert response.is_success
+        linked = True
+
+    if linked:
+        expect(linked_status).to_be_visible(timeout=25000)
+        expect(pair).to_have_count(0)
+        expect(download).to_have_count(0)
+        expect(panel.get_by_role("link", name="Посмотреть операции")).to_be_visible()
+        if not LIVE:
+            Path("ui-evidence").mkdir(exist_ok=True)
+            page.screenshot(path=f"ui-evidence/linked-home-{width}.png")
     nav = page.get_by_role("navigation", name="Мобильная навигация" if width < 768 else "Основные разделы", exact=True)
     nav.get_by_role("link",name="Операции").click()
     expect(page.get_by_role("heading",name="История операций")).to_be_visible()
@@ -52,6 +91,7 @@ def verify(context, width):
         history = page.get_by_role("list", name="Операции по SMS")
         empty = page.get_by_text("Операций пока нет.", exact=False)
         expect(history.or_(empty)).to_be_visible(timeout=25000)
+        print("Owner SMS history:", "has events" if history.is_visible() else "empty")
     else:
         expect(page.get_by_role("list",name="Операции по SMS").get_by_role("listitem")).to_have_count(2)
         expect(page.get_by_text("ВТБ",exact=True)).to_be_visible()
@@ -59,10 +99,27 @@ def verify(context, width):
         Path("ui-evidence").mkdir(exist_ok=True)
         page.screenshot(path=f"ui-evidence/operations-{width}.png")
     page.get_by_role("link",name="Подключение телефона и загрузка Wealth SMS").click()
+    if linked:
+        expect(page.get_by_text("Телефон привязан", exact=True)).to_be_visible()
+        expect(page.get_by_role("button", name="Подключить другой телефон")).to_be_visible()
+        expect(page.get_by_role("button", name="Привязать телефон", exact=True)).to_have_count(0)
     expect(page.get_by_role("button",name="Предварительные операции")).to_be_visible()
     page.get_by_role("button",name="Предварительные операции").click()
     expect(page.get_by_role("status")).not_to_be_empty()
     if not LIVE:
+        page.once("dialog",lambda dialog: dialog.accept())
+        page.get_by_role("button",name="Отозвать доступ телефонов").click()
+        expect(page.get_by_text("Телефон ещё не привязан", exact=True)).to_be_visible()
+        page.get_by_role("link", name="Wealth", exact=True).click()
+        expect(pair).to_be_visible()
+
+        page.route("**/api/v1/director/sms/status", lambda route: route.fulfill(status=503))
+        page.reload(wait_until="domcontentloaded")
+        expect(panel.get_by_role("button",name="Повторить проверку")).to_be_visible()
+        expect(pair).to_have_count(0)
+        page.unroute("**/api/v1/director/sms/status")
+        panel.get_by_role("button",name="Повторить проверку").click()
+        expect(pair).to_be_visible()
         session = context.storage_state()
         with context.browser.new_context(storage_state=session,ignore_https_errors=True) as reopened:
             tab = reopened.new_page()

@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
-import { Download, List, PieChart, FileInput, GitCompare, Settings, Wallet } from "lucide-react";
+import { List, PieChart, FileInput, GitCompare, Settings, Wallet } from "lucide-react";
 import { ScenarioSelect } from "./scenarios/ScenarioSelect";
 import { ScenarioCreateModal } from "./scenarios/ScenarioCreateModal";
 import { CloudSyncToolbar } from "./CloudSyncToolbar";
 import { CloudSyncOfflineBanner } from "./CloudSyncOfflineBanner";
+
+import { SmsConnection } from "./SmsConnection";
 
 const LOGO_SRC = "/wealth-symmetry-logo.png";
 
@@ -98,19 +100,7 @@ export function AppLayout() {
       <CloudSyncOfflineBanner />
 
       {(pathname === "/" || pathname === "/parsing") && (
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 px-4 pt-3 md:px-8">
-          <a
-            href="/downloads/wealth-sms.apk"
-            download
-            className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-cyan-400 px-4 text-sm font-semibold text-slate-950 hover:bg-cyan-300"
-          >
-            <Download className="h-4 w-4" aria-hidden />
-            Скачать Wealth SMS для Android
-          </a>
-          <a href="/api/v1/director#sms" className="inline-flex min-h-11 items-center text-sm text-cyan-300 underline">
-            Привязать телефон
-          </a>
-        </div>
+        <SmsConnection />
       )}
 
       <Outlet />

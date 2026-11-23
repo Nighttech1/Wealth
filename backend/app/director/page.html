@@ -5,16 +5,42 @@
 <form id="chat"><label for="msg">Сообщение</label><input id="msg" type="text" required maxlength="3500" placeholder="Сводка или Расход 350 кофе"> <button>Отправить</button></form>
 <h2>Т-Банк</h2><form id="bank"><label for="file">CSV истории операций по рублёвому счёту</label><input id="file" type="file" accept=".csv" required><button>Создать заявку</button></form>
 <h2 id="sms">Банковские SMS</h2>
-<p><a href="/downloads/wealth-sms.apk" download>Скачать Wealth SMS для Android</a></p>
-<button id="pair">Привязать телефон</button>
-<button id="recent">Предварительные операции</button><button id="revoke">Отозвать доступ телефонов</button>
+<p id="device-state">Проверяем привязку телефона…</p>
+<p id="download" hidden><a href="/downloads/wealth-sms.apk" download>Скачать Wealth SMS для Android</a></p>
+<button id="pair" hidden>Привязать телефон</button>
+<button id="recent">Предварительные операции</button><button id="revoke" hidden>Отозвать доступ телефонов</button>
 <pre id="result" role="status" aria-live="polite"></pre>
 <script>
 const output=document.querySelector('#result');
+const state=document.getElementById('device-state');
+let generation=0;
+async function checkDevice(){
+  if(document.hidden) return;
+  const sequence=++generation;
+  let linked;
+  try {
+    const res=await fetch('/api/v1/director/sms/status',{cache:'no-store'});
+    if(!res.ok) throw new Error();
+    const data=await res.json();
+    if(typeof data.linked!=='boolean') throw new Error();
+    linked=data.linked;
+  } catch { linked=null; }
+  if(sequence!==generation) return;
+  const pair=document.getElementById('pair');
+  state.textContent=linked===null?'Не удалось проверить привязку телефона.':linked?'Телефон привязан':'Телефон ещё не привязан';
+  pair.hidden=linked===null;
+  pair.textContent=linked?'Подключить другой телефон':'Привязать телефон';
+  document.getElementById('download').hidden=linked!==false;
+  document.getElementById('revoke').hidden=linked!==true;
+}
+checkDevice();
+window.addEventListener('pageshow',checkDevice);
+document.addEventListener('visibilitychange',checkDevice);
+setInterval(checkDevice,15000);
 for (const [id,path,method] of [['pair','code','POST'],['recent','recent','GET'],['revoke','revoke','POST']]) {
  document.getElementById(id).onclick=async()=>{
   if(id==='revoke' && !confirm('Отключить все телефоны?')) return;
-  try {const r=await fetch('/api/v1/director/sms/'+path,{method});const d=await r.json();output.textContent=d.reply||d.detail;}
+  try {const r=await fetch('/api/v1/director/sms/'+path,{method});const d=await r.json();output.textContent=d.reply||d.detail;if(id==="revoke" && r.ok) await checkDevice();}
   catch {output.textContent='Не удалось связаться с Wealth'}
  };
 }
