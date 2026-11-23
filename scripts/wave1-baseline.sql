@@ -29,7 +29,7 @@ WITH stores AS (
   FROM parsing_requests r JOIN parsing_request_items i ON i.request_id=r.id
   LEFT JOIN transactions t ON t.user_id=r.user_id AND t.external_id=i.external_id
   GROUP BY 1,2,3,4
-), overlaps AS (
+), candidate_matches AS (
   SELECT s.user_id,s.event_id,count(t.id) AS candidates
   FROM sms_events s JOIN transactions t ON t.user_id=s.user_id AND t.currency='RUB'
    AND t.amount=s.kopecks::numeric/100
@@ -43,5 +43,5 @@ SELECT jsonb_build_object(
  'sms_totals',COALESCE((SELECT jsonb_agg(to_jsonb(s) ORDER BY user_id,day,bank) FROM sms s),'[]'),
  'booked_totals',COALESCE((SELECT jsonb_agg(to_jsonb(b) ORDER BY user_id,month,currency,category) FROM booked b),'[]'),
  'statement_checks',COALESCE((SELECT jsonb_agg(to_jsonb(st) ORDER BY user_id,source,status,item_status) FROM statements st),'[]'),
- 'possible_overlaps',COALESCE((SELECT jsonb_agg(to_jsonb(o) ORDER BY user_id,event_id) FROM overlaps o),'[]')
+ 'possible_overlaps',COALESCE((SELECT jsonb_agg(to_jsonb(o) ORDER BY user_id,event_id) FROM candidate_matches o),'[]')
 );
