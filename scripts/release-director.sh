@@ -55,12 +55,21 @@ for sql in db/migrations/*.sql; do
     { cat "$sql"; echo; echo "INSERT INTO wealth_schema_versions VALUES ('$name');"; } | "${psql[@]}" -1 >/dev/null
   fi
 done
-"${compose[@]}" up -d --no-deps api
+"${compose[@]}" up -d --no-deps api tinvest
 for attempt in {1..30}; do curl -fsS http://127.0.0.1:81/health >/dev/null 2>&1 && break; sleep 1; done
 curl -fsS http://127.0.0.1:81/health
 test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:81/api/v1/director)" = 401
 curl -fsS http://127.0.0.1:81/api/v1/session/login | grep -q 'Пароль владельца'
 "${compose[@]}" exec -T api python -c 'from app.director.sms_smoke import main; main("http://127.0.0.1:8000/api/v1/director/sms/")'
+"${compose[@]}" exec -T tinvest python - <<'PYBANK'
+from app.director.tinvest import BASE, client
+with client("") as api:
+    api.headers.pop("Authorization")
+    r = api.post(BASE+"UsersService/GetAccounts", json={"status":"ACCOUNT_STATUS_OPEN"})
+    print("Investment broker TLS verified, unauthenticated response:", r.status_code)
+    if r.status_code not in (401,403):
+        raise SystemExit("Unexpected investment broker response")
+PYBANK
 echo 'Wealth API, DB migrations and private access verified on 127.0.0.1:81'
 install -d -m 755 "$web" "$web/.well-known/acme-challenge"
 tar xzf "$stage/wealth-site.tgz" -C "$web"

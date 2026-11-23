@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { TInvestPage } from "./components/TInvestPage";
 import { TransactionsPage } from "./components/TransactionsPage";
 import { AppRestoreProvider } from "./context/AppRestoreContext";
 import { CloudSyncProvider } from "./context/CloudSyncContext";
@@ -52,6 +53,7 @@ export default function App() {
         <Routes>
           <Route element={<AppLayout />}>
             <Route path="/" element={<AssetsDashboard showEmpty={false} />} />
+            <Route path="/investments/tbank" element={<TInvestPage />} />
             <Route path="/transactions" element={<TransactionsPage />} />
             <Route path="/budget" element={<BudgetDashboard />} />
             <Route path="/parsing" element={<ParsingDashboard />} />

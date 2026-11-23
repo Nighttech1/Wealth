@@ -41,6 +41,17 @@ services:
       postgres:
         condition: service_healthy
 
+  tinvest:
+    image: ${WEALTH_API_IMAGE:-finapp/api:latest}
+    restart: unless-stopped
+    command: ["python", "-m", "app.director.tinvest_worker"]
+    environment:
+      DATABASE_URL: postgresql://finance:${WEALTH_DB_PASSWORD:-finance}@postgres:5432/finance
+      JWT_SECRET: ${JWT_SECRET:?Set a private JWT secret}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   telegram:
     image: ${WEALTH_API_IMAGE:-finapp/api:latest}
     profiles: ["telegram"]

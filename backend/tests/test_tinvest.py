@@ -1,0 +1,89 @@
+"""Run against the isolated release database, using deterministic broker pages."""
+from datetime import datetime, timedelta, timezone
+import json
+import os
+from uuid import uuid4
+
+import httpx
+import pytest
+from app.db import db_connection
+from app.director import tinvest as bank
+from app.director import tinvest_worker as worker
+from app.director import sms
+
+
+pytestmark = pytest.mark.skipif(os.getenv("WEALTH_QA_DATABASE") != "fixture", reason="requires isolated release database")
+
+
+def test_sync_replays_and_recovers(monkeypatch):
+    token = "test-readonly-" + str(uuid4())
+    monkeypatch.setenv("JWT_SECRET", "fixture-only-for-the-investment-tests")
+    now = datetime.now(timezone.utc)
+    sample = (now - timedelta(days=1)).isoformat()
+    version = 1
+    def upstream(req):
+        body = json.loads(req.content)
+        if req.url.path.endswith("/GetAccounts"):
+            res = {"accounts":[{"id":"test","accessLevel":bank.READ_ONLY,"name":"ИИС"}]}
+        elif req.url.path.endswith("/GetPortfolio"):
+            res = {"totalAmountPortfolio":{"currency":"rub","units":"760","nano":550000000}}
+        else:
+            assert req.url.path.endswith("/GetOperationsByCursor")
+            if not datetime.fromisoformat(body["from"]) <= datetime.fromisoformat(sample) <= datetime.fromisoformat(body["to"]):
+                res = {}
+            elif body.get("cursor") == "page2":
+                if version == 2:
+                    return httpx.Response(503)
+                res = {"items":[{"id":"buy","date":sample,"name":"Покупка","type":"OPERATION_TYPE_BUY",
+                                  "payment":{"currency":"usd","units":"-5","nano":-125000000}}]}
+            else:
+                res = {"items":[{"id":"transfer" + str(version),"date":sample,"name":"Пополнение",
+                                  "type":"OPERATION_TYPE_INPUT","payment":{"currency":"rub","units":"130"}}],
+                       "hasNext":True,"nextCursor":"page2"}
+        return httpx.Response(200,json=res)
+    monkeypatch.setattr(bank, "client", lambda _: httpx.Client(transport=httpx.MockTransport(upstream)))
+    monkeypatch.setattr(worker, "client", bank.client)
+    bank.connect_broker(bank.Credentials(token=token))
+    assert worker.run_due()
+    view = bank.overview(0)
+    assert not view["error"] and len(view["items"]) == 2
+    assert str(view["accounts"][0]["total"]).startswith("760.55")
+    assert {i["currency"] for i in view["items"]} == {"rub","usd"}
+    assert float(next(i["amount"] for i in view["items"] if i["operation_id"] == "buy")) == -5.125
+    for version in (2, 3, 3):
+        with db_connection() as conn:
+            conn.execute("UPDATE tinvest_connections SET next_sync=now()")
+        assert worker.run_due()
+        view = bank.overview(0)
+        ids = {i["operation_id"] for i in view["items"]}
+        assert ids == {"buy", "transfer1" if version == 2 else "transfer3"}
+        assert bool(view["error"]) == (version == 2)
+    bank.disconnect()
+    assert not bank.overview(0)["connected"]
+    # Remove only this test's synthetic records before the preview browser runs.
+    with db_connection() as conn:
+        conn.execute("DELETE FROM tinvest_accounts WHERE account_id='test'")
+
+
+def test_sms_enrichment_preserves_manual_choice():
+    from fastapi import HTTPException
+    owner = sms.get_or_create_default_user_id()
+    event = uuid4()
+    token = str(uuid4())
+    body = sms.Event(event_id=event, bank="vtb", received_at=datetime.now(timezone.utc), kopecks=-35000)
+    with db_connection() as conn:
+        conn.execute("INSERT INTO sms_devices(user_id,token_hash,expires_at) VALUES(%s,%s,now())", (owner,sms.digest(token)))
+    try:
+        for category in (None, "food", "food"):
+            sms.receive(body.model_copy(update={"category":category}), "Bearer "+token)
+        item = next(i for i in sms.recent()["items"] if i["id"] == event)
+        assert item["line_id"] == "food"
+        sms.choose_category(event, sms.CategoryChoice(line_id="restaurants"))
+        sms.receive(body.model_copy(update={"category":"food"}), "Bearer "+token)
+        assert next(i for i in sms.recent()["items"] if i["id"] == event)["line_id"] == "restaurants"
+        with pytest.raises(HTTPException):
+            sms.choose_category(event, sms.CategoryChoice(line_id="income-other"))
+    finally:
+        with db_connection() as conn:
+            conn.execute("DELETE FROM sms_events WHERE event_id=%s", (event,))
+            conn.execute("DELETE FROM sms_devices WHERE token_hash=%s", (sms.digest(token),))

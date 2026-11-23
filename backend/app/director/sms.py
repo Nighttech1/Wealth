@@ -7,6 +7,7 @@ from uuid import UUID
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
+from app.budget_categories_catalog import get_catalog_entry, list_budget_categories
 from app.db import db_connection
 from app.user_context import get_or_create_default_user_id
 
@@ -24,6 +25,7 @@ class Pair(BaseModel):
 class Event(BaseModel):
     model_config = ConfigDict(extra="forbid")
     event_id: UUID
+    category: Literal["food", "restaurants", "medicine", "transport", "clothes"] | None = None
     bank: Literal["vtb", "tbank"]
     received_at: AwareDatetime
     kopecks: int = Field(strict=True, ge=-10**14, le=10**14)
@@ -64,6 +66,8 @@ def pair(body: Pair):
 
 @router.post("/events")
 def receive(body: Event, authorization: str = Header(default="")):
+    if body.category and body.kopecks > 0:
+        raise HTTPException(422, "Распознанная статья расхода требует списания")
     if not body.kopecks:
         raise HTTPException(422, "Нулевая сумма")
     if not authorization.startswith("Bearer "):
@@ -73,9 +77,12 @@ def receive(body: Event, authorization: str = Header(default="")):
             WHERE token_hash=%s RETURNING user_id""", (digest(authorization[7:]),)).fetchone()
         if not row:
             raise HTTPException(401, "Ключ отозван")
-        conn.execute("""INSERT INTO sms_events(user_id,event_id,bank,received_at,kopecks)
-            VALUES(%s,%s,%s,%s,%s) ON CONFLICT (user_id,event_id) DO NOTHING""",
-            (row[0],body.event_id,body.bank,body.received_at,body.kopecks))
+        conn.execute("""INSERT INTO sms_events(user_id,event_id,bank,received_at,kopecks,budget_line_id)
+            VALUES(%s,%s,%s,%s,%s,%s) ON CONFLICT (user_id,event_id) DO UPDATE
+            SET budget_line_id=excluded.budget_line_id WHERE sms_events.budget_line_id IS NULL
+            AND excluded.budget_line_id IS NOT NULL AND sms_events.bank=excluded.bank
+            AND sms_events.kopecks=excluded.kopecks AND sms_events.received_at=excluded.received_at""",
+            (row[0],body.event_id,body.bank,body.received_at,body.kopecks,body.category))
     return {"ok": True}
 
 
@@ -86,12 +93,32 @@ def revoke():
     return {"reply":"Все привязки SMS отключены"}
 
 
+class CategoryChoice(BaseModel):
+    line_id: str = Field(min_length=1, max_length=64)
+
+
+@router.put("/events/{event_id}/category")
+def choose_category(event_id: UUID, choice: CategoryChoice):
+    entry = get_catalog_entry(choice.line_id)
+    if entry is None:
+        raise HTTPException(422, "Неизвестная статья бюджета")
+    owner = get_or_create_default_user_id()
+    with db_connection() as conn:
+        updated = conn.execute("""UPDATE sms_events SET budget_line_id=%s
+            WHERE user_id=%s AND event_id=%s AND (kopecks > 0)=%s RETURNING event_id""",
+            (choice.line_id, owner, event_id, entry["flow"] == "income")).fetchone()
+        if not updated:
+            raise HTTPException(422, "Операция отсутствует или статья не подходит по направлению")
+    return {"ok": True}
+
+
 @router.get("/recent")
 def recent():
     with db_connection() as conn:
-        rows = conn.execute("""SELECT bank,received_at,kopecks,event_id FROM sms_events
+        rows = conn.execute("""SELECT bank,received_at,kopecks,event_id,budget_line_id FROM sms_events
             WHERE user_id=%s ORDER BY received_at DESC,event_id DESC LIMIT 50""", (get_or_create_default_user_id(),)).fetchall()
-    return {"reply": "\n".join(f"{t:%d.%m %H:%M %z} · {bank} · {k/100:+.2f} ₽" for bank,t,k,_ in rows)
+    return {"reply": "\n".join(f"{t:%d.%m %H:%M %z} · {bank} · {k/100:+.2f} ₽" for bank,t,k,_,_ in rows)
             or "Событий пока нет",
-            "items": [{"bank": bank, "received_at": ts, "kopecks": amount, "id": event_id}
-                      for bank, ts, amount, event_id in rows]}
+            "items": [{"bank": bank, "received_at": ts, "kopecks": amount, "id": event_id, "line_id": line_id}
+                      for bank, ts, amount, event_id, line_id in rows],
+            "categories": list_budget_categories()}

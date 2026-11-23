@@ -99,6 +99,24 @@ def verify(context, width):
         expect(page.get_by_text("Т-Банк",exact=True)).to_be_visible()
         Path("ui-evidence").mkdir(exist_ok=True)
         page.screenshot(path=f"ui-evidence/operations-{width}.png")
+    category = page.get_by_role("list",name="Операции по SMS").get_by_role("combobox",name="Статья бюджета")
+    if not LIVE:
+        expense = page.get_by_role("listitem").filter(has=page.get_by_text("ВТБ", exact=True)).get_by_role("combobox")
+        line = "food" if width < 768 else "restaurants"
+        with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/category")) as saved:
+            expense.select_option(line)
+        assert saved.value.ok
+        page.reload()
+        expect(expense).to_have_value(line)
+    elif history.is_visible():
+        expect(category.first).to_be_visible()
+        print("Newest SMS category:", "assigned" if category.first.input_value() else "pending")
+    page.get_by_role("link",name="Т-Инвестиции",exact=True).click()
+    expect(page.get_by_role("heading",name="Т-Инвестиции",exact=True)).to_be_visible()
+    expect(page.get_by_label("Токен только для чтения").or_(page.get_by_role("button",name="Отключить импорт"))).to_be_visible()
+    if not LIVE:
+        page.screenshot(path=f"ui-evidence/tinvest-{width}.png")
+    page.get_by_role("main").last.get_by_role("link",name="История операций").click()
     page.get_by_role("link",name="Подключение телефона и загрузка Wealth SMS").click()
     if linked:
         expect(page.get_by_text("Телефон привязан", exact=True)).to_be_visible()

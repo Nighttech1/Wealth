@@ -1,0 +1,157 @@
+"""Owner-only read access to the broker. No trade methods or customizable upstream URLs."""
+import hashlib
+import hmac
+import os
+import ssl
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+from pathlib import Path
+
+import httpx
+from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel, SecretStr
+from psycopg.rows import dict_row
+
+from app.db import db_connection
+from app.user_context import get_or_create_default_user_id
+
+router = APIRouter(prefix="/api/v1/director/tinvest")
+BASE = "https://invest-public-api.tbank.ru/rest/tinkoff.public.invest.api.contract.v1."
+READ_ONLY = "ACCOUNT_ACCESS_LEVEL_READ_ONLY"
+
+
+class BrokerError(Exception):
+    pass
+
+
+class Credentials(BaseModel):
+    token: SecretStr
+
+
+def encryption_key():
+    secret = os.environ.get("JWT_SECRET", "")
+    if len(secret) < 32:
+        raise RuntimeError("Investment credential storage unavailable")
+    return hmac.new(secret.encode(), b"wealth:tinvest:token:v1", hashlib.sha256).hexdigest()
+
+
+def client(token):
+    trust = ssl.create_default_context()
+    trust.load_verify_locations(cafile=str(Path(__file__).with_name("tbank-root.pem")))
+    return httpx.Client(headers={"Authorization": "Bearer " + token}, verify=trust,
+                        follow_redirects=False, trust_env=False, timeout=20)
+
+
+def call(api, method, payload):
+    try:
+        r = api.post(BASE + method, json=payload)
+        if r.status_code in (401, 403):
+            raise BrokerError("Банк отклонил доступ. Проверь токен и выбранные счета.")
+        if r.status_code == 429:
+            raise BrokerError("Банк временно ограничил частоту запросов.")
+        r.raise_for_status()
+        return r.json()
+    except (httpx.HTTPError, ValueError):
+        raise BrokerError("Т-Инвестиции временно недоступны.") from None
+
+
+def accounts(api):
+    rows = call(api, "UsersService/GetAccounts", {"status": "ACCOUNT_STATUS_OPEN"})["accounts"]
+    if any(row.get("accessLevel") == "ACCOUNT_ACCESS_LEVEL_FULL_ACCESS" for row in rows):
+        raise BrokerError("Выпусти токен с уровнем «Только для чтения».")
+    return [row for row in rows if row.get("accessLevel") == READ_ONLY]
+
+
+def money(value):
+    return Decimal(value.get("units", 0)) + Decimal(value.get("nano", 0)) / Decimal(10**9)
+
+
+def operations(api, account_id, start, end):
+    params = {"accountId": account_id, "from": start.isoformat(), "to": end.isoformat(),
+              "state": "OPERATION_STATE_EXECUTED", "limit": 500}
+    seen = set()
+    while True:
+        result = call(api, "OperationsService/GetOperationsByCursor", params)
+        yield from result.get("items", [])
+        if not result.get("hasNext"):
+            return
+        cursor = result.get("nextCursor")
+        if not cursor or cursor in seen:
+            raise BrokerError("Банк вернул неполную историю. Синхронизация будет повторена.")
+        seen.add(cursor)
+        params["cursor"] = cursor
+
+
+def sync(conn, owner, api, previous):
+    end = datetime.now(timezone.utc)
+    available = accounts(api)
+    conn.execute("UPDATE tinvest_accounts SET active=false WHERE user_id=%s", (owner,))
+    for account in available:
+        aid = account["id"]
+        portfolio = call(api, "OperationsService/GetPortfolio", {"accountId": aid, "currency": "RUB"})
+        total = portfolio["totalAmountPortfolio"]
+        existing = conn.execute("SELECT synced_at FROM tinvest_accounts WHERE user_id=%s AND account_id=%s",
+                                (owner, aid)).fetchone()
+        start = min(previous, existing[0]) - timedelta(days=7) if previous and existing else end - timedelta(days=90)
+        conn.execute("""INSERT INTO tinvest_accounts(user_id,account_id,name,total,currency,synced_at)
+            VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT(user_id,account_id) DO UPDATE SET
+            name=excluded.name,total=excluded.total,currency=excluded.currency,active=true,synced_at=excluded.synced_at""",
+            (owner, aid, account.get("name") or "Брокерский счёт", money(total), total["currency"], end))
+        # Replace the same interval atomically. The broker may change operation IDs or cancel a movement.
+        conn.execute("""DELETE FROM tinvest_movements WHERE user_id=%s AND account_id=%s
+                        AND occurred_at BETWEEN %s AND %s""", (owner, aid, start, end))
+        while start < end:
+            until = min(start + timedelta(days=30), end)
+            for item in operations(api, aid, start, until):
+                payment = item.get("payment")
+                conn.execute("""INSERT INTO tinvest_movements(user_id,account_id,operation_id,occurred_at,
+                      operation_type,name,ticker,amount,currency) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                      ON CONFLICT(user_id,account_id,operation_id) DO UPDATE SET
+                      occurred_at=excluded.occurred_at,operation_type=excluded.operation_type,name=excluded.name,
+                      ticker=excluded.ticker,amount=excluded.amount,currency=excluded.currency""",
+                      (owner, aid, item["id"], item["date"], item["type"], item.get("name") or item["type"],
+                       item.get("ticker", ""), money(payment) if payment else None, payment.get("currency") if payment else None))
+            start = until
+
+
+@router.post("/connect")
+def connect_broker(body: Credentials):
+    token = body.token.get_secret_value().strip()
+    if not 16 <= len(token) <= 512 or not token.isascii() or not token.isprintable() or " " in token:
+        raise HTTPException(422, "Проверь формат токена.")
+    try:
+        with client(token) as api:
+            if not accounts(api):
+                raise BrokerError("Нет доступных открытых счетов с правом чтения.")
+    except BrokerError as exc:
+        raise HTTPException(400, str(exc)) from None
+    owner = get_or_create_default_user_id()
+    with db_connection() as conn:
+        conn.execute("""INSERT INTO tinvest_connections(user_id,token_cipher)
+            VALUES(%s,pgp_sym_encrypt(%s,%s,'cipher-algo=aes256')) ON CONFLICT(user_id) DO UPDATE SET
+            token_cipher=excluded.token_cipher,last_sync=NULL,next_sync=now(),error=NULL""", (owner, token, encryption_key()))
+    return {"ok": True}
+
+
+@router.delete("/connect")
+def disconnect():
+    owner = get_or_create_default_user_id()
+    with db_connection() as conn:
+        conn.execute("DELETE FROM tinvest_connections WHERE user_id=%s", (owner,))
+    return {"ok": True}
+
+
+@router.get("/overview")
+def overview(offset: int = Query(0, ge=0)):
+    owner = get_or_create_default_user_id()
+    with db_connection() as conn, conn.cursor(row_factory=dict_row) as cur:
+        status = cur.execute("SELECT last_sync,error FROM tinvest_connections WHERE user_id=%s", (owner,)).fetchone()
+        balances = cur.execute("""SELECT name,total,currency,synced_at FROM tinvest_accounts
+            WHERE user_id=%s AND active ORDER BY name,account_id""", (owner,)).fetchall()
+        movements = cur.execute("""SELECT m.account_id,m.operation_id,m.occurred_at,m.name,m.operation_type,
+            m.ticker,m.amount,m.currency,a.name AS account FROM tinvest_movements m
+            JOIN tinvest_accounts a USING(user_id,account_id) WHERE m.user_id=%s
+            ORDER BY occurred_at DESC,m.account_id,m.operation_id LIMIT 51 OFFSET %s""", (owner, offset)).fetchall()
+    return {"connected": status is not None, "last_sync": status and status["last_sync"],
+            "error": status and status["error"], "accounts": balances, "items": movements[:50],
+            "has_more": len(movements) > 50}
