@@ -107,6 +107,30 @@ def verify(context, width):
     else:
         Path("ui-evidence").mkdir(exist_ok=True)
         app_card.screenshot(path=f"ui-evidence/settings-sms-{width}.png")
+    wallets = page.get_by_role("region", name="Подключения кошельков")
+    broker = wallets.get_by_role("region", name="Т-Инвестиции", exact=True)
+    token_input = broker.get_by_label("Токен только для чтения")
+    if linked:
+        expect(wallets.get_by_text("Телефон привязан", exact=True)).to_be_visible()
+    if LIVE:
+        expect(token_input.or_(broker.get_by_role("button", name="Отключить импорт"))).to_be_visible()
+        if token_input.is_visible():
+            assert token_input.get_attribute("type") == "password" and token_input.input_value() == ""
+        print("Wallet settings verified:", width, "ready for token" if token_input.is_visible() else "connected")
+    else:
+        connect_button = broker.get_by_role("button", name="Подключить", exact=True)
+        expect(connect_button).to_be_disabled()
+        token_input.fill("short")
+        connect_button.click()
+        expect(broker.get_by_role("alert")).to_contain_text("Проверь формат токена")
+        token_input.fill("fixture-read-only-for-ui")
+        page.route("**/tinvest/connect", lambda route: route.fulfill(json={"ok": True}))
+        page.route("**/tinvest/status", lambda route: route.fulfill(json={"connected":True,"last_sync":None,"error":None}))
+        connect_button.click()
+        expect(broker.get_by_role("button", name="Отключить импорт")).to_be_visible()
+        expect(token_input).to_have_count(0)
+        page.unroute("**/tinvest/connect")
+        page.unroute("**/tinvest/status")
     nav.get_by_role("link",name="Операции").click()
     expect(page.get_by_role("heading",name="История операций")).to_be_visible()
     with page.expect_response(lambda r: r.request.method == "GET" and r.url == SITE + "/api/v1/director/sms/recent") as refreshed:

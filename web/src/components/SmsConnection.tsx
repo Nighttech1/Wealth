@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 type Connection = "loading" | "linked" | "unlinked" | "error";
 const linkStyle = "inline-flex min-h-11 items-center text-sm text-cyan-300 underline";
 
-export function SmsConnection() {
+export function SmsConnection({ showDownload = true }: { showDownload?: boolean } = {}) {
   const [status, setStatus] = useState<Connection>("loading");
   const [retry, setRetry] = useState(0);
   useEffect(() => {
@@ -44,7 +44,7 @@ export function SmsConnection() {
       <a href="/api/v1/director#sms" className={linkStyle}>Управление телефоном</a>
     </>}
     {status === "unlinked" && <>
-      <a href="/downloads/wealth-sms.apk" download className="inline-flex min-h-11 items-center rounded-lg bg-cyan-400 px-4 text-sm font-semibold text-slate-950 hover:bg-cyan-300">Скачать Wealth SMS для Android</a>
+      {showDownload && <a href="/downloads/wealth-sms.apk" download className="inline-flex min-h-11 items-center rounded-lg bg-cyan-400 px-4 text-sm font-semibold text-slate-950 hover:bg-cyan-300">Скачать Wealth SMS для Android</a>}
       <a href="/api/v1/director#sms" className={linkStyle}>Привязать телефон</a>
     </>}
     {status === "error" && <>

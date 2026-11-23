@@ -141,17 +141,29 @@ def disconnect():
     return {"ok": True}
 
 
+def connection_status(cur, owner):
+    status = cur.execute("SELECT last_sync,error FROM tinvest_connections WHERE user_id=%s", (owner,)).fetchone()
+    return {"connected": status is not None, "last_sync": status and status["last_sync"],
+            "error": status and status["error"]}
+
+
+@router.get("/status")
+def status():
+    owner = get_or_create_default_user_id()
+    with db_connection() as conn, conn.cursor(row_factory=dict_row) as cur:
+        return connection_status(cur, owner)
+
+
 @router.get("/overview")
 def overview(offset: int = Query(0, ge=0)):
     owner = get_or_create_default_user_id()
     with db_connection() as conn, conn.cursor(row_factory=dict_row) as cur:
-        status = cur.execute("SELECT last_sync,error FROM tinvest_connections WHERE user_id=%s", (owner,)).fetchone()
+        status = connection_status(cur, owner)
         balances = cur.execute("""SELECT name,total,currency,synced_at FROM tinvest_accounts
             WHERE user_id=%s AND active ORDER BY name,account_id""", (owner,)).fetchall()
         movements = cur.execute("""SELECT m.account_id,m.operation_id,m.occurred_at,m.name,m.operation_type,
             m.ticker,m.amount,m.currency,a.name AS account FROM tinvest_movements m
             JOIN tinvest_accounts a USING(user_id,account_id) WHERE m.user_id=%s
             ORDER BY occurred_at DESC,m.account_id,m.operation_id LIMIT 51 OFFSET %s""", (owner, offset)).fetchall()
-    return {"connected": status is not None, "last_sync": status and status["last_sync"],
-            "error": status and status["error"], "accounts": balances, "items": movements[:50],
+    return {**status, "accounts": balances, "items": movements[:50],
             "has_more": len(movements) > 50}
