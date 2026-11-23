@@ -14,7 +14,10 @@ public class Home extends Activity {
     Button pair;
     void refresh(){
         android.content.SharedPreferences p=Sync.prefs(this);
-        status.setText((Sync.active(this)?"Телефон привязан":"Сбор выключен")+"\n"+
+        boolean linked = Sync.active(this);
+        code.setVisibility(linked ? android.view.View.GONE : android.view.View.VISIBLE);
+        pair.setVisibility(linked ? android.view.View.GONE : android.view.View.VISIBLE);
+        status.setText((linked?"Телефон привязан":"Сбор выключен")+"\n"+
                 p.getString("status","")+"\nДоставлено: "+p.getInt("sent",0)+" · Пропущено: "+p.getInt("skipped",0));
     }
     public void onCreate(Bundle b){
@@ -22,7 +25,7 @@ public class Home extends Activity {
         LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(32,64,32,32);setContentView(box);
         TextView about=new TextView(this);
-        about.setText("Wealth · Банковские SMS\n\nС момента включения читаем входящие от ВТБ и Т-Банка. На wealth.nighttech.ru передаются банк, время и сумма распознанной операции. Коды и текст SMS остаются на телефоне.");
+        about.setText("Wealth · Банковские SMS\n\nС момента включения читаем входящие от ВТБ и Т-Банка. На wealth.nighttech.ru передаются банк, время, сумма и распознанная статья бюджета. Коды и текст SMS остаются на телефоне.");
         box.addView(about);code=new EditText(this);code.setSingleLine(true);code.setHint("Одноразовый код из Wealth");box.addView(code);
         pair=new Button(this);pair.setText("Привязать и включить");box.addView(pair);
         status=new TextView(this);box.addView(status);

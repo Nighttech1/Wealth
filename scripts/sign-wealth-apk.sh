@@ -3,7 +3,8 @@ set -euo pipefail
 stage=$1
 keys=/opt/wealth/android-signing
 install -d -m 700 "$keys"
-gzip -dc "$stage/wealth-sign.gz" | docker load
+if [[ -f "$stage/wealth-sign.gz" ]]; then gzip -dc "$stage/wealth-sign.gz" | docker load; fi
+docker image inspect wealth-apk-signer:17 >/dev/null
 docker run --rm --network none -v "$keys:/keys" -v "$stage:/stage" wealth-apk-signer:17 sh -eu -c '
   umask 077
   if [ ! -s /keys/store.p12 ]; then

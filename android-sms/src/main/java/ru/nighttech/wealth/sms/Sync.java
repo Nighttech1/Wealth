@@ -51,10 +51,13 @@ public class Sync extends JobService {
         if(token==null)return;
         if(checkSelfPermission(Manifest.permission.READ_SMS)!=PackageManager.PERMISSION_GRANTED)
             throw new SecurityException();
+        long deliveredThrough = p.getLong("cursor",0);
+        boolean upgrade = !p.getBoolean("category_scan_done",false);
+        long start = upgrade ? p.getLong("category_cursor",0) : deliveredThrough;
         String filter="_id>? AND date>=? AND address COLLATE NOCASE IN ("+
                 String.join(",",Collections.nCopies(Parser.SENDERS.length,"?"))+")";
         String[] args=new String[Parser.SENDERS.length+2];
-        args[0]=Long.toString(p.getLong("cursor",0));args[1]=Long.toString(p.getLong("since",System.currentTimeMillis()));
+        args[0]=Long.toString(start);args[1]=Long.toString(p.getLong("since",System.currentTimeMillis()));
         System.arraycopy(Parser.SENDERS,0,args,2,Parser.SENDERS.length);
         try(Cursor rows=getContentResolver().query(Telephony.Sms.Inbox.CONTENT_URI,
                 new String[]{"_id","address","date","body"},filter,args,"_id ASC")){
@@ -63,19 +66,24 @@ public class Sync extends JobService {
                 if(Thread.currentThread().isInterrupted() || !token.equals(p.getString("token",null)))return;
                 long id=rows.getLong(0),date=rows.getLong(2);
                 String bank=Parser.bank(rows.getString(1));
-                Long amount=Parser.parse(rows.getString(3));
+                String body=rows.getString(3);
+                Long amount=Parser.parse(body);
+                String category=amount==null ? null : Parser.category(body,amount);
+                boolean historical=id<=deliveredThrough;
                 SharedPreferences.Editor checkpoint=p.edit();
-                if(bank!=null && amount!=null){
+                if(bank!=null && amount!=null && (!historical || category!=null)){
                     UUID event=UUID.nameUUIDFromBytes((bank+":"+id+":"+date+":"+amount).getBytes(StandardCharsets.UTF_8));
                     JSONObject data=new JSONObject().put("event_id",event.toString()).put("bank",bank)
                         .put("received_at",Instant.ofEpochMilli(date).toString()).put("kopecks",amount);
+                    if(category!=null)data.put("category",category);
                     if(!Wire.post("events",token,data).getBoolean("ok"))throw new java.io.IOException();
-                    checkpoint.putInt("sent",p.getInt("sent",0)+1);
-                } else checkpoint.putInt("skipped",p.getInt("skipped",0)+1);
+                    if(!historical)checkpoint.putInt("sent",p.getInt("sent",0)+1);
+                } else if(!historical)checkpoint.putInt("skipped",p.getInt("skipped",0)+1);
                 if(!token.equals(p.getString("token",null)))return;
-                if(!checkpoint.putLong("cursor",id).commit())throw new java.io.IOException();
+                if(upgrade)checkpoint.putLong("category_cursor",id);
+                if(!checkpoint.putLong("cursor",Math.max(deliveredThrough,id)).commit())throw new java.io.IOException();
             }
         }
-        p.edit().putString("status","Проверено: "+new java.util.Date()).apply();
+        p.edit().putBoolean("category_scan_done",true).putString("status","Проверено: "+new java.util.Date()).apply();
     }
 }

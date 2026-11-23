@@ -47,5 +47,8 @@ jobs:
           dest=$(ssh "${args[@]}" "$target" 'mktemp -d /tmp/wealth-apk.XXXXXXXX')
           [[ "$dest" =~ ^/tmp/wealth-apk\.[a-zA-Z0-9]+$ ]]
           trap 'ssh "${args[@]}" "$target" "sudo -n rm -rf -- $dest"' EXIT
-          scp "${args[@]}" "$RUNNER_TEMP/wealth.apk" "$RUNNER_TEMP/wealth-sign.gz" scripts/sign-wealth-apk.sh "$target:$dest/"
+          if ! ssh "${args[@]}" "$target" 'sudo -n docker image inspect wealth-apk-signer:17 >/dev/null'; then
+            scp "${args[@]}" "$RUNNER_TEMP/wealth-sign.gz" "$target:$dest/"
+          fi
+          scp "${args[@]}" "$RUNNER_TEMP/wealth.apk" scripts/sign-wealth-apk.sh "$target:$dest/"
           ssh "${args[@]}" "$target" "sudo -n bash '$dest/sign-wealth-apk.sh' '$dest'"
