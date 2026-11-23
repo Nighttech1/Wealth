@@ -1,6 +1,8 @@
 """Browser release check. Only synthetic preview data may appear in screenshots."""
 import hashlib
 import os
+import re
+import zipfile
 from pathlib import Path
 import secrets
 import subprocess
@@ -81,6 +83,30 @@ def verify(context, width):
             Path("ui-evidence").mkdir(exist_ok=True)
             page.screenshot(path=f"ui-evidence/linked-home-{width}.png")
     nav = page.get_by_role("navigation", name="Мобильная навигация" if width < 768 else "Основные разделы", exact=True)
+    if not LIVE:
+        page.route("**/downloads/wealth-sms.json", lambda route: route.fulfill(json={"version": "0.2"}))
+    nav.get_by_role("link", name="Настройки", exact=True).click()
+    app_card = page.get_by_role("region", name="Wealth SMS для Android", exact=True)
+    apk = app_card.get_by_role("link", name=re.compile(r"^Скачать APK · версия [0-9.]+$"))
+    expect(apk).to_be_in_viewport(ratio=1)
+    assert apk.get_attribute("href") == "/downloads/wealth-sms.apk"
+    if LIVE:
+        manifest = context.request.get(SITE + "/downloads/wealth-sms.json")
+        assert manifest.ok
+        release = manifest.json()
+        expect(apk).to_have_text("Скачать APK · версия " + release["version"])
+        with page.expect_download() as download_event:
+            apk.click()
+        download = download_event.value
+        assert download.suggested_filename == "wealth-sms.apk" and download.failure() is None
+        path = download.path()
+        assert hashlib.sha256(path.read_bytes()).hexdigest() == release["sha256"]
+        with zipfile.ZipFile(path) as archive:
+            assert {"AndroidManifest.xml", "classes.dex"} <= set(archive.namelist())
+        print("Settings APK download verified:", width, "version", release["version"])
+    else:
+        Path("ui-evidence").mkdir(exist_ok=True)
+        app_card.screenshot(path=f"ui-evidence/settings-sms-{width}.png")
     nav.get_by_role("link",name="Операции").click()
     expect(page.get_by_role("heading",name="История операций")).to_be_visible()
     with page.expect_response(lambda r: r.request.method == "GET" and r.url == SITE + "/api/v1/director/sms/recent") as refreshed:

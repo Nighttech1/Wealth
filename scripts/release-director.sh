@@ -133,7 +133,13 @@ except Exception as exc:
     raise SystemExit("Telegram verification failed: " + type(exc).__name__)
 PYCODE
 if [[ -s "$app/downloads/wealth-sms.apk" ]]; then
+  exec 9>"$app/downloads/.publish.lock"
+  flock 9
   install -d -m 755 "$web/downloads"
   install -m 644 "$app/downloads/wealth-sms.apk" "$web/downloads/wealth-sms.apk.next"
   mv "$web/downloads/wealth-sms.apk"{.next,}
+  if [[ -s "$app/downloads/wealth-sms.json" ]]; then
+    install -m 644 "$app/downloads/wealth-sms.json" "$web/downloads/wealth-sms.json.next"
+    mv "$web/downloads/wealth-sms.json"{.next,}
+  fi
 fi

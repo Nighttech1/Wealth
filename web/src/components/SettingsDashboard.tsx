@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Bot, Building2, Database, Eye, RotateCcw, Settings, Wallet } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Bot, Building2, Database, Download, Eye, RotateCcw, Settings, Wallet } from "lucide-react";
 import { DEFAULT_AI_TABLE_PROMPT } from "../data/aiPrompts";
 import { POLZA_API_URL } from "../config/aiConfig";
 import { usePortfolio } from "../context/PortfolioContext";
@@ -31,6 +31,37 @@ const TABS: { id: SettingsTab; label: string; icon: typeof Eye }[] = [
   { id: "backup", label: "Бэкап", icon: Database },
   { id: "ai", label: "ИИ", icon: Bot },
 ];
+
+function WealthSmsDownload() {
+  const [version, setVersion] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch("/downloads/wealth-sms.json", { cache: "no-store", signal: controller.signal })
+      .then(async response => {
+        if (!response.ok) return;
+        const release = await response.json();
+        if (!controller.signal.aborted && typeof release.version === "string") setVersion(release.version);
+      })
+      .catch(() => {}); // The APK link also works while release metadata is unavailable.
+    return () => controller.abort();
+  }, []);
+
+  return (
+    <section id="wealth-sms" aria-labelledby="wealth-sms-title" className="glass-card mt-4 p-5 md:p-6">
+      <h2 id="wealth-sms-title" className="text-xl font-semibold text-white">Wealth SMS для Android</h2>
+      <p className="mt-2 text-sm text-slate-300">
+        Передаёт операции из SMS ВТБ и Т-Банка в историю Wealth.
+        Для обновления установи APK поверх приложения — привязка телефона сохранится.
+      </p>
+      <a href="/downloads/wealth-sms.apk" download="wealth-sms.apk"
+        className="mt-4 inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-cyan-400 px-5 py-3 font-semibold text-slate-950 hover:bg-cyan-300 focus-visible:outline focus-visible:outline-offset-2 focus-visible:outline-cyan-300">
+        <Download className="h-5 w-5" aria-hidden />
+        {version ? `Скачать APK · версия ${version}` : "Скачать APK"}
+      </a>
+    </section>
+  );
+}
 
 export function SettingsDashboard() {
   const [tab, setTab] = useState<SettingsTab>("view");
@@ -64,6 +95,8 @@ export function SettingsDashboard() {
           </div>
         </div>
       </header>
+
+      <WealthSmsDownload />
 
       <nav
         className="mt-6 flex gap-1 rounded-xl border border-slate-800 bg-slate-950/60 p-1"
