@@ -25,7 +25,7 @@ public class Home extends Activity {
         LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(32,64,32,32);setContentView(box);
         TextView about=new TextView(this);
-        about.setText("Wealth · Банковские SMS\n\nС момента включения читаем входящие от ВТБ и Т-Банка. На wealth.nighttech.ru передаются банк, время, сумма и распознанная статья бюджета. Коды и текст SMS остаются на телефоне.");
+        about.setText("Wealth · Банковские SMS\n\nС момента включения читаем входящие от ВТБ и Т-Банка. На wealth.nighttech.ru передаются банк, время, сумма, статья бюджета и, когда они указаны, остаток и последние четыре цифры карты. Коды и текст SMS остаются на телефоне.");
         box.addView(about);code=new EditText(this);code.setSingleLine(true);code.setHint("Одноразовый код из Wealth");box.addView(code);
         pair=new Button(this);pair.setText("Привязать и включить");box.addView(pair);
         status=new TextView(this);box.addView(status);

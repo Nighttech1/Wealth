@@ -16,7 +16,6 @@ import { markUserDataInitialized } from "../../services/appBackup";
 import { DragScrollArea } from "../ui/DragScrollArea";
 import { PlanFactTable } from "./PlanFactTable";
 import { PortfolioValueTable } from "./PortfolioValueTable";
-import { AssetAiAssistant } from "./AssetAiAssistant";
 
 interface PlannedAssetDetailModalProps {
   asset: PlannedPurchaseAsset | null;
@@ -119,17 +118,6 @@ export function PlannedAssetDetailModal({
 
         <DragScrollArea axis="y" className="min-h-0 flex-1 p-4 sm:p-6">
           <div className="space-y-8">
-            <AssetAiAssistant
-              assetName={assetName}
-              valueRows={valueRows}
-              profitRows={profitRows}
-              onValueRowsChange={(rows) => {
-                setValueRows(rows);
-                setCanonicalValueRows(rows);
-                syncWidgetValue(rows);
-              }}
-              onProfitRowsChange={setProfitRows}
-            />
             <PortfolioValueTable
               title="Стоимость в портфеле"
               rows={valueRows}
@@ -144,7 +132,7 @@ export function PlannedAssetDetailModal({
               expandedYears={expandedYears}
               onToggleYear={toggleYear}
             />
-            <PlanFactTable
+            <PlanFactTable actualInput
               title="Генерация прибыли"
               rows={profitRows}
               granularity={profitGran}

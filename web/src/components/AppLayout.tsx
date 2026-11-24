@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
-import { List, PieChart, FileInput, GitCompare, Settings, Wallet } from "lucide-react";
+import { List, PieChart, GitCompare, Settings, Wallet } from "lucide-react";
 import { ScenarioSelect } from "./scenarios/ScenarioSelect";
 import { ScenarioCreateModal } from "./scenarios/ScenarioCreateModal";
 import { CloudSyncToolbar } from "./CloudSyncToolbar";
@@ -14,8 +14,7 @@ const tabs = [
   { to: "/", label: "Активы", icon: Wallet, end: true },
   { to: "/transactions", label: "Операции", icon: List, end: false },
   { to: "/budget", label: "Бюджет", icon: PieChart, end: false },
-  { to: "/parsing", label: "Парсинг", icon: FileInput, end: false },
-  { to: "/scenarios/compare", label: "Сравнение", icon: GitCompare, end: false },
+  { to: "/forecast", label: "Прогноз", icon: GitCompare, end: false },
   { to: "/settings", label: "Настройки", icon: Settings, end: false },
 ] as const;
 
@@ -99,7 +98,7 @@ export function AppLayout() {
 
       <CloudSyncOfflineBanner />
 
-      {(pathname === "/" || pathname === "/parsing") && (
+      {(pathname === "/") && (
         <SmsConnection />
       )}
 

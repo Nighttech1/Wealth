@@ -9,6 +9,8 @@ import { CategoryWidgetSettingsModal } from "./assets/CategoryWidgetSettingsModa
 import { WidgetMoveButton } from "./assets/WidgetMoveButton";
 import { DragScrollArea } from "./ui/DragScrollArea";
 
+import { useAssetList } from "./assets/AssetListTools";
+
 interface AssetAllocationCardProps {
   categories: AssetCategory[];
   netWorthRub: number;
@@ -31,6 +33,7 @@ export function AssetAllocationCard({
   const layout = getWidgetLayout(widgetId);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
+  const list=useAssetList();
   const slices: ChartSlice[] = categories.map((c) => ({
     name: c.title,
     value: c.totalRub,
@@ -62,6 +65,7 @@ export function AssetAllocationCard({
             <WidgetMoveButton />
           </div>
         </div>
+        {list.controls}
         <div className="mt-3 grid min-h-0 flex-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] lg:items-center">
           <div className="flex h-full min-h-0 flex-col justify-center">
             <div className="h-[min(200px,100%)] min-h-[160px] w-full flex-1">
@@ -87,7 +91,7 @@ export function AssetAllocationCard({
               </ResponsiveContainer>
             </div>
             <p className="mt-2 shrink-0 text-center font-mono text-xs text-slate-500">
-              Donut · {slices.length} категорий
+              Категорий · {slices.length}
             </p>
           </div>
           <DragScrollArea
@@ -95,7 +99,7 @@ export function AssetAllocationCard({
             role="list"
             className="flex min-h-0 max-h-full flex-col gap-2 pr-1"
           >
-            {slices.map((slice) => (
+            {list.rows(slices,s=>s.name,s=>s.value).map((slice) => (
               <div
                 key={slice.name}
                 role="listitem"

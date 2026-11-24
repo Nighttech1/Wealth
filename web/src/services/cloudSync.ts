@@ -64,7 +64,7 @@ const OFFLINE_HINT =
   "Нет связи с сервером. Локальные данные сохранены. Нажмите облако для повтора или загрузите бэкап в Настройках.";
 
 const EMPTY_SERVER_HINT =
-  "Сервер вернул пустые данные. Локальные данные сохранены — нажмите стрелку вверх, чтобы отправить свои данные.";
+  "Резервная копия на сервере пока пуста. Локальные данные сохранены.";
 
 const PUSH_WITHOUT_PULL_HINT =
   "Сначала загрузите данные с сервера (иконка облака), затем отправляйте на сервер.";
@@ -285,7 +285,7 @@ export async function pullCloudState(): Promise<boolean> {
 
   const pullError = validatePull(remote, localKeys);
   if (pullError) {
-    reportStatus("error", { message: pullError });
+    reportStatus(pullError === EMPTY_SERVER_HINT ? "idle" : "error", { message: pullError });
     return false;
   }
 
@@ -322,7 +322,7 @@ export async function syncOnStartup(): Promise<CloudSyncStartupOutcome> {
 
   const pullError = validatePull(remote, localKeys);
   if (pullError) {
-    reportStatus("error", { message: pullError });
+    reportStatus(pullError === EMPTY_SERVER_HINT ? "idle" : "error", { message: pullError });
     return { result: "unchanged", dataApplied: false };
   }
 

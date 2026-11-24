@@ -2,10 +2,7 @@ import { useState } from "react";
 import { Pencil, Trash2 } from "lucide-react";
 import { usePortfolio } from "../context/PortfolioContext";
 import type { AssetCategory, AssetItem } from "../types/asset";
-import { categorySeries } from "../data/metricSeries";
-import { usePointChange } from "../hooks/useMetricChange";
 import { formatRub } from "../utils/format";
-import { PercentChange } from "./PercentChange";
 import { GreenFab } from "./ui/GreenFab";
 import { MoneyInput } from "./ui/MoneyInput";
 import { DragScrollArea } from "./ui/DragScrollArea";
@@ -16,12 +13,16 @@ import { CategoryWidgetSettingsModal } from "./assets/CategoryWidgetSettingsModa
 import { WidgetMoveButton } from "./assets/WidgetMoveButton";
 import { CategoryItemsDonut } from "./assets/CategoryItemsDonut";
 
+import { useAssetList } from "./assets/AssetListTools";
+import { stamp, type Balance } from "./assets/BankBalances";
+
 interface AssetCategoryCardProps {
+  linked: Map<string,Balance>;
   category: AssetCategory;
   widgetId: string;
 }
 
-export function AssetCategoryCard({ category, widgetId }: AssetCategoryCardProps) {
+export function AssetCategoryCard({ category, widgetId, linked }: AssetCategoryCardProps) {
   const {
     deleteCategory,
     deleteAsset,
@@ -31,8 +32,7 @@ export function AssetCategoryCard({ category, widgetId }: AssetCategoryCardProps
     updateCategory,
   } = usePortfolio();
   const layout = getWidgetLayout(widgetId);
-  const series = categorySeries[category.id] ?? [category.totalRub];
-  const change = usePointChange(series);
+  const list=useAssetList();
   const [addOpen, setAddOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [selectedItem, setSelectedItem] = useState<AssetItem | null>(null);
@@ -66,7 +66,7 @@ export function AssetCategoryCard({ category, widgetId }: AssetCategoryCardProps
               >
                 {formatRub(category.totalRub)}
               </span>
-              <PercentChange value={change} />
+              <span className="text-xs text-slate-400">Позиций · {category.items.length}</span>
             </div>
             <button
               type="button"
@@ -92,6 +92,7 @@ export function AssetCategoryCard({ category, widgetId }: AssetCategoryCardProps
           </div>
         </div>
 
+        {list.controls}
         {category.items.length > 0 && (
           <div className="mb-3 shrink-0 border-b border-slate-800/60 pb-3">
             <CategoryItemsDonut
@@ -104,7 +105,7 @@ export function AssetCategoryCard({ category, widgetId }: AssetCategoryCardProps
         )}
 
         <DragScrollArea axis="y" role="list" className="flex min-h-0 flex-1 flex-col gap-3 pr-1">
-          {category.items.map((item) => {
+          {list.rows(category.items,i=>i.name,i=>i.valueRub).map((item) => {
             const Icon = item.icon;
             return (
               <div key={item.id} role="listitem" className="relative flex shrink-0 gap-1">
@@ -126,12 +127,12 @@ export function AssetCategoryCard({ category, widgetId }: AssetCategoryCardProps
                       onClick={(e) => e.stopPropagation()}
                       onKeyDown={(e) => e.stopPropagation()}
                     >
-                      <MoneyInput
+                      {linked.has(item.id) ? <p className="text-sm text-cyan-300">{formatRub(item.valueRub)} · {stamp(linked.get(item.id)!.observed_at)}</p> : <MoneyInput
                         value={item.valueRub || ""}
                         onValueChange={(n) => updateAssetValues({ [item.id]: n })}
                         className="mt-0.5 w-full max-w-[9rem] rounded-md border border-slate-700/80 bg-slate-950/80 px-2 py-0.5 font-mono text-sm text-cyan-400/90"
                         aria-label={`Стоимость ${item.name}`}
-                      />
+                      />}
                     </div>
                   </div>
                 </button>

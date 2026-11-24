@@ -24,6 +24,8 @@ function formatCell(value: number | null): string {
   return new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 0 }).format(value);
 }
 
+import { budgetMonthKey, useOperationFact } from "./useOperationFact";
+
 export function Budget2025Table() {
   const {
     years,
@@ -52,6 +54,10 @@ export function Budget2025Table() {
     () => buildBudgetMonthDonutDataForContext(selectedYear, selectedMonthIndex, rows),
     [selectedYear, selectedMonthIndex, rows],
   );
+  const monthKey=budgetMonthKey(selectedYear,selectedMonthIndex);
+  const fact=useOperationFact(monthKey);
+  const useBank=monthKey>="2026-11";
+  const bankSlices=(incoming:boolean)=>(fact.rows??[]).filter(r=>r.incoming===incoming).map((r,i)=>({name:r.name,value:r.kopecks/100,color:["#22d3ee","#4ade80","#a78bfa","#fbbf24","#fb7185"][i%5]!}));
   const showFactDonut = shouldShowFactDonut(monthDonuts.phase);
 
   const toggleCollapse = (id: string) => {
@@ -247,26 +253,26 @@ export function Budget2025Table() {
           <PlanFactDonut
             title={`Доходы · ${BUDGET_MONTHS[selectedMonthIndex]}`}
             planLabel="План"
-            factLabel="Факт"
+            factLabel={useBank?"Факт · SMS":"Факт"}
             planTotal={monthDonuts.income.planTotal}
-            factTotal={monthDonuts.income.factTotal}
+            factTotal={useBank?fact.income:monthDonuts.income.factTotal}
             planSlices={toDonutSlices(monthDonuts.income.slices, "plan")}
             factSlices={
-              showFactDonut ? toDonutSlices(monthDonuts.income.slices, "fact") : []
+              useBank ? bankSlices(true) : showFactDonut ? toDonutSlices(monthDonuts.income.slices, "fact") : []
             }
-            showFact={showFactDonut}
+            showFact={useBank ? !!fact.rows && monthDonuts.phase!=="future" : showFactDonut}
           />
           <PlanFactDonut
             title={`Расходы · ${BUDGET_MONTHS[selectedMonthIndex]}`}
             planLabel="План"
-            factLabel="Факт"
+            factLabel={useBank?"Факт · SMS":"Факт"}
             planTotal={monthDonuts.expense.planTotal}
-            factTotal={monthDonuts.expense.factTotal}
+            factTotal={useBank?fact.expense:monthDonuts.expense.factTotal}
             planSlices={toDonutSlices(monthDonuts.expense.slices, "plan")}
             factSlices={
-              showFactDonut ? toDonutSlices(monthDonuts.expense.slices, "fact") : []
+              useBank ? bankSlices(false) : showFactDonut ? toDonutSlices(monthDonuts.expense.slices, "fact") : []
             }
-            showFact={showFactDonut}
+            showFact={useBank ? !!fact.rows && monthDonuts.phase!=="future" : showFactDonut}
           />
         </div>
       </div>

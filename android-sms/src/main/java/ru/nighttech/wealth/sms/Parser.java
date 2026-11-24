@@ -16,12 +16,19 @@ final class Parser {
         Pattern.compile("(?iu)(?<![\\p{L}\\d])(?:кафе|рестораны?|fast food|фастфуд|вкусно и точка)(?![\\p{L}\\d])"),
         Pattern.compile("(?iu)(?<![\\p{L}\\d])(?:аптека|аптеки|apteka|pharmacy)(?![\\p{L}\\d])"),
         Pattern.compile("(?iu)(?<![\\p{L}\\d])(?:транспорт|яндекс[ ._-]*такси|yandex[ ._-]*taxi|мосгортранс)(?![\\p{L}\\d])"),
-        Pattern.compile("(?iu)категория\\s*[:=-]\\s*одежда\\b")
+        Pattern.compile("(?iu)категория\\s*[:=-]\\s*одежда\\b"),
+        Pattern.compile("(?iu)\\bбассейн\\b"),
+        Pattern.compile("(?iu)\\b(?:спортзал|world class|фитнес-клуб)\\b"),
+        Pattern.compile("(?iu)\\b(?:tele2|теле2)\\b"),
+        Pattern.compile("(?iu)\\bантикафе\\b")
     };
-    private static final String[] LINES = {"food", "restaurants", "medicine", "transport", "clothes"};
+    private static final String[] LINES = {"food", "restaurants", "medicine", "transport", "clothes", "pool", "gym", "tele2", "anticafe"};
 
     static String category(String body, long amount) {
-        if (amount >= 0 || body == null) return null;
+        if (body == null) return null;
+        String lower = body.toLowerCase(Locale.ROOT);
+        if (lower.contains("между своими счетами")) return "own-transfer";
+        if (amount >= 0) return null;
         Matcher m = MCC.matcher(body);
         if (m.find()) {
             String code = m.group(1);
@@ -42,6 +49,21 @@ final class Parser {
             line = LINES[i];
         }
         return line;
+    }
+    private static final Pattern SUFFIX = Pattern.compile("(?:[*•]+|(?:карта|мир|mir|visa|mastercard)\\s*[-:]?\\s*)([0-9]{4})(?![0-9])");
+    private static final Pattern BALANCE = Pattern.compile("(?:баланс|остаток)(?:\\s+(?:по карте|на сч[её]те))?\\s*[:=]?\\s*");
+    static String[] balance(String body) {
+        String s=body.toLowerCase(Locale.ROOT).replace('\u00a0',' ').replace('\u202f',' ');
+        if(s.contains("кредит") || s.contains("лимит")) return null;
+        Matcher card=SUFFIX.matcher(s), label=BALANCE.matcher(s);
+        if(!card.find() || !label.find()) return null;
+        String suffix=card.group(1);
+        if(card.find()) return null;
+        Matcher value=MONEY.matcher(s.substring(label.end()));
+        if(!value.lookingAt() || label.find()) return null;
+        String digits=value.group(1).replace(" ","")+(value.group(2)==null?"":value.group(2).replace(',','.'));
+        if(digits.length()>14) return null;
+        return new String[]{suffix,new BigDecimal(digits).movePointRight(2).toPlainString()};
     }
     static String bank(String sender) {
         for(int i=0;i<SENDERS.length;i++) if(SENDERS[i].equalsIgnoreCase(sender)) return i<3?"vtb":"tbank";

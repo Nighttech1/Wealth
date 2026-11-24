@@ -4,6 +4,7 @@ import { adjustedPortfolioValue } from "../types/assetPortfolio";
 import type { YearFinancialParams } from "../types/yearFinancialParams";
 import { DEFAULT_YEAR_FINANCIAL_PARAMS } from "../types/yearFinancialParams";
 import {
+  computeIrr,
   computeCagr,
   computeCumulativeNpvToIndex,
   computeDiscountedPaybackYears,
@@ -34,8 +35,8 @@ export const ASSET_METRIC_LABELS: Record<AssetMetricId, string> = {
 export const ASSET_METRIC_HINTS: Record<AssetMetricId, string> = {
   net: "Чистый доход = прибыль + прирост стоимости за период. Берётся из таблиц «Генерация прибыли» и «Стоимость в портфеле».",
   roi: "Рентабельность (%) = (прибыль + прирост) ÷ скорректированная стоимость × 100. Скорректированная стоимость = значение в портфеле − прирост − пополнения.",
-  npv: "NPV (₽) = Σ (денежный поток ÷ (1 + инфляция/100)^(t/12)), где t — номер месяца в выбранном году. Денежный поток = прибыль + прирост. Ставка инфляции — из Настройки → Финансы.",
-  irr: "IRR (%): план = базовый IRR из настроек года; факт = годовая доходность от скорректированной стоимости: ((прибыль + прирост) ÷ база) × 12 × 100.",
+  npv: "NPV дисконтирует выплаты за вычетом пополнений и конечную стоимость по ставке инфляции, затем вычитает начальную стоимость.",
+  irr: "IRR — годовая ставка, при которой NPV денежных потоков равен нулю. При неоднозначном решении выводится прочерк.",
   payback: "Дисконтированная окупаемость (лет) = момент, когда накопленные дисконтированные потоки (с учётом инфляции) покрывают начальные вложения (базовая стоимость + пополнения на старте года).",
   moic: "MOIC = (стоимость на конец года + сумма прибыли за год) ÷ (базовая стоимость на начало + все пополнения за год). Показывает, во сколько раз вырос вложенный капитал.",
   cagr: "CAGR (% годовых) = ((стоимость на конец ÷ база на начало)^(12 ÷ число месяцев) − 1) × 100. База — скорректированная стоимость первого месяца года.",
@@ -44,12 +45,12 @@ export const ASSET_METRIC_HINTS: Record<AssetMetricId, string> = {
 function alignProfitRow(
   valueRow: PortfolioValueRow,
   profitRows: GoalHistoryRow[],
-  index: number,
+  _index: number,
 ): GoalHistoryRow {
   const byPeriod = profitRows.find((p) => p.period === valueRow.period);
   return (
     byPeriod ??
-    profitRows[index] ?? {
+    {
       period: valueRow.period,
       granularity: valueRow.granularity,
       plan: 0,
@@ -66,7 +67,7 @@ export function computeAssetMetricRows(
   yearParams: YearFinancialParams = DEFAULT_YEAR_FINANCIAL_PARAMS,
 ): GoalHistoryRow[] {
   const inflation = yearParams.inflationPercent;
-  const baseIrr = yearParams.baseIrrPercent;
+
 
   const yearPaybackPlan = computeDiscountedPaybackYears(valueRows, profitRows, inflation, "plan");
   const yearPaybackFact = computeDiscountedPaybackYears(valueRows, profitRows, inflation, "fact");
@@ -101,8 +102,8 @@ export function computeAssetMetricRows(
         fact = i === valueRows.length - 1 ? yearNpvFact : computeCumulativeNpvToIndex(valueRows, profitRows, inflation, "fact", i);
         break;
       case "irr":
-        plan = baseIrr;
-        fact = baseFact > 0 ? (incomeFact / baseFact) * 100 * 12 : 0;
+        plan = computeIrr(valueRows.slice(0,i+1),profitRows,"plan");
+        fact = computeIrr(valueRows.slice(0,i+1),profitRows,"fact");
         break;
       case "payback":
         plan = yearPaybackPlan ?? 0;
@@ -128,6 +129,7 @@ export function computeAssetMetricRows(
 }
 
 export function metricDisplayValue(metricId: AssetMetricId, value: number): string {
+  if (!Number.isFinite(value)) return "—";
   if (metricId === "net" || metricId === "npv") {
     return new Intl.NumberFormat("ru-RU", {
       style: "currency",

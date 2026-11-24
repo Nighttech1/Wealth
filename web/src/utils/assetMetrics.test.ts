@@ -71,9 +71,9 @@ describe("computeAssetMetricRows", () => {
     expect(npv.at(-1)?.fact).toBe(expected);
   });
 
-  it("плановый IRR берётся из базового IRR настроек", () => {
+  it("годовой IRR определяется денежными потоками", () => {
     const irr = computeAssetMetricRows("irr", valueRows, profitRows, yearParams);
-    expect(irr[0].plan).toBe(15);
+    expect(irr[0].plan).toBeCloseTo(((103000/88000)**12-1)*100,1);
   });
 
   it("MOIC больше нуля при положительных вложениях", () => {

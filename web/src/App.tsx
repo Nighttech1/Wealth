@@ -12,7 +12,6 @@ import { AssetsDashboard } from "./components/AssetsDashboard";
 import { BudgetDashboard } from "./components/BudgetDashboard";
 import { SettingsDashboard } from "./components/SettingsDashboard";
 import { ScenarioProvider } from "./context/ScenarioContext";
-import { ParsingDashboard } from "./components/ParsingDashboard";
 import { ScenariosCompareDashboard } from "./components/scenarios/ScenariosCompareDashboard";
 import { ComparisonWorkspacePage } from "./components/scenarios/ComparisonWorkspacePage";
 import { MarketToAssetsMigrator } from "./components/MarketToAssetsMigrator";
@@ -56,8 +55,9 @@ export default function App() {
             <Route path="/investments/tbank" element={<TInvestPage />} />
             <Route path="/transactions" element={<TransactionsPage />} />
             <Route path="/budget" element={<BudgetDashboard />} />
-            <Route path="/parsing" element={<ParsingDashboard />} />
-            <Route path="/scenarios/compare" element={<ScenariosCompareDashboard />} />
+            <Route path="/parsing" element={<Navigate to="/transactions" replace />} />
+            <Route path="/forecast" element={<ScenariosCompareDashboard />} />
+            <Route path="/scenarios/compare" element={<Navigate to="/forecast" replace />} />
             <Route path="/scenarios/compare/:sessionId" element={<ComparisonWorkspacePage />} />
             <Route path="/settings" element={<SettingsDashboard />} />
             <Route path="*" element={<Navigate to="/" replace />} />

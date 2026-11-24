@@ -54,9 +54,8 @@ export function ScenariosCompareDashboard() {
         <div className="flex items-start gap-3">
           <GitCompare className="h-8 w-8 shrink-0 text-cyan-400" aria-hidden />
           <div>
-            <p className="font-mono text-xs uppercase tracking-[0.2em] text-slate-500">What-If</p>
             <h1 className="mt-1 text-3xl font-bold tracking-tight text-white md:text-4xl">
-              СРАВНЕНИЕ АКТИВОВ
+              Прогноз
             </h1>
             <p className="mt-2 max-w-2xl text-sm text-slate-400">
               Создайте отдельное сравнение с собственным именем. Внутри — варианты вклада, квартиры или

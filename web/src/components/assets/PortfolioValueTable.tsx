@@ -266,7 +266,9 @@ export function PortfolioValueTable({
         )}
         {columns.contributionFact && (
           <td className={TD_READONLY}>
-            <ReadOnlyMoneyCell value={display.contributionFact} className="text-fuchsia-400/70" />
+            {granularity==="month" ? <CommitMoneyInput value={display.contributionFact || ""} skipCommitRef={granularitySwitchRef}
+                onCommit={n=>emitFromCanonical(effectiveCanonical.map(r=>r.period===row.period?{...r,contributionFact:n}:r))}
+                className={INPUT}/> : <ReadOnlyMoneyCell value={display.contributionFact}/> }
           </td>
         )}
         {columns.plan && (
@@ -320,7 +322,9 @@ export function PortfolioValueTable({
         )}
         {columns.fact && (
           <td className={TD_READONLY}>
-            <ReadOnlyMoneyCell value={display.fact} />
+            {granularity==="month" ? <CommitMoneyInput value={display.fact || ""} skipCommitRef={granularitySwitchRef}
+                onCommit={n=>emitFromCanonical(effectiveCanonical.map(r=>r.period===row.period?{...r,fact:n}:r))}
+                className={INPUT}/> : <ReadOnlyMoneyCell value={display.fact}/> }
           </td>
         )}
         {columns.growthPlan && (
@@ -398,7 +402,7 @@ export function PortfolioValueTable({
         }}
       />
       <p className="mt-1 text-xs text-slate-600">
-        Вводите «Пополнения план» и «Стоимость актива план». Остальное считается автоматически.
+        Фактические остатки и пополнения вводятся в месячном масштабе. Прирост равен изменению стоимости за вычетом пополнений.
         {capBinding
           ? " Стоимость по капитализации (голубой контур) считается автоматически — меняйте пополнения."
           : ""}

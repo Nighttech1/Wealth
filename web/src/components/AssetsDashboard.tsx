@@ -1,3 +1,4 @@
+import { BankBalances, resolveBalances, useBalances } from "./assets/BankBalances";
 import { useState } from "react";
 import { usePortfolio } from "../context/PortfolioContext";
 import { GRID_GAP_PX, GRID_ROW_HEIGHT_PX } from "../types/widgetLayout";
@@ -29,17 +30,22 @@ export function AssetsDashboard({ showEmpty = false }: AssetsDashboardProps) {
   } = usePortfolio();
   const [categoryModalOpen, setCategoryModalOpen] = useState(false);
 
+  const bank=useBalances();
+  const {valued,linked,total,separate,bankTotal}=resolveBalances(bank.items,portfolio.categories);
+  const allocation=separate.length?[...valued,{id:"bank-sources",title:"Банковские счета",color:"#38bdf8",totalRub:bankTotal,items:[]}]:valued;
+  const accounts=<BankBalances sources={bank.items} categories={portfolio.categories} linked={linked} status={bank.status} refresh={bank.refresh}/>;
   const isEmpty =
-    showEmpty || (portfolio.netWorthRub <= 0 && portfolio.categories.length === 0);
+    showEmpty || (portfolio.netWorthRub <= 0 && portfolio.categories.length === 0 && !bank.items.length);
 
   if (isEmpty) {
     return (
       <main className="mx-auto max-w-7xl px-4 py-6 md:px-8 md:py-10">
         <DashboardHeader
-          netWorthRub={0}
+          netWorthRub={0} sources={bank.items}
           currency={portfolio.currency}
           categories={portfolio.categories}
         />
+        {accounts}
         <div className="mt-6">
           <EmptyState onAdd={() => setCategoryModalOpen(true)} />
         </div>
@@ -52,11 +58,13 @@ export function AssetsDashboard({ showEmpty = false }: AssetsDashboardProps) {
     <main className="mx-auto max-w-7xl px-4 py-6 md:px-8 md:py-10">
       <ScenarioOverlayBanner />
       <DashboardHeader
-        netWorthRub={portfolio.netWorthRub}
+        netWorthRub={total}
         currency={portfolio.currency}
-        categories={portfolio.categories}
+        sources={bank.items}
+        categories={valued}
       />
 
+      {accounts}
       {layoutEditMode && (
         <p className="mt-4 rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-4 py-2 text-center text-xs text-cyan-300">
           Режим перестановки: перетащите виджеты мышью в нужный порядок
@@ -91,15 +99,15 @@ export function AssetsDashboard({ showEmpty = false }: AssetsDashboardProps) {
                 className={`min-h-0 ${gridClass}`}
               >
                 <AssetAllocationCard
-                  categories={visibleCategories}
-                  netWorthRub={portfolio.netWorthRub}
+                  categories={allocation}
+                  netWorthRub={total}
                   widgetId={widgetId}
                 />
               </DraggableWidgetShell>
             );
           }
           const catId = widgetId.replace("category-", "");
-          const category = portfolio.categories.find((c) => c.id === catId);
+          const category = valued.find((c) => c.id === catId);
           if (!category || !visibleCategories.some((c) => c.id === catId)) return null;
           return (
             <DraggableWidgetShell
@@ -108,14 +116,14 @@ export function AssetsDashboard({ showEmpty = false }: AssetsDashboardProps) {
               index={index}
               className={`min-h-0 ${gridClass}`}
             >
-              <AssetCategoryCard category={category} widgetId={widgetId} />
+              <AssetCategoryCard linked={linked} category={category} widgetId={widgetId} />
             </DraggableWidgetShell>
           );
         })}
       </div>
 
       <div className="mt-12">
-        <AssetDynamicsTable
+        <AssetDynamicsTable showAssistant={false}
           categories={portfolio.categories}
           onSnapshotsApplied={syncFromSnapshotPatch}
           portfolioRevision={portfolioRevision}

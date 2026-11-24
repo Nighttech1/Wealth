@@ -9,12 +9,26 @@ import { GreenFab } from "../ui/GreenFab";
 import { GoalEditorModal } from "./GoalEditorModal";
 import { GoalModal } from "./GoalModal";
 
-export function FinancialGoalsBlock() {
+import { goalSource, stamp, type Balance } from "./BankBalances";
+import { useAssetList } from "./AssetListTools";
+
+export function FinancialGoalsBlock({sources=[]}:{sources?:Balance[]}) {
   const { goals, addGoal, updateGoal } = usePortfolio();
   const [selectedGoal, setSelectedGoal] = useState<FinancialGoal | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingGoal, setEditingGoal] = useState<FinancialGoal | null>(null);
 
+  const list=useAssetList();
+  const displayed=[...goals];
+  for(const [key,title] of [["mortgage","Ипотека"],["car","На машину"]]) {
+    const source=goalSource(title,sources);
+    if(source && !displayed.some(g=>goalSource(g.title,sources)?.id===source.id))
+      displayed.push({id:"linked-"+key,title,saved:0,target:0,history:[]});
+  }
+  const valued=displayed.map(g=>{
+    const source=goalSource(g.title,sources);
+    return source?{...g,saved:Number(source.amount)}:g;
+  });
   const openCreate = () => {
     setEditingGoal(null);
     setEditorOpen(true);
@@ -42,13 +56,15 @@ export function FinancialGoalsBlock() {
           </div>
           <GreenFab label="Добавить цель" onClick={openCreate} />
         </div>
+        {list.controls}
         <DragScrollArea
           axis="x"
           className="-mx-1 flex gap-3 overflow-x-auto overflow-y-visible px-1 py-4"
         >
-          {goals.map((goal) => {
+          {list.rows(valued,g=>g.title,g=>g.saved).map((goal) => {
+            const source=goalSource(goal.title,sources);
             const remaining = Math.max(0, goal.target - goal.saved);
-            const pct = Math.min(100, (goal.saved / goal.target) * 100);
+            const pct = goal.target>0 ? Math.min(100, Math.max(0,goal.saved / goal.target * 100)) : 0;
             return (
               <div
                 key={goal.id}
@@ -65,10 +81,11 @@ export function FinancialGoalsBlock() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setSelectedGoal(goal)}
+                  onClick={() => goal.target>0 ? setSelectedGoal(goal) : openEdit(goal)}
                   className="w-full cursor-pointer rounded-xl px-5 py-4 pt-9 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-500/60"
                 >
                   <p className="pr-16 text-sm font-medium text-slate-200">{goal.title}</p>
+                  {source && <p className="mt-1 text-xs text-cyan-300">{source.name} · {stamp(source.observed_at)} МСК</p>}
                   {goal.description && (
                     <p className="mt-1 line-clamp-2 text-xs text-slate-500">{goal.description}</p>
                   )}
@@ -76,7 +93,7 @@ export function FinancialGoalsBlock() {
                     {formatRub(goal.saved)}
                   </p>
                   <p className="font-mono text-xs text-slate-500">
-                    осталось {formatRub(remaining)}
+                    {goal.target>0 ? "Осталось "+formatRub(remaining) : "Указать целевую сумму"}
                   </p>
                   <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-800">
                     <div
@@ -112,7 +129,7 @@ export function FinancialGoalsBlock() {
         initialGoal={editingGoal}
         onClose={closeEditor}
         onSave={(g) => {
-          if (editingGoal) updateGoal(g);
+          if (goals.some(old=>old.id===g.id)) updateGoal(g);
           else addGoal(g);
           closeEditor();
         }}

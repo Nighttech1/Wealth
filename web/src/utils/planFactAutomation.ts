@@ -62,39 +62,12 @@ export function enrichPortfolioValueRows(
   rows: PortfolioValueRow[],
   now = new Date(),
 ): PortfolioValueRow[] {
-  const withClosedFields = rows.map((row) => {
-    const closed = isPeriodClosedForFact(row.period, row.granularity, now);
-    if (!closed) {
-      return {
-        ...row,
-        fact: 0,
-        contributionFact: 0,
-        growthFact: 0,
-      };
-    }
-    return {
-      ...row,
-      fact: row.plan,
-      contributionFact: row.contributionPlan,
-    };
-  });
-
-  let cumulativeContributionPlan = 0;
-  let cumulativeContributionFact = 0;
-
-  return withClosedFields.map((row) => {
-    cumulativeContributionPlan = roundMoney(
-      cumulativeContributionPlan + row.contributionPlan,
-    );
-    cumulativeContributionFact = roundMoney(
-      cumulativeContributionFact + row.contributionFact,
-    );
-
-    const growthPlan = roundMoney(row.plan - cumulativeContributionPlan);
-    const growthFact = isPeriodClosedForFact(row.period, row.granularity, now)
-      ? roundMoney(Math.max(0, row.fact - cumulativeContributionFact))
-      : 0;
-
+  void now;
+  return rows.map((row,index) => {
+    const previous=rows[index-1];
+    const growthPlan=previous ? roundMoney(row.plan-previous.plan-row.contributionPlan) : row.growthPlan;
+    const growthFact=previous && (row.fact || row.contributionFact || row.growthFact)
+      ? roundMoney(row.fact-previous.fact-row.contributionFact) : row.growthFact;
     return {
       ...row,
       growthPlan,

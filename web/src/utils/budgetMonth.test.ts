@@ -20,11 +20,11 @@ describe("budgetMonth", () => {
     expect(ctx!.monthName).toBe("Май");
   });
 
-  it("KPI в июне показывает май", () => {
+  it("KPI в июне показывает июнь", () => {
     const ctx = getBudgetKpiContext(new Date("2026-06-15"));
     expect(ctx).not.toBeNull();
-    expect(ctx!.monthIndex).toBe(3);
-    expect(ctx!.monthName).toBe("Май");
-    expect(ctx!.fullLabel).toBe("май 2026 г.");
+    expect(ctx!.monthIndex).toBe(4);
+    expect(ctx!.monthName).toBe("Июнь");
+    expect(ctx!.fullLabel).toBe("июнь 2026 г.");
   });
 });

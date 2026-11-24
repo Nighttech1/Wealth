@@ -69,7 +69,7 @@ export function TransactionsPage() {
         <button type="button" disabled={busy} onClick={() => setVersion(v => v + 1)}
           className="min-h-11 rounded-lg border border-slate-600 px-4 text-sm text-cyan-300">Обновить</button>
       </div>
-      <p className="text-sm text-slate-300">Операции из банковских SMS. Время московское. Автоучёт в бюджете ещё не включён.</p>
+      <p className="text-sm text-slate-300">Операции из банковских SMS. Время московское. Суммы входят в факт бюджета за месяц операции. Переводы между своими счетами исключены.</p>
       <HistoryFilters apply={history.apply} searchHint="Банк, статья бюджета или сумма" filters={[
         {key:"bank",label:"Банк",choices:[{value:"vtb",label:"ВТБ"},{value:"tbank",label:"Т-Банк"}]},
         {key:"category",label:"Категория",choices:[{value:"uncategorized",label:"Без категории"}, ...categories.map(c => ({value:c.id,label:c.title}))]}
@@ -83,9 +83,9 @@ export function TransactionsPage() {
           <div><p>{item.bank === "vtb" ? "ВТБ" : "Т-Банк"}</p>
           <time className="text-sm text-slate-400" dateTime={item.received_at}>{date.format(new Date(item.received_at))}</time>
           <label className="mt-2 block text-xs text-slate-400">Статья бюджета<br />
-            <select aria-label="Статья бюджета" className="max-w-full rounded border border-slate-700 bg-slate-900 p-2 text-slate-100" value={item.line_id ?? ""} disabled={saving !== null || busy} onChange={e => void choose(item.id, e.target.value)}>
+            <select aria-label="Статья бюджета" className="mt-1 min-h-11 max-w-full cursor-pointer rounded-xl border border-cyan-900 bg-slate-950 px-3 text-sm font-medium text-cyan-200 focus:ring-2 focus:ring-cyan-400" value={item.line_id ?? ""} disabled={saving !== null || busy} onChange={e => void choose(item.id, e.target.value)}>
               <option disabled value="">Без категории</option>
-              {categories.filter(c => c.flow === (item.kopecks > 0 ? "income" : "expense")).map(c => <option key={c.id} value={c.id}>{c.title}</option>)}
+              {categories.filter(c => c.flow === "transfer" || c.flow === (item.kopecks > 0 ? "income" : "expense")).map(c => <option key={c.id} value={c.id}>{c.title}</option>)}
             </select>
           </label></div>
           <strong className={item.kopecks > 0 ? "text-emerald-300" : "text-slate-100"}>{money.format(item.kopecks / 100)}</strong>

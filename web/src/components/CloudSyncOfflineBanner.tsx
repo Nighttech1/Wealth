@@ -1,4 +1,3 @@
-import { Link } from "react-router-dom";
 import { CloudOff } from "lucide-react";
 import { useCloudSync } from "../context/CloudSyncContext";
 
@@ -18,13 +17,6 @@ export function CloudSyncOfflineBanner() {
           {statusMessage ??
             "Сервер синхронизации недоступен — возможно, фаервол на рабочем ПК блокирует API."}
         </span>
-      </p>
-      <p className="mt-1 text-[11px] text-amber-200/70">
-        Дома данные подтянутся сами. На работе:{" "}
-        <Link to="/settings" className="underline hover:text-amber-100">
-          Настройки → Резервная копия → Загрузить файл
-        </Link>{" "}
-        (экспортируйте JSON дома вечером).
       </p>
     </div>
   );

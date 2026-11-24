@@ -6,7 +6,7 @@ import secrets
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Header, HTTPException
+from fastapi import APIRouter, Header, HTTPException, Query
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from app.budget_categories_catalog import get_catalog_entry, list_budget_categories
@@ -28,8 +28,10 @@ class Pair(BaseModel):
 class Event(BaseModel):
     model_config = ConfigDict(extra="forbid")
     event_id: UUID
-    category: Literal["food", "restaurants", "medicine", "transport", "clothes"] | None = None
+    category: Literal["food", "restaurants", "medicine", "transport", "clothes", "pool", "gym", "tele2", "anticafe", "income-gip", "own-transfer"] | None = None
     bank: Literal["vtb", "tbank"]
+    balance_kopecks: int | None = Field(default=None, strict=True, ge=-10**14, le=10**14)
+    card_suffix: str | None = Field(default=None, pattern=r"^[0-9]{4}$")
     received_at: AwareDatetime
     kopecks: int = Field(strict=True, ge=-10**14, le=10**14)
 
@@ -69,7 +71,9 @@ def pair(body: Pair):
 
 @router.post("/events")
 def receive(body: Event, authorization: str = Header(default="")):
-    if body.category and body.kopecks > 0:
+    if (body.balance_kopecks is None) != (body.card_suffix is None):
+        raise HTTPException(422, "Остаток требует идентификатора карты")
+    if body.category not in (None, "own-transfer") and (body.category == "income-gip") != (body.kopecks > 0):
         raise HTTPException(422, "Распознанная статья расхода требует списания")
     if not body.kopecks:
         raise HTTPException(422, "Нулевая сумма")
@@ -86,6 +90,10 @@ def receive(body: Event, authorization: str = Header(default="")):
             AND excluded.budget_line_id IS NOT NULL AND sms_events.bank=excluded.bank
             AND sms_events.kopecks=excluded.kopecks AND sms_events.received_at=excluded.received_at""",
             (row[0],body.event_id,body.bank,body.received_at,body.kopecks,body.category))
+        if body.card_suffix:
+            conn.execute("""UPDATE sms_events SET card_suffix=%s,balance_kopecks=%s
+                WHERE user_id=%s AND event_id=%s AND bank=%s AND received_at=%s AND kopecks=%s AND card_suffix IS NULL""",
+                (body.card_suffix,body.balance_kopecks,row[0],body.event_id,body.bank,body.received_at,body.kopecks))
     return {"ok": True}
 
 
@@ -103,13 +111,13 @@ class CategoryChoice(BaseModel):
 @router.put("/events/{event_id}/category")
 def choose_category(event_id: UUID, choice: CategoryChoice):
     entry = get_catalog_entry(choice.line_id)
-    if entry is None:
+    if entry is None and choice.line_id != "own-transfer":
         raise HTTPException(422, "Неизвестная статья бюджета")
     owner = get_or_create_default_user_id()
     with db_connection() as conn:
         updated = conn.execute("""UPDATE sms_events SET budget_line_id=%s
-            WHERE user_id=%s AND event_id=%s AND (kopecks > 0)=%s RETURNING event_id""",
-            (choice.line_id, owner, event_id, entry["flow"] == "income")).fetchone()
+            WHERE user_id=%s AND event_id=%s AND (%s OR (kopecks > 0)=%s) RETURNING event_id""",
+            (choice.line_id, owner, event_id, choice.line_id == "own-transfer", (entry or {}).get("flow") == "income")).fetchone()
         if not updated:
             raise HTTPException(422, "Операция отсутствует или статья не подходит по направлению")
     return {"ok": True}
@@ -119,7 +127,7 @@ def choose_category(event_id: UUID, choice: CategoryChoice):
 def recent(offset: Offset = 0, q: Search = "", bank: Literal["vtb", "tbank", ""] = "",
            category: str = "", direction: Direction = "", since: date | None = None,
            until: date | None = None, sort: Sort = "newest"):
-    catalog = list_budget_categories()
+    catalog = list_budget_categories() + [{"id":"own-transfer","title":"Между своими счетами","flow":"transfer"}]
     clauses, values = history_window("received_at", "kopecks", direction, since, until)
     if bank:
         clauses.append("bank=%s")
@@ -148,3 +156,19 @@ def recent(offset: Offset = 0, q: Search = "", bank: Literal["vtb", "tbank", ""]
             "items": [{"bank": bank, "received_at": ts, "kopecks": amount, "id": event_id, "line_id": line_id}
                       for bank, ts, amount, event_id, line_id in rows],
             "categories": catalog, "has_more": len(batch) > 50}
+
+@router.get("/budget-fact")
+def budget_fact(month: str = Query(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")):
+    from datetime import datetime
+    try:
+        start = datetime.strptime(month, "%Y-%m").date()
+    except ValueError:
+        raise HTTPException(422, "Некорректный месяц") from None
+    with db_connection() as conn:
+        rows = conn.execute("""SELECT budget_line_id,kopecks>0 AS incoming,count(*),sum(abs(kopecks))
+            FROM sms_events WHERE user_id=%s AND received_at >= (%s::date::timestamp AT TIME ZONE 'Europe/Moscow')
+            AND received_at < ((%s::date + interval '1 month') AT TIME ZONE 'Europe/Moscow')
+            AND budget_line_id IS DISTINCT FROM 'own-transfer' GROUP BY budget_line_id,incoming ORDER BY incoming DESC,4 DESC""",
+            (get_or_create_default_user_id(),start,start)).fetchall()
+    return {"month":month,"items":[{"category":line, "name":(get_catalog_entry(line) or {}).get("title","Без категории"),
+            "incoming":positive,"count":count,"kopecks":int(amount)} for line,positive,count,amount in rows]}

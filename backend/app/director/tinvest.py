@@ -9,7 +9,7 @@ from pathlib import Path
 
 import httpx
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, SecretStr
+from pydantic import BaseModel, SecretStr, Field
 from psycopg.rows import dict_row
 
 from app.director.history import Direction, Offset, Search, Sort, history_window, order_by, where
@@ -94,10 +94,14 @@ def sync(conn, owner, api, previous):
         existing = conn.execute("SELECT synced_at FROM tinvest_accounts WHERE user_id=%s AND account_id=%s",
                                 (owner, aid)).fetchone()
         start = min(previous, existing[0]) - timedelta(days=7) if previous and existing else end - timedelta(days=90)
-        conn.execute("""INSERT INTO tinvest_accounts(user_id,account_id,name,total,currency,synced_at)
-            VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT(user_id,account_id) DO UPDATE SET
-            name=excluded.name,total=excluded.total,currency=excluded.currency,active=true,synced_at=excluded.synced_at""",
-            (owner, aid, account.get("name") or "Брокерский счёт", money(total), total["currency"], end))
+        conn.execute("""INSERT INTO tinvest_accounts(user_id,account_id,name,total,currency,synced_at,account_type)
+            VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(user_id,account_id) DO UPDATE SET
+            name=excluded.name,total=excluded.total,currency=excluded.currency,active=true,synced_at=excluded.synced_at,account_type=excluded.account_type""",
+            (owner, aid, account.get("name") or "Брокерский счёт", money(total), total["currency"], end, account.get("type")))
+        conn.execute("""INSERT INTO wealth_broker_daily(user_id,account_id,day,amount,currency,observed_at)
+            VALUES(%s,%s,(%s AT TIME ZONE 'Europe/Moscow')::date,%s,%s,%s)
+            ON CONFLICT(user_id,account_id,day) DO UPDATE SET amount=excluded.amount,
+            currency=excluded.currency,observed_at=excluded.observed_at""",(owner,aid,end,money(total),total["currency"],end))
         # Replace the same interval atomically. The broker may change operation IDs or cancel a movement.
         conn.execute("""DELETE FROM tinvest_movements WHERE user_id=%s AND account_id=%s
                         AND occurred_at BETWEEN %s AND %s""", (owner, aid, start, end))
@@ -185,3 +189,44 @@ def overview(offset: Offset = 0, q: Search = "", account: str = "", kind: str = 
     return {**status, "accounts": [a for a in all_accounts if a["active"]], "items": movements[:50],
             "filter_accounts": [{"value": a["account_id"], "label": a["name"]} for a in all_accounts],
             "types": types, "currencies": [c["currency"] for c in currencies], "has_more": len(movements) > 50}
+
+@router.get("/balances")
+def balances():
+    owner = get_or_create_default_user_id()
+    with db_connection() as conn, conn.cursor(row_factory=dict_row) as cur:
+        items = cur.execute("""WITH latest AS (
+              SELECT DISTINCT ON (bank,card_suffix) bank,card_suffix,balance_kopecks,received_at FROM sms_events
+              WHERE user_id=%s AND balance_kopecks IS NOT NULL AND card_suffix IS NOT NULL
+              ORDER BY bank,card_suffix,received_at DESC,event_id DESC
+            ), sources AS (
+              SELECT 'broker:'||account_id AS id,name,total AS amount,synced_at AS observed_at,
+                     'broker' AS origin,account_type FROM tinvest_accounts
+              WHERE user_id=%s AND active AND lower(currency)='rub'
+              UNION ALL SELECT bank||':'||card_suffix,
+                (CASE bank WHEN 'vtb' THEN 'ВТБ' ELSE 'Т-Банк' END)||' •'||card_suffix,
+                balance_kopecks/100.0,received_at,bank,NULL FROM latest)
+            SELECT s.*,l.asset_id FROM sources s LEFT JOIN wealth_source_links l
+              ON l.user_id=%s AND l.source_id=s.id ORDER BY s.origin,s.name,s.id""", (owner,owner,owner)).fetchall()
+    return {"items":items}
+
+
+class AssetLink(BaseModel):
+    source_id: str = Field(min_length=1, max_length=160)
+    asset_id: str = Field(max_length=160)
+
+
+@router.put("/balance-link")
+def link_balance(link: AssetLink):
+    from psycopg.errors import UniqueViolation
+    owner = get_or_create_default_user_id()
+    try:
+        with db_connection() as conn:
+            if link.asset_id:
+                conn.execute("""INSERT INTO wealth_source_links VALUES(%s,%s,%s)
+                    ON CONFLICT(user_id,source_id) DO UPDATE SET asset_id=excluded.asset_id""",
+                    (owner,link.source_id,link.asset_id))
+            else:
+                conn.execute("DELETE FROM wealth_source_links WHERE user_id=%s AND source_id=%s", (owner,link.source_id))
+    except UniqueViolation:
+        raise HTTPException(409,"Эта позиция уже связана с другим счётом.") from None
+    return {"ok":True}

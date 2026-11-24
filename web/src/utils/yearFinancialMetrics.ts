@@ -3,140 +3,86 @@ import type { PortfolioValueRow } from "../types/assetPortfolio";
 import { adjustedPortfolioValue } from "../types/assetPortfolio";
 import { parseYearFromPeriod } from "./periodYear";
 
-function alignProfitRow(
-  valueRow: PortfolioValueRow,
-  profitRows: GoalHistoryRow[],
-  index: number,
-): GoalHistoryRow {
-  const byPeriod = profitRows.find((p) => p.period === valueRow.period);
-  return (
-    byPeriod ??
-    profitRows[index] ?? {
-      period: valueRow.period,
-      granularity: valueRow.granularity,
-      plan: 0,
-      fact: 0,
-    }
-  );
+type Mode = "plan" | "fact";
+const months = {month:1,quarter:3,half_year:6,year:12};
+const monthNames=["янв","фев","мар","апр","май","июн","июл","авг","сен","окт","ноя","дек"];
+
+function firstMonth(row:PortfolioValueRow) {
+  const year=parseYearFromPeriod(row.period);
+  if(year===null) return null;
+  const name=row.period.toLowerCase();
+  const month=monthNames.findIndex(m=>name.startsWith(m));
+  if(row.granularity==="month") return month<0?null:year*12+month;
+  if(row.granularity==="year") return year*12;
+  const match=name.match(/[qh]([1-4])/);
+  return match?year*12+(Number(match[1])-1)*months[row.granularity]:null;
 }
 
-function cashFlow(row: PortfolioValueRow, profit: GoalHistoryRow, mode: "plan" | "fact"): number {
-  return mode === "plan" ? profit.plan + row.growthPlan : profit.fact + row.growthFact;
+function ledger(rows:PortfolioValueRow[], profits:GoalHistoryRow[], mode:Mode) {
+  const first=rows[0];
+  if(!first) return [];
+  const opening=adjustedPortfolioValue(first,mode);
+  const start=firstMonth(first);
+  let elapsed=0;
+  return [{years:0,amount:-opening},...rows.map((row,i)=>{
+    const current=firstMonth(row);
+    elapsed=(current!==null && start!==null?current-start:elapsed)+months[row.granularity];
+    const income=profits.find(p=>p.period===row.period && p.granularity===row.granularity)?.[mode]??0;
+    const contribution=mode==="fact"?row.contributionFact:row.contributionPlan;
+    return {years:elapsed/12,amount:income-contribution+(i===rows.length-1?row[mode]:0)};
+  })];
 }
+const rounded=(v:number)=>Math.round(v*100)/100;
+const pv=(flows:ReturnType<typeof ledger>,rate:number)=>flows.reduce((v,f)=>v+f.amount/Math.pow(1+rate,f.years),0);
 
-/** NPV за периоды года: Σ CF / (1 + инфляция)^(t/12) */
-export function computeNpv(
-  valueRows: PortfolioValueRow[],
-  profitRows: GoalHistoryRow[],
-  inflationPercent: number,
-  mode: "plan" | "fact",
-): number {
-  const rate = inflationPercent / 100;
-  let npv = 0;
-  valueRows.forEach((row, index) => {
-    const profit = alignProfitRow(row, profitRows, index);
-    const cf = cashFlow(row, profit, mode);
-    npv += cf / Math.pow(1 + rate, (index + 1) / 12);
-  });
-  return Math.round(npv * 100) / 100;
+export function computeNpv(rows:PortfolioValueRow[],profits:GoalHistoryRow[],inflation:number,mode:Mode) {
+  return inflation<=-100?NaN:rounded(pv(ledger(rows,profits,mode),inflation/100));
 }
-
-/** Накопленный NPV до месяца index (включительно) */
-export function computeCumulativeNpvToIndex(
-  valueRows: PortfolioValueRow[],
-  profitRows: GoalHistoryRow[],
-  inflationPercent: number,
-  mode: "plan" | "fact",
-  index: number,
-): number {
-  const rate = inflationPercent / 100;
-  let npv = 0;
-  for (let i = 0; i <= index && i < valueRows.length; i++) {
-    const row = valueRows[i]!;
-    const profit = alignProfitRow(row, profitRows, i);
-    const cf = cashFlow(row, profit, mode);
-    npv += cf / Math.pow(1 + rate, (i + 1) / 12);
+export function computeCumulativeNpvToIndex(rows:PortfolioValueRow[],profits:GoalHistoryRow[],inflation:number,mode:Mode,i:number) {
+  return computeNpv(rows.slice(0,i+1),profits,inflation,mode);
+}
+export function computeIrr(rows:PortfolioValueRow[],profits:GoalHistoryRow[],mode:Mode) {
+  const flows=ledger(rows,profits,mode);
+  const nonzero=flows.filter(f=>f.amount!==0);
+  let changes=0;
+  for(let i=1;i<nonzero.length;i++) if(Math.sign(nonzero[i]!.amount)!==Math.sign(nonzero[i-1]!.amount)) changes++;
+  if(changes!==1 || nonzero[0]!.amount>=0) return NaN;
+  let low=-0.999999999, high=1;
+  while(pv(flows,high)>0 && high<1e12) high*=2;
+  if(pv(flows,high)>0 || pv(flows,low)<0) return NaN;
+  for(let i=0;i<120;i++) {
+    const mid=(low+high)/2;
+    if(pv(flows,mid)>0) low=mid; else high=mid;
   }
-  return Math.round(npv * 100) / 100;
+  return rounded((low+high)*50);
 }
-
-/** Дисконтированный срок окупаемости, лет */
-export function computeDiscountedPaybackYears(
-  valueRows: PortfolioValueRow[],
-  profitRows: GoalHistoryRow[],
-  inflationPercent: number,
-  mode: "plan" | "fact",
-): number | null {
-  if (valueRows.length === 0) return null;
-
-  const first = valueRows[0]!;
-  const initialOutlay =
-    adjustedPortfolioValue(first, mode) +
-    (mode === "plan" ? first.contributionPlan : first.contributionFact);
-  if (initialOutlay <= 0) return null;
-
-  const rate = inflationPercent / 100;
-  let cumulative = 0;
-
-  for (let i = 0; i < valueRows.length; i++) {
-    const row = valueRows[i]!;
-    const profit = alignProfitRow(row, profitRows, i);
-    const cf = cashFlow(row, profit, mode);
-    const discounted = cf / Math.pow(1 + rate, (i + 1) / 12);
-    const prev = cumulative;
-    cumulative += discounted;
-
-    if (cumulative >= initialOutlay) {
-      if (discounted <= 0) return (i + 1) / 12;
-      const fraction = (initialOutlay - prev) / discounted;
-      return Math.round(((i + fraction) / 12) * 100) / 100;
-    }
+export function computeDiscountedPaybackYears(rows:PortfolioValueRow[],profits:GoalHistoryRow[],inflation:number,mode:Mode):number|null {
+  const flows=ledger(rows,profits,mode);
+  if(!flows.length || inflation<=-100) return null;
+  let net=flows[0]!.amount;
+  const last=rows.at(-1)!;
+  let invested=net<0;
+  for(let i=1;i<flows.length;i++) {
+    const f=flows[i]!;
+    net+=(f.amount-(i===flows.length-1?last[mode]:0))/Math.pow(1+inflation/100,f.years);
+    if(invested && net>=0) return rounded(f.years);
+    invested ||= net<0;
   }
-
   return null;
 }
-
-/** MOIC = (стоимость на конец + сумма прибыли) / вложенный капитал */
-export function computeMoic(
-  valueRows: PortfolioValueRow[],
-  profitRows: GoalHistoryRow[],
-  mode: "plan" | "fact",
-): number {
-  if (valueRows.length === 0) return 0;
-
-  const first = valueRows[0]!;
-  const last = valueRows[valueRows.length - 1]!;
-  const startInv = adjustedPortfolioValue(first, mode);
-  const totalContributions = valueRows.reduce(
-    (sum, row) => sum + (mode === "plan" ? row.contributionPlan : row.contributionFact),
-    0,
-  );
-  const invested = startInv + totalContributions;
-  if (invested <= 0) return 0;
-
-  let totalProfit = 0;
-  valueRows.forEach((row, index) => {
-    const profit = alignProfitRow(row, profitRows, index);
-    totalProfit += mode === "plan" ? profit.plan : profit.fact;
-  });
-
-  const endValue = mode === "plan" ? last.plan : last.fact;
-  return Math.round(((endValue + totalProfit) / invested) * 100) / 100;
+export function computeMoic(rows:PortfolioValueRow[],profits:GoalHistoryRow[],mode:Mode) {
+  if(!rows.length) return NaN;
+  let invested=adjustedPortfolioValue(rows[0]!,mode), returned=rows.at(-1)![mode];
+  for(const r of rows) {
+    const c=mode==="fact"?r.contributionFact:r.contributionPlan;
+    invested+=Math.max(0,c); returned+=Math.max(0,-c)+(profits.find(p=>p.period===r.period && p.granularity===r.granularity)?.[mode]??0);
+  }
+  return invested>0?rounded(returned/invested):NaN;
 }
-
-/** CAGR (% годовых) по первому и последнему периоду года */
-export function computeCagr(valueRows: PortfolioValueRow[], mode: "plan" | "fact"): number {
-  if (valueRows.length < 2) return 0;
-
-  const first = valueRows[0]!;
-  const last = valueRows[valueRows.length - 1]!;
-  const start = adjustedPortfolioValue(first, mode);
-  const end = mode === "plan" ? last.plan : last.fact;
-  if (start <= 0 || end <= 0) return 0;
-
-  const nMonths = valueRows.length;
-  const cagr = (Math.pow(end / start, 12 / nMonths) - 1) * 100;
-  return Math.round(cagr * 100) / 100;
+export function computeCagr(rows:PortfolioValueRow[],mode:Mode) {
+  if(!rows.length || rows.some(r=>(mode==="fact"?r.contributionFact:r.contributionPlan)!==0)) return NaN;
+  const flows=ledger(rows,[],mode), base=-flows[0]!.amount, end=rows.at(-1)![mode];
+  return base>0 && end>=0?rounded((Math.pow(end/base,1/flows.at(-1)!.years)-1)*100):NaN;
 }
 
 /** Годы, по которым есть хоть какие-то данные в таблицах актива */

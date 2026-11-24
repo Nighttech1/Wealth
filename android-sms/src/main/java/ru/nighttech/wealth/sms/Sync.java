@@ -52,8 +52,8 @@ public class Sync extends JobService {
         if(checkSelfPermission(Manifest.permission.READ_SMS)!=PackageManager.PERMISSION_GRANTED)
             throw new SecurityException();
         long deliveredThrough = p.getLong("cursor",0);
-        boolean upgrade = !p.getBoolean("category_scan_done",false);
-        long start = upgrade ? p.getLong("category_cursor",0) : deliveredThrough;
+        boolean upgrade = !p.getBoolean("balance_scan_v3",false);
+        long start = upgrade ? p.getLong("balance_cursor_v3",0) : deliveredThrough;
         String filter="_id>? AND date>=? AND address COLLATE NOCASE IN ("+
                 String.join(",",Collections.nCopies(Parser.SENDERS.length,"?"))+")";
         String[] args=new String[Parser.SENDERS.length+2];
@@ -69,21 +69,23 @@ public class Sync extends JobService {
                 String body=rows.getString(3);
                 Long amount=Parser.parse(body);
                 String category=amount==null ? null : Parser.category(body,amount);
+                String[] balance=amount==null ? null : Parser.balance(body);
                 boolean historical=id<=deliveredThrough;
                 SharedPreferences.Editor checkpoint=p.edit();
-                if(bank!=null && amount!=null && (!historical || category!=null)){
+                if(bank!=null && amount!=null && (!historical || category!=null || balance!=null)){
                     UUID event=UUID.nameUUIDFromBytes((bank+":"+id+":"+date+":"+amount).getBytes(StandardCharsets.UTF_8));
                     JSONObject data=new JSONObject().put("event_id",event.toString()).put("bank",bank)
                         .put("received_at",Instant.ofEpochMilli(date).toString()).put("kopecks",amount);
+                    if(balance!=null)data.put("card_suffix",balance[0]).put("balance_kopecks",Long.parseLong(balance[1]));
                     if(category!=null)data.put("category",category);
                     if(!Wire.post("events",token,data).getBoolean("ok"))throw new java.io.IOException();
                     if(!historical)checkpoint.putInt("sent",p.getInt("sent",0)+1);
                 } else if(!historical)checkpoint.putInt("skipped",p.getInt("skipped",0)+1);
                 if(!token.equals(p.getString("token",null)))return;
-                if(upgrade)checkpoint.putLong("category_cursor",id);
+                if(upgrade)checkpoint.putLong("balance_cursor_v3",id);
                 if(!checkpoint.putLong("cursor",Math.max(deliveredThrough,id)).commit())throw new java.io.IOException();
             }
         }
-        p.edit().putBoolean("category_scan_done",true).putString("status","Проверено: "+new java.util.Date()).apply();
+        p.edit().putBoolean("balance_scan_v3",true).putString("status","Проверено: "+new java.util.Date()).apply();
     }
 }

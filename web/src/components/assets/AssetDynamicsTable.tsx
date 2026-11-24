@@ -50,7 +50,10 @@ function rowClass(row: BuiltDynamicsRow): string {
   return "text-slate-300 hover:bg-white/5";
 }
 
+import { useAssetList } from "./AssetListTools";
+
 interface AssetDynamicsTableProps {
+  showAssistant?:boolean;
   categories?: AssetCategory[];
   onSnapshotsApplied?: (patch: import("../../utils/assetDynamicsSnapshots").SnapshotStore) => void;
   portfolioRevision?: number;
@@ -60,11 +63,13 @@ interface AssetDynamicsTableProps {
 
 export function AssetDynamicsTable({
   categories: categoriesProp,
+  showAssistant=true,
   onSnapshotsApplied,
   portfolioRevision = 0,
   snapshotStorageKey,
 }: AssetDynamicsTableProps) {
   const { portfolio, portfolioRevision: assetsRevision } = usePortfolio();
+  const list=useAssetList();
   const revision = portfolioRevision || assetsRevision;
   const { aiApiKey, aiApiBaseUrl, aiUpstreamUrl, aiModel, aiTablePrompt } = useSettings();
   const categories = categoriesProp ?? portfolio.categories;
@@ -225,6 +230,7 @@ export function AssetDynamicsTable({
 
   return (
     <section ref={sectionRef} className="glass-card p-5 md:p-6" aria-label="Динамика активов">
+      {list.controls}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-400">
@@ -360,8 +366,7 @@ export function AssetDynamicsTable({
               )}
             </thead>
             <tbody>
-              {rows.map((row, index) => {
-                if (!isDynamicsRowVisible(rows, index, expandedCategories)) return null;
+              {list.rows(rows.filter((_,i)=>isDynamicsRowVisible(rows,i,expandedCategories)),r=>r.label,r=>selectedCol?r.months[selectedCol.id]??0:0).map((row) => {
 
                 const isCategory = row.kind === "category";
                 const isAsset = row.kind === "asset";
@@ -457,7 +462,7 @@ export function AssetDynamicsTable({
       </div>
 
       <div className="mt-6">
-        <AiChatPanel
+        {showAssistant && <AiChatPanel
           title="ИИ-помощник динамики"
           placeholder="Например: заполни случайным образом все ячейки за май от 1000 до 5000"
           onSend={handleAiSend}
@@ -470,7 +475,7 @@ export function AssetDynamicsTable({
             }
           }}
           canUndo={canUndo}
-        />
+        />}
       </div>
     </section>
   );

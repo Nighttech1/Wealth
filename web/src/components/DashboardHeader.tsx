@@ -1,21 +1,19 @@
 import { useState } from "react";
-import { ArrowUpRight } from "lucide-react";
 import { FinancialGoalsBlock } from "./assets/FinancialGoalsBlock";
 import { PurchasePlanModal, PurchasePlanWidget } from "./assets/PurchasePlanModal";
-import { netWorthSeries } from "../data/metricSeries";
-import { usePointChange } from "../hooks/useMetricChange";
 import type { AssetCategory } from "../types/asset";
 import { formatRub } from "../utils/format";
-import { PercentChange } from "./PercentChange";
+
+import type { Balance } from "./assets/BankBalances";
 
 interface DashboardHeaderProps {
+  sources?: Balance[];
   netWorthRub: number;
   currency: string;
   categories?: AssetCategory[];
 }
 
-export function DashboardHeader({ netWorthRub, currency, categories = [] }: DashboardHeaderProps) {
-  const netWorthChange = usePointChange(netWorthSeries);
+export function DashboardHeader({ netWorthRub, categories = [], sources = [] }: DashboardHeaderProps) {
   const [purchasePlanOpen, setPurchasePlanOpen] = useState(false);
 
   return (
@@ -33,21 +31,12 @@ export function DashboardHeader({ netWorthRub, currency, categories = [] }: Dash
             АКТИВЫ
           </h1>
           <p className="mt-1 text-sm text-slate-400 md:text-base">
-            Суммарная стоимость портфеля
+            Суммарные активы
           </p>
           <div className="mt-6 flex flex-wrap items-end gap-4">
             <p className="font-mono text-4xl font-semibold text-cyan-400 drop-shadow-[0_0_20px_rgba(34,211,238,0.35)] md:text-5xl">
               {formatRub(netWorthRub)}
             </p>
-            {netWorthRub > 0 && (
-              <div className="mb-1 flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:gap-2">
-                <PercentChange value={netWorthChange} className="text-sm" />
-                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs text-slate-500">
-                  <ArrowUpRight className="h-3.5 w-3.5 text-emerald-400" aria-hidden />
-                  {currency}
-                </span>
-              </div>
-            )}
           </div>
           {categories.length > 0 && (
             <div className="mt-4">
@@ -59,7 +48,7 @@ export function DashboardHeader({ netWorthRub, currency, categories = [] }: Dash
           )}
         </div>
         <div className="w-full shrink-0 lg:min-w-[min(100%,42rem)] lg:max-w-3xl lg:border-l lg:border-slate-800/80 lg:pl-8">
-          <FinancialGoalsBlock />
+          <FinancialGoalsBlock sources={sources} />
         </div>
       </div>
       <PurchasePlanModal

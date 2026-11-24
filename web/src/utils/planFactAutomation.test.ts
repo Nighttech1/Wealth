@@ -56,8 +56,8 @@ describe("planFactAutomation", () => {
       ],
       new Date("2026-06-15"),
     );
-    expect(enriched[0]!.growthPlan).toBe(90_000);
-    expect(enriched[1]!.growthPlan).toBe(105_000);
+    expect(enriched[0]!.growthPlan).toBe(0);
+    expect(enriched[1]!.growthPlan).toBe(15_000);
     expect(enriched[1]!.fact).toBe(0);
   });
 

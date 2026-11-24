@@ -1,0 +1,87 @@
+import { useEffect, useState } from "react";
+import type { AssetCategory } from "../../types/asset";
+import { formatRub } from "../../utils/format";
+import { useAssetList } from "./AssetListTools";
+
+export type Balance = { id:string; name:string; amount:number|string; origin:string; observed_at:string; asset_id:string|null; account_type:string|null };
+const endpoint = "/api/v1/director/tinvest/";
+export function useBalances() {
+  const [items,setItems] = useState<Balance[]>([]);
+  const [status,setStatus] = useState("Загрузка счетов…");
+  const [revision,refresh] = useState(0);
+  useEffect(()=>{
+    const abort = new AbortController();
+    async function read() {
+      try {
+        const res=await fetch(endpoint+"balances",{signal:abort.signal,cache:"no-store"});
+        if (!res.ok) throw Error();
+        const data=await res.json();
+        if (!abort.signal.aborted) { setItems(data.items); setStatus(""); }
+      } catch { if (!abort.signal.aborted) setStatus("Не удалось обновить остатки счетов."); }
+    }
+    void read();
+    const timer=window.setInterval(read,60000);
+    return ()=>{abort.abort();clearInterval(timer);};
+  },[revision]);
+  return {items,status,refresh:()=>refresh(v=>v+1)};
+}
+const normalize=(s:string)=>s.toLocaleLowerCase("ru").replace(/ё/g,"е").replace(/[^а-яa-z0-9]/g,"");
+export function resolveBalances(items:Balance[], categories:AssetCategory[]) {
+  const manual=categories.flatMap(c=>c.items);
+  const used=new Set(items.flatMap(s=>s.asset_id && manual.some(i=>i.id===s.asset_id) ? [s.asset_id] : []));
+  const linked=new Map<string,Balance>();
+  const separate:Balance[]=[];
+  for(const source of items) {
+    if(source.asset_id==="@skip") continue;
+    let id=source.asset_id;
+    if(!id) {
+      const name=normalize(source.name);
+      const matches=manual.filter(i=>normalize(i.name)===name && !used.has(i.id));
+      if(matches.length===1 && items.filter(s=>normalize(s.name)===name).length===1) id=matches[0].id;
+    }
+    if(id && manual.some(i=>i.id===id)) { linked.set(id,source); used.add(id); }
+    else separate.push(source);
+  }
+  const valued=categories.map(c=>{
+    const entries=c.items.map(i=>linked.has(i.id)?{...i,valueRub:Number(linked.get(i.id)!.amount)}:i);
+    return {...c,items:entries,totalRub:entries.length?entries.reduce((sum,i)=>sum+i.valueRub,0):c.totalRub};
+  });
+  const bankTotal=separate.reduce((sum,s)=>sum+Number(s.amount),0);
+  return {linked,separate,valued,bankTotal,total:valued.reduce((sum,c)=>sum+c.totalRub,bankTotal)};
+}
+export function goalSource(title:string, sources:Balance[]) {
+  const broker=sources.filter(s=>s.origin==="broker");
+  const matches=/ипотек/i.test(title)?broker.filter(s=>s.account_type==="ACCOUNT_TYPE_TINKOFF_IIS" || /(?:^|[^а-я])иис(?:$|[^а-я])/i.test(s.name)):
+    /машин|автомобил/i.test(title)?broker.filter(s=>normalize(s.name)==="намашину"):[];
+  return matches.length===1?matches[0]:undefined;
+}
+export const stamp=(t:string)=>new Date(t).toLocaleString("ru-RU",{timeZone:"Europe/Moscow",dateStyle:"short",timeStyle:"short"});
+
+export function BankBalances({sources,categories,linked,status,refresh}:{sources:Balance[];categories:AssetCategory[];linked:Map<string,Balance>;status:string;refresh:()=>void}) {
+  const list=useAssetList();
+  const [error,setError]=useState("");
+  const [pending,setPending]=useState(false);
+  async function link(id:string,asset:string) {
+    setPending(true);setError("");
+    try {
+      const res=await fetch(endpoint+"balance-link",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({source_id:id,asset_id:asset})});
+      if(!res.ok) throw Error(res.status===409?"Эта позиция уже связана с другим счётом.":"Не удалось сохранить привязку.");
+      refresh();
+    } catch(e) {setError(e instanceof Error?e.message:"Ошибка связи.");} finally {setPending(false);}
+  }
+  return <section className="glass-card my-5 space-y-2 p-5" aria-label="Банковские счета">
+    <h2 className="text-xl font-semibold">Банковские счета</h2>
+    <p className="text-sm text-slate-400">Если счёт уже есть в ручном портфеле, выбери его позицию. Для карт с общим остатком включи только одну.</p>
+    {status && <p role="status">{status}</p>}{error && <p role="alert">{error}</p>}
+    {list.controls}
+    {list.rows(sources,s=>s.name,s=>Number(s.amount)).map(s=><div key={s.id} className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 py-3">
+      <div><strong>{s.name}</strong><p className="text-xs text-slate-400">{s.origin==="broker"?"Т-Инвестиции":"Остаток из SMS"} · {stamp(s.observed_at)} МСК</p></div>
+      <b className="tabular-nums text-cyan-300">{formatRub(Number(s.amount))}</b>
+      <select aria-label={"Учёт "+s.name} value={s.asset_id||""} disabled={pending} onChange={e=>void link(s.id,e.target.value)} className="max-w-full rounded-lg border border-slate-700 bg-slate-950 p-2 text-sm">
+        <option value="">{Array.from(linked).find(([,v])=>v.id===s.id)?"Авто · совпало название":"Авто · отдельный счёт"}</option>
+        <option value="@separate">Отдельный счёт</option><option value="@skip">Исключить из суммы</option>
+        {categories.map(c=><optgroup key={c.id} label={c.title}>{c.items.map(i=><option key={i.id} value={i.id}>{i.name}</option>)}</optgroup>)}
+      </select></div>)}
+    {!status && !sources.length && <p>Пока нет подтверждённых остатков.</p>}
+  </section>;
+}

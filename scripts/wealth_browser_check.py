@@ -83,6 +83,29 @@ def verify(context, width):
             Path("ui-evidence").mkdir(exist_ok=True)
             page.screenshot(path=f"ui-evidence/linked-home-{width}.png")
     nav = page.get_by_role("navigation", name="Мобильная навигация" if width < 768 else "Основные разделы", exact=True)
+    expect(nav.get_by_role("link",name="Парсинг")).to_have_count(0)
+    bank = page.get_by_role("region",name="Банковские счета")
+    expect(bank).to_be_visible()
+    bank.get_by_text("Поиск и фильтры").click()
+    expect(bank.get_by_role("searchbox")).to_be_visible()
+    account_flags = page.evaluate("""async () => {
+        const result=await fetch('/api/v1/director/tinvest/balances'); if(!result.ok) throw Error('Cannot read balances');
+        const {items}=await result.json();const brokers=items.filter(a=>a.origin==='broker');
+        return [brokers.filter(a=>a.account_type==='ACCOUNT_TYPE_TINKOFF_IIS'||a.name.toLowerCase().includes('иис')).length,
+          brokers.filter(a=>a.name.toLowerCase().trim()==='на машину').length,items.filter(a=>a.origin==='vtb').length,items.filter(a=>a.origin==='tbank').length];
+    }""")
+    print("Counts for mortgage, car, VTB, T-Bank", account_flags)
+    if not LIVE:
+        expect(page.get_by_role("button",name="Изменить цель Ипотека")).to_be_visible()
+        expect(page.get_by_role("button",name="Изменить цель На машину")).to_be_attached()
+    nav.get_by_role("link",name="Прогноз",exact=True).click()
+    expect(page.get_by_role("heading",name="Прогноз",exact=True)).to_be_visible()
+    nav.get_by_role("link",name="Бюджет",exact=True).click()
+    fact=page.get_by_role("region",name="Факт из операций")
+    expect(fact).to_be_visible()
+    with page.expect_response(lambda r: "/sms/budget-fact?" in r.url) as paid:
+        page.reload(wait_until="domcontentloaded")
+    assert paid.value.ok
     if not LIVE:
         page.route("**/downloads/wealth-sms.json", lambda route: route.fulfill(json={"version": "0.2"}))
     nav.get_by_role("link", name="Настройки", exact=True).click()

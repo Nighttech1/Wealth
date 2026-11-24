@@ -36,6 +36,8 @@ def main():
         assert report["statement_checks"][0]["matched_by_external_id"] == 1
         conn.execute("""INSERT INTO tinvest_accounts(user_id,account_id,name,total,currency)
                         VALUES(%s,'qa-account','Тестовый ИИС',10000,'rub')""",(owner,))
+        conn.execute("""INSERT INTO tinvest_accounts(user_id,account_id,name,total,currency)
+                        VALUES(%s,'qa-car','На машину',40000,'rub')""",(owner,))
         conn.execute("""INSERT INTO tinvest_movements(user_id,account_id,operation_id,occurred_at,
                            operation_type,name,ticker,amount,currency)
                         SELECT %s,'qa-account',i::text,%s::timestamptz - i*interval '1 day',

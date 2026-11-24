@@ -18,7 +18,7 @@ import {
   applyWidgetValueToPortfolioRows,
   valueRubFromPortfolioRows,
 } from "../../utils/portfolioSync";
-import { applyAutomaticFacts, enrichPortfolioValueRows } from "../../utils/planFactAutomation";
+import { enrichPortfolioValueRows } from "../../utils/planFactAutomation";
 import { filterRowsByYear } from "../../utils/periodYear";
 import { getYearsWithAssetData } from "../../utils/yearFinancialMetrics";
 import { toggleYearInSet } from "../../utils/yearRowGroups";
@@ -28,7 +28,6 @@ import { PortfolioValueChart } from "../charts/PortfolioValueChart";
 import { DragScrollArea } from "../ui/DragScrollArea";
 import { PlanFactTable } from "./PlanFactTable";
 import { PortfolioValueTable } from "./PortfolioValueTable";
-import { AssetAiAssistant } from "./AssetAiAssistant";
 import { MetricHintTooltip } from "./MetricHintTooltip";
 import { loadAssetDetail, saveAssetDetail } from "../../utils/assetDetailStore";
 import { markUserDataInitialized } from "../../services/appBackup";
@@ -171,7 +170,7 @@ export function AssetDetailModal({
 
   const metricRowsById = useMemo(() => {
     const enrichedValues = enrichPortfolioValueRows(yearValueRows);
-    const enrichedProfit = applyAutomaticFacts(yearProfitRows);
+    const enrichedProfit = yearProfitRows;
     const map = {} as Record<AssetMetricId, GoalHistoryRow[]>;
     for (const id of METRIC_IDS) {
       map[id] = computeAssetMetricRows(id, enrichedValues, enrichedProfit, yearParams);
@@ -240,17 +239,6 @@ export function AssetDetailModal({
         <DragScrollArea axis="y" className="min-h-0 flex-1 p-4 sm:p-6">
           {tab === "data" && (
             <div className="space-y-8">
-              <AssetAiAssistant
-                assetName={item.name}
-                valueRows={valueRows}
-                profitRows={profitRows}
-                onValueRowsChange={(rows) => {
-                  setValueRows(rows);
-                  setCanonicalValueRows(rows);
-                  syncWidgetValue(rows);
-                }}
-                onProfitRowsChange={setProfitRows}
-              />
               <PortfolioValueTable
                 title="Стоимость в портфеле"
                 rows={valueRows}
@@ -265,7 +253,7 @@ export function AssetDetailModal({
                 expandedYears={expandedYears}
                 onToggleYear={toggleYear}
               />
-              <PlanFactTable
+              <PlanFactTable actualInput
                 title="Генерация прибыли"
                 rows={profitRows}
                 granularity={profitGran}

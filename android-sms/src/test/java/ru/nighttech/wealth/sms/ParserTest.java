@@ -2,6 +2,14 @@ package ru.nighttech.wealth.sms;
 import org.junit.Test;
 import static org.junit.Assert.*;
 public class ParserTest {
+ @Test public void explicitBalances() {
+    assertArrayEquals(new String[]{"1234","123450"},Parser.balance("МИР *1234 Оплата 5 ₽. Остаток: 1 234,50 руб."));
+    assertNull(Parser.balance("Карта *1234 Оплата 5 ₽. Доступно 500 ₽"));
+    assertNull(Parser.balance("Карта *1234 Покупка 5 ₽. Кредитный лимит 50 ₽. Баланс 500 ₽"));
+    assertNull(Parser.balance("Оплата 5 ₽. Остаток 500 ₽"));
+    assertNull(Parser.balance("С *1234 на *5678. Остаток 500 ₽"));
+    assertEquals("gym",Parser.category("Оплата 800 ₽ фитнес-клуб",-80000));
+ }
  @Test public void spend(){assertEquals(Long.valueOf(-123450),Parser.parse("Оплата 1 234,50 руб. Баланс 3000 руб."));}
  @Test public void income(){assertEquals(Long.valueOf(50000),Parser.parse("Карта *1234. Зачисление 500 ₽"));}
  @Test public void privateOrAmbiguous(){for(String s:new String[]{"Код 000000 для оплаты 100 ₽","Отказ. Покупка 10 ₽","Покупка 50 ₽ комиссия 5 ₽","Остаток 20 руб.","Оплата 20 USD"})assertNull(Parser.parse(s));}

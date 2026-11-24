@@ -38,6 +38,7 @@ interface PlanFactTableProps {
   onRowsChange: (rows: GoalHistoryRow[]) => void;
   onGranularityChange: (g: GoalPeriodGranularity) => void;
   lockPeriod?: boolean;
+  actualInput?: boolean;
   expandedYears: Set<number>;
   onToggleYear: (year: number) => void;
 }
@@ -49,6 +50,7 @@ export function PlanFactTable({
   onRowsChange,
   onGranularityChange,
   lockPeriod = true,
+  actualInput = false,
   expandedYears,
   onToggleYear,
 }: PlanFactTableProps) {
@@ -65,7 +67,7 @@ export function PlanFactTable({
   );
 
   const emit = (next: GoalHistoryRow[]) => {
-    onRowsChange(applyAutomaticFacts(next));
+    onRowsChange(actualInput ? next : applyAutomaticFacts(next));
   };
 
   const setGranularity = (g: GoalPeriodGranularity) => {
@@ -117,7 +119,8 @@ export function PlanFactTable({
         )}
         {columns.fact && (
           <td className="px-3 py-2 text-center">
-            <ReadOnlyMoneyCell value={display.fact} />
+            {actualInput ? <MoneyInput value={row.fact || ""} onValueChange={n=>emit(rows.map((r,i)=>i===index?{...r,fact:n}:r))}
+              className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-right font-mono"/> : <ReadOnlyMoneyCell value={display.fact} />}
           </td>
         )}
         <td className="px-1 py-2">
@@ -166,7 +169,7 @@ export function PlanFactTable({
         </div>
       </div>
       <p className="mt-1 text-xs text-slate-600">
-        Редактируется только «План». «Факт» подставляется автоматически после окончания месяца.
+        {actualInput?"Внеси выплаченную прибыль в столбец факта.":"Редактируется только план. Факт заполняется после окончания месяца."}
       </p>
       <DragScrollArea axis="x" className="mt-2 rounded-xl border border-slate-800">
         <table className="w-full min-w-[480px] text-sm">
