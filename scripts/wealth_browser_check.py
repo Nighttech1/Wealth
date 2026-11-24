@@ -155,6 +155,8 @@ def verify(context, width):
     page.get_by_role("button", name="Месяц Октябрь", exact=True).click()
     expect(fact.get_by_role("heading")).to_contain_text("Октябрь")
     if not LIVE and "month=2026-" in paid.value.url:
+        print("Selected fixture month", fact.get_by_role("heading").inner_text(), "budget tables", page.locator('table[aria-label="Бюджет по статьям"]').count())
+        print("Fixture month table",page.locator('table[aria-label="Бюджет по статьям"]').evaluate_all("(ts)=>ts.map(t=>t.innerText.slice(0,320))"))
         october_amount = page.get_by_role("table",name="Бюджет по статьям").get_by_role("link",name="85,75",exact=True)
         october_amount.click()
         expect(page.get_by_label("Дата с")).to_have_value("2026-10-01")
@@ -167,7 +169,7 @@ def verify(context, width):
     expect(fact.get_by_role("heading")).to_contain_text("Ноябрь")
     if not LIVE and "month=2026-11" in paid.value.url:
         table = page.get_by_role("table",name="Бюджет по статьям")
-        expect(table.get_by_role("columnheader", name="Факт по банкам · Ноябрь")).to_be_visible()
+        expect(table.locator('th[scope="col"]').filter(has_text="Факт по банкам")).to_contain_text("Ноябрь")
         expect(table.get_by_text("350",exact=True).first).to_be_attached()
         row=fact.locator("a[href*='direction=out']").first
         expect(row).to_be_visible()

@@ -110,13 +110,13 @@ export function Budget2025Table() {
 
       <div className="grid gap-6 lg:grid-cols-12">
         <DragScrollArea className="lg:col-span-8">
-          <table aria-label="Бюджет по статьям" className="w-full min-w-[900px] border-collapse text-sm">
+          <table role="table" aria-label="Бюджет по статьям" className="w-full min-w-[900px] border-collapse text-sm">
             <thead>
               <tr className="border-b border-slate-800">
                 <th className="sticky left-0 z-10 bg-slate-950 px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">
                   Статья
                 </th>
-                {hasFactColumn && <th className="min-w-28 px-2 text-right text-xs text-cyan-200">
+                {hasFactColumn && <th scope="col" aria-label={`Факт по банкам · ${BUDGET_MONTHS[selectedMonthIndex]}`} className="min-w-28 px-2 text-right text-xs text-cyan-200">
                   Факт по банкам · {BUDGET_MONTHS[selectedMonthIndex]}
                 </th>}
                 {BUDGET_MONTHS.map((month, index) => {
