@@ -3,7 +3,8 @@ import type { AssetCategory } from "../../types/asset";
 import { formatRub } from "../../utils/format";
 import { useAssetList } from "./AssetListTools";
 
-export type Balance = { id:string; name:string; amount:number|string; origin:string; observed_at:string; asset_id:string|null; account_type:string|null };
+type Position={instrument:string|null;kind:string;quantity:string;price:string|null;currency:string|null};
+export type Balance = { positions?:Position[]; id:string; name:string; amount:number|string; origin:string; observed_at:string; asset_id:string|null; account_type:string|null };
 const endpoint = "/api/v1/director/tinvest/";
 export function useBalances() {
   const [items,setItems] = useState<Balance[]>([]);
@@ -36,7 +37,10 @@ export function resolveBalances(items:Balance[], categories:AssetCategory[]) {
     let id=source.asset_id;
     if(!id) {
       const name=normalize(source.name);
-      const matches=manual.filter(i=>normalize(i.name)===name && !used.has(i.id));
+      const isIis=source.origin==="broker" && (source.account_type==="ACCOUNT_TYPE_TINKOFF_IIS" || /(?:^|[^а-я])иис(?:$|[^а-я])/i.test(source.name));
+      const singleIis=items.filter(s=>s.origin==="broker" && (s.account_type==="ACCOUNT_TYPE_TINKOFF_IIS" || /(?:^|[^а-я])иис(?:$|[^а-я])/i.test(s.name))).length===1;
+      const matches=manual.filter(i=>!used.has(i.id) && (normalize(i.name)===name ||
+        (isIis && singleIis && /(?:^|[^а-я])иис(?:$|[^а-я])/i.test(i.name))));
       if(matches.length===1 && items.filter(s=>normalize(s.name)===name).length===1) id=matches[0].id;
     }
     if(id && manual.some(i=>i.id===id)) { linked.set(id,source); used.add(id); }
@@ -73,15 +77,21 @@ export function BankBalances({sources,categories,linked,status,refresh}:{sources
     <h2 className="text-xl font-semibold">Банковские счета</h2>
     <p className="text-sm text-slate-400">Если счёт уже есть в ручном портфеле, выбери его позицию. Для карт с общим остатком включи только одну.</p>
     {status && <p role="status">{status}</p>}{error && <p role="alert">{error}</p>}
+    {!status && <p className="text-xs text-slate-400">{[["vtb","ВТБ"],["tbank","Т-Банк"]].filter(([bank])=>!sources.some(s=>s.origin===bank)).map(([,label])=>label+" · нет остатка в SMS").join(" / ")}</p>}
     {list.controls}
     {list.rows(sources,s=>s.name,s=>Number(s.amount)).map(s=><div key={s.id} className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 py-3">
-      <div><strong>{s.name}</strong><p className="text-xs text-slate-400">{s.origin==="broker"?"Т-Инвестиции":"Остаток из SMS"} · {stamp(s.observed_at)} МСК</p></div>
+      <div><strong>{s.name}</strong><p className="text-xs text-slate-400">{s.origin==="broker"?"Т-Инвестиции":"Остаток из SMS"} · {stamp(s.observed_at)} МСК{Date.now()-Date.parse(s.observed_at)>86400000?" · старше суток":""}</p></div>
       <b className="tabular-nums text-cyan-300">{formatRub(Number(s.amount))}</b>
       <select aria-label={"Учёт "+s.name} value={s.asset_id||""} disabled={pending} onChange={e=>void link(s.id,e.target.value)} className="max-w-full rounded-lg border border-slate-700 bg-slate-950 p-2 text-sm">
         <option value="">{Array.from(linked).find(([,v])=>v.id===s.id)?"Авто · совпало название":"Авто · отдельный счёт"}</option>
         <option value="@separate">Отдельный счёт</option><option value="@skip">Исключить из суммы</option>
         {categories.map(c=><optgroup key={c.id} label={c.title}>{c.items.map(i=><option key={i.id} value={i.id}>{i.name}</option>)}</optgroup>)}
-      </select></div>)}
+      </select>
+      {!!s.positions?.length && <details className="basis-full text-sm"><summary className="cursor-pointer text-cyan-200">Состав портфеля · {s.positions.length}</summary>
+        <ul className="mt-2 space-y-2">{s.positions.map((p,i)=><li key={(p.instrument??p.kind)+i} className="flex flex-wrap justify-between gap-2 rounded bg-slate-900 px-3 py-2">
+          <span>{p.instrument||p.kind}</span><span>{Number(p.quantity).toLocaleString("ru-RU",{maximumFractionDigits:8})} шт.{p.price!==null && p.currency ? " · "+Number(p.price).toLocaleString("ru-RU",{maximumFractionDigits:6})+" "+p.currency.toUpperCase()+" за шт.":""}</span>
+        </li>)}</ul></details>}
+      </div>)}
     {!status && !sources.length && <p>Пока нет подтверждённых остатков.</p>}
   </section>;
 }

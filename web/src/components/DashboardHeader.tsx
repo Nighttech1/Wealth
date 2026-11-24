@@ -38,6 +38,7 @@ export function DashboardHeader({ netWorthRub, categories = [], sources = [] }: 
               {formatRub(netWorthRub)}
             </p>
           </div>
+          {(["vtb","tbank"] as const).some(bank=>!sources.some(s=>s.origin===bank)) && <p className="mt-2 max-w-sm text-xs text-slate-400">По известным остаткам и ручным оценкам. Покрытие банков видно ниже.</p>}
           {categories.length > 0 && (
             <div className="mt-4">
               <PurchasePlanWidget

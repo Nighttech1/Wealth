@@ -11,6 +11,7 @@ import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, SecretStr, Field
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 
 from app.director.history import Direction, Offset, Search, Sort, history_window, order_by, where
 from app.db import db_connection
@@ -94,10 +95,20 @@ def sync(conn, owner, api, previous):
         existing = conn.execute("SELECT synced_at FROM tinvest_accounts WHERE user_id=%s AND account_id=%s",
                                 (owner, aid)).fetchone()
         start = min(previous, existing[0]) - timedelta(days=7) if previous and existing else end - timedelta(days=90)
-        conn.execute("""INSERT INTO tinvest_accounts(user_id,account_id,name,total,currency,synced_at,account_type)
-            VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(user_id,account_id) DO UPDATE SET
-            name=excluded.name,total=excluded.total,currency=excluded.currency,active=true,synced_at=excluded.synced_at,account_type=excluded.account_type""",
-            (owner, aid, account.get("name") or "Брокерский счёт", money(total), total["currency"], end, account.get("type")))
+        positions=[]
+        for security in portfolio.get("positions", []):
+            if security.get("quantity") is None:
+                continue
+            price=security.get("currentPrice") or {}
+            positions.append({
+                "instrument":security.get("ticker") or security.get("figi") or security.get("instrumentUid"),
+                "kind":security.get("instrumentType",""), "quantity":str(money(security["quantity"])),
+                "price":str(money(price)) if price.get("currency") else None, "currency":price.get("currency"),
+            })
+        conn.execute("""INSERT INTO tinvest_accounts(user_id,account_id,name,total,currency,synced_at,account_type,positions)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(user_id,account_id) DO UPDATE SET
+            name=excluded.name,total=excluded.total,currency=excluded.currency,active=true,synced_at=excluded.synced_at,account_type=excluded.account_type,positions=excluded.positions""",
+            (owner, aid, account.get("name") or "Брокерский счёт", money(total), total["currency"], end, account.get("type"), Jsonb(positions)))
         conn.execute("""INSERT INTO wealth_broker_daily(user_id,account_id,day,amount,currency,observed_at)
             VALUES(%s,%s,(%s AT TIME ZONE 'Europe/Moscow')::date,%s,%s,%s)
             ON CONFLICT(user_id,account_id,day) DO UPDATE SET amount=excluded.amount,
@@ -200,11 +211,11 @@ def balances():
               ORDER BY bank,card_suffix,received_at DESC,event_id DESC
             ), sources AS (
               SELECT 'broker:'||account_id AS id,name,total AS amount,synced_at AS observed_at,
-                     'broker' AS origin,account_type FROM tinvest_accounts
+                     'broker' AS origin,account_type,positions FROM tinvest_accounts
               WHERE user_id=%s AND active AND lower(currency)='rub'
               UNION ALL SELECT bank||':'||card_suffix,
                 (CASE bank WHEN 'vtb' THEN 'ВТБ' ELSE 'Т-Банк' END)||' •'||card_suffix,
-                balance_kopecks/100.0,received_at,bank,NULL FROM latest)
+                balance_kopecks/100.0,received_at,bank,NULL,'[]'::jsonb FROM latest)
             SELECT s.*,l.asset_id FROM sources s LEFT JOIN wealth_source_links l
               ON l.user_id=%s AND l.source_id=s.id ORDER BY s.origin,s.name,s.id""", (owner,owner,owner)).fetchall()
     return {"items":items}

@@ -4,8 +4,18 @@ export type Choice = { value: string; label: string };
 type Filter = { key: string; label: string; choices: Choice[] };
 type Criteria = Record<string, string>;
 
+function initialCriteria():Criteria {
+  const result:Criteria={};
+  const params=new URLSearchParams(window.location.search);
+  for(const key of ["since","until","category","direction"]) {
+    const value=params.get(key);
+    if(value) result[key]=value;
+  }
+  return result;
+}
+
 export function useHistoryQuery() {
-  const [criteria, setCriteria] = useState<Criteria>({});
+  const [criteria, setCriteria] = useState<Criteria>(initialCriteria);
   const [offset, setOffset] = useState(0);
   const params = new URLSearchParams(Object.entries(criteria).filter(([, value]) => value !== ""));
   const filtered = Object.entries(criteria).some(([key, value]) => key !== "sort" && Boolean(value));
@@ -29,7 +39,7 @@ const sorts = [
 export function HistoryFilters({ filters, searchHint, apply, multipleCurrencies = false }: {
   filters: Filter[]; searchHint: string; apply: (next: Criteria) => void; multipleCurrencies?: boolean;
 }) {
-  const [draft, setDraft] = useState<Criteria>({});
+  const [draft, setDraft] = useState<Criteria>(initialCriteria);
   const change = (key: string, value: string) => setDraft(prev => ({ ...prev, [key]: value }));
   return <form role="search" aria-label="Поиск и фильтры" className="space-y-3 rounded-xl border border-slate-800 bg-slate-950/60 p-4"
     onSubmit={event => { event.preventDefault(); apply({...draft, q: (draft.q ?? "").trim()}); }}>

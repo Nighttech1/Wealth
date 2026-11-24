@@ -237,7 +237,7 @@ export function AssetDynamicsTable({
             Динамика активов
           </h2>
           <p className="mt-1 text-xs text-slate-500">
-            Календарные месяцы · данные на конец месяца · ИИ заполняет стоимости в таблице
+            Календарные месяцы · данные на конец месяца
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

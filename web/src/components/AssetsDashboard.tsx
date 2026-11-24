@@ -1,5 +1,6 @@
 import { BankBalances, resolveBalances, useBalances } from "./assets/BankBalances";
-import { useState } from "react";
+import { Wallet } from "lucide-react";
+import { useMemo, useState } from "react";
 import { usePortfolio } from "../context/PortfolioContext";
 import { GRID_GAP_PX, GRID_ROW_HEIGHT_PX } from "../types/widgetLayout";
 import { widgetGridClassName } from "../utils/widgetLayout";
@@ -31,8 +32,9 @@ export function AssetsDashboard({ showEmpty = false }: AssetsDashboardProps) {
   const [categoryModalOpen, setCategoryModalOpen] = useState(false);
 
   const bank=useBalances();
-  const {valued,linked,total,separate,bankTotal}=resolveBalances(bank.items,portfolio.categories);
-  const allocation=separate.length?[...valued,{id:"bank-sources",title:"Банковские счета",color:"#38bdf8",totalRub:bankTotal,items:[]}]:valued;
+  const {valued,linked,total,separate,bankTotal}=useMemo(()=>resolveBalances(bank.items,portfolio.categories),[bank.items,portfolio.categories]);
+  const allocation=useMemo(()=>separate.length?[...valued,{id:"bank-sources",title:"Банковские счета",color:"#38bdf8",totalRub:bankTotal,
+    items:separate.map(s=>({id:s.id,name:s.name,valueRub:Number(s.amount),icon:Wallet,metric:""}))}]:valued,[valued,bankTotal,separate]);
   const accounts=<BankBalances sources={bank.items} categories={portfolio.categories} linked={linked} status={bank.status} refresh={bank.refresh}/>;
   const isEmpty =
     showEmpty || (portfolio.netWorthRub <= 0 && portfolio.categories.length === 0 && !bank.items.length);
@@ -124,7 +126,7 @@ export function AssetsDashboard({ showEmpty = false }: AssetsDashboardProps) {
 
       <div className="mt-12">
         <AssetDynamicsTable showAssistant={false}
-          categories={portfolio.categories}
+          categories={allocation}
           onSnapshotsApplied={syncFromSnapshotPatch}
           portfolioRevision={portfolioRevision}
           snapshotStorageKey={ASSETS_SNAPSHOT_STORAGE_KEY}

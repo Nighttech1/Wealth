@@ -72,19 +72,27 @@ def test_sms_enrichment_preserves_manual_choice():
     owner = sms.get_or_create_default_user_id()
     event = uuid4()
     token = str(uuid4())
-    body = sms.Event(event_id=event, bank="vtb", received_at=datetime.now(timezone.utc), kopecks=-35000)
+    body = sms.Event(event_id=event, bank="vtb", received_at=datetime(2026,11,24,8,tzinfo=timezone.utc), kopecks=-35000,
+                     card_suffix="1234",balance_kopecks=710025)
     with db_connection() as conn:
         conn.execute("INSERT INTO sms_devices(user_id,token_hash,expires_at) VALUES(%s,%s,now())", (owner,sms.digest(token)))
     try:
         for category in (None, "food", "food"):
             sms.receive(body.model_copy(update={"category":category}), "Bearer "+token)
+        facts=sms.budget_fact("2026-11")["items"]
+        assert [(r["category"],r["count"],r["kopecks"]) for r in facts]==[("food",1,35000)]
+        sources=bank.balances()["items"]
+        assert any(s["id"]=="vtb:1234" and s["amount"]==7100.25 for s in sources)
         item = next(i for i in sms.recent()["items"] if i["id"] == event)
         assert item["line_id"] == "food"
         sms.choose_category(event, sms.CategoryChoice(line_id="restaurants"))
         sms.receive(body.model_copy(update={"category":"food"}), "Bearer "+token)
         assert next(i for i in sms.recent()["items"] if i["id"] == event)["line_id"] == "restaurants"
+        assert sms.budget_fact("2026-11")["items"][0]["category"]=="restaurants"
         with pytest.raises(HTTPException):
             sms.choose_category(event, sms.CategoryChoice(line_id="income-other"))
+        sms.choose_category(event,sms.CategoryChoice(line_id="own-transfer"))
+        assert not sms.budget_fact("2026-11")["items"]
     finally:
         with db_connection() as conn:
             conn.execute("DELETE FROM sms_events WHERE event_id=%s", (event,))

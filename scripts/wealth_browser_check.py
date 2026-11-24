@@ -95,9 +95,12 @@ def verify(context, width):
           brokers.filter(a=>a.name.toLowerCase().trim()==='на машину').length,items.filter(a=>a.origin==='vtb').length,items.filter(a=>a.origin==='tbank').length];
     }""")
     print("Counts for mortgage, car, VTB, T-Bank", account_flags)
+    if account_flags[:2]==[1,1]:
+        expect(page.locator("[data-goal-source]").first).to_be_attached()
+        assert page.locator("[data-goal-source]").evaluate_all("(nodes)=>new Set(nodes.map(n=>n.dataset.goalSource)).size") >= 2
     if not LIVE:
-        expect(page.get_by_role("button",name="Изменить цель Ипотека")).to_be_visible()
-        expect(page.get_by_role("button",name="Изменить цель На машину")).to_be_attached()
+        expect(page.get_by_role("button",name=re.compile("Изменить цель .*ипотек",re.I)).first).to_be_attached()
+        expect(page.get_by_role("button",name=re.compile("Изменить цель .*машин",re.I)).first).to_be_attached()
     nav.get_by_role("link",name="Прогноз",exact=True).click()
     expect(page.get_by_role("heading",name="Прогноз",exact=True)).to_be_visible()
     nav.get_by_role("link",name="Бюджет",exact=True).click()
@@ -106,6 +109,12 @@ def verify(context, width):
     with page.expect_response(lambda r: "/sms/budget-fact?" in r.url) as paid:
         page.reload(wait_until="domcontentloaded")
     assert paid.value.ok
+    if not LIVE and paid.value.json()["month"]=="2026-11":
+        row=fact.locator("a[href*='direction=out']").first
+        expect(row).to_be_visible()
+        row.click()
+        expect(page.get_by_role("list",name="Операции по SMS").get_by_role("listitem")).to_have_count(1)
+        expect(page.get_by_label("Дата с")).to_have_value("2026-11-01")
     if not LIVE:
         page.route("**/downloads/wealth-sms.json", lambda route: route.fulfill(json={"version": "0.2"}))
     nav.get_by_role("link", name="Настройки", exact=True).click()

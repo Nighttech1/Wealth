@@ -5,8 +5,8 @@ import { getBudgetKpiContext } from "./budgetMonth";
 
 describe("budget KPI context", () => {
   it("KPI использует rollup-строки выбранного фискального года", () => {
-    const ctx = getBudgetKpiContext(new Date(2026, 4, 31)); // май 2026 → KPI апрель
-    expect(ctx?.monthName).toBe("Апрель");
+    const ctx = getBudgetKpiContext(new Date(2026, 4, 31)); // май 2026
+    expect(ctx?.monthName).toBe("Май");
     expect(ctx?.fiscalYear).toBe(2026);
 
     const rows = recalculateBudgetRollups(

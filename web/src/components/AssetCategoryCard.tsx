@@ -146,6 +146,7 @@ export function AssetCategoryCard({ category, widgetId, linked }: AssetCategoryC
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
+                  {!linked.has(item.id) && <span className="text-right text-[10px] text-slate-400">Ручная оценка</span>}
                   <AssetItemSideMetrics item={item} />
                 </div>
               </div>
