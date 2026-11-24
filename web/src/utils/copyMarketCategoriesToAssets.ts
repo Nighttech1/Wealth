@@ -20,6 +20,15 @@ function parsePortfolio(raw: string | null): PortfolioSummary | null {
   }
 }
 
+/** Older clients copied this exact template when the market store was absent. */
+export function matchesUnverifiedTemplate(category:AssetCategory):boolean {
+  const sample=mockMarketPortfolio.categories.find(c=>c.id===category.id);
+  if(!sample || sample.title!==category.title || sample.totalRub!==category.totalRub || sample.items.length!==category.items.length) return false;
+  if(!category.items.every(i=>sample.items.some(s=>s.id===i.id && s.name===i.name && s.valueRub===i.valueRub))) return false;
+  const market=parsePortfolio(localStorage.getItem(MARKET_PORTFOLIO_KEY));
+  return !market?.categories.some(c=>c.id===category.id && isFilledMarketCategory(c));
+}
+
 export function isFilledMarketCategory(category: AssetCategory): boolean {
   if (category.totalRub > 0) return true;
   return category.items.some((item) => item.valueRub > 0);
@@ -74,8 +83,8 @@ export function copyMarketCategoriesToAssets(
     return { changed: false, addedCategoryIds: [] };
   }
 
-  const market =
-    parsePortfolio(storage.getItem(MARKET_PORTFOLIO_KEY)) ?? mockMarketPortfolio;
+  const market = parsePortfolio(storage.getItem(MARKET_PORTFOLIO_KEY));
+  if (!market) return {changed:false,addedCategoryIds:[]};
   const assets =
     parsePortfolio(storage.getItem(ASSETS_PORTFOLIO_KEY)) ??
     ({

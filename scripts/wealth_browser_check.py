@@ -106,6 +106,7 @@ def verify(context, width):
         expect(page.locator("[data-goal-source]").first).to_be_attached()
         assert page.locator("[data-goal-source]").evaluate_all("(nodes)=>new Set(nodes.map(n=>n.dataset.goalSource)).size") >= 2
     if not LIVE:
+        expect(page.get_by_test_id("portfolio-total")).to_have_text(re.compile(r"50\s*000\s*₽"))
         expect(page.get_by_role("button",name=re.compile("Изменить цель .*ипотек",re.I)).first).to_be_attached()
         expect(page.get_by_role("button",name=re.compile("Изменить цель .*машин",re.I)).first).to_be_attached()
         car=page.get_by_role("combobox",name=re.compile("Счёт цели .*машин",re.I)).first

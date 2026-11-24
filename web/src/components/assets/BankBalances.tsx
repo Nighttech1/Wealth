@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { AssetCategory } from "../../types/asset";
 import { formatRub } from "../../utils/format";
+import { matchesUnverifiedTemplate } from "../../utils/copyMarketCategoriesToAssets";
 import { useAssetList } from "./AssetListTools";
 
 type Position={instrument:string|null;kind:string;quantity:string;price:string|null;currency:string|null};
@@ -8,6 +9,7 @@ export type Balance = { purpose?:"mortgage"|"car"|null; positions?:Position[]; i
 const endpoint = "/api/v1/director/tinvest/";
 export function useBalances() {
   const [items,setItems] = useState<Balance[]>([]);
+  const [confirmed,setConfirmed]=useState<string[]>([]);
   const [status,setStatus] = useState("Загрузка счетов…");
   const [revision,refresh] = useState(0);
   useEffect(()=>{
@@ -17,17 +19,17 @@ export function useBalances() {
         const res=await fetch(endpoint+"balances",{signal:abort.signal,cache:"no-store"});
         if (!res.ok) throw Error();
         const data=await res.json();
-        if (!abort.signal.aborted) { setItems(data.items); setStatus(""); }
+        if (!abort.signal.aborted) { setItems(data.items); setConfirmed(data.confirmed_categories??[]); setStatus(""); }
       } catch { if (!abort.signal.aborted) setStatus("Не удалось обновить остатки счетов."); }
     }
     void read();
     const timer=window.setInterval(read,60000);
     return ()=>{abort.abort();clearInterval(timer);};
   },[revision]);
-  return {items,status,refresh:()=>refresh(v=>v+1)};
+  return {items,confirmed,status,refresh:()=>refresh(v=>v+1)};
 }
 const normalize=(s:string)=>s.toLocaleLowerCase("ru").replace(/ё/g,"е").replace(/[^а-яa-z0-9]/g,"");
-export function resolveBalances(items:Balance[], categories:AssetCategory[]) {
+export function resolveBalances(items:Balance[], categories:AssetCategory[], confirmed:string[]=[]) {
   const manual=categories.flatMap(c=>c.items);
   const used=new Set(items.flatMap(s=>s.asset_id && manual.some(i=>i.id===s.asset_id) ? [s.asset_id] : []));
   const linked=new Map<string,Balance>();
@@ -46,12 +48,17 @@ export function resolveBalances(items:Balance[], categories:AssetCategory[]) {
     if(id && manual.some(i=>i.id===id)) { linked.set(id,source); used.add(id); }
     else separate.push(source);
   }
+  const pending=categories.filter(c=>!confirmed.includes(c.id) && matchesUnverifiedTemplate(c));
   const valued=categories.map(c=>{
     const entries=c.items.map(i=>linked.has(i.id)?{...i,valueRub:Number(linked.get(i.id)!.amount)}:i);
+    if(pending.some(v=>v.id===c.id)) {
+      const verified=entries.filter(i=>linked.has(i.id));
+      return {...c,items:verified,totalRub:verified.reduce((sum,i)=>sum+i.valueRub,0)};
+    }
     return {...c,items:entries,totalRub:entries.length?entries.reduce((sum,i)=>sum+i.valueRub,0):c.totalRub};
   });
   const bankTotal=separate.reduce((sum,s)=>sum+Number(s.amount),0);
-  return {linked,separate,valued,bankTotal,total:valued.reduce((sum,c)=>sum+c.totalRub,bankTotal)};
+  return {pending,linked,separate,valued,bankTotal,total:valued.reduce((sum,c)=>sum+c.totalRub,bankTotal)};
 }
 export function goalPurpose(title:string) {
   return /ипотек/i.test(title)?"mortgage":/машин|автомобил/i.test(title)?"car":null;
@@ -69,7 +76,7 @@ export function goalSource(title:string, sources:Balance[]) {
 }
 export const stamp=(t:string)=>new Date(t).toLocaleString("ru-RU",{timeZone:"Europe/Moscow",dateStyle:"short",timeStyle:"short"});
 
-export function BankBalances({sources,categories,linked,status,refresh}:{sources:Balance[];categories:AssetCategory[];linked:Map<string,Balance>;status:string;refresh:()=>void}) {
+export function BankBalances({sources,categories,linked,status,refresh,pendingCategories}:{pendingCategories:AssetCategory[];sources:Balance[];categories:AssetCategory[];linked:Map<string,Balance>;status:string;refresh:()=>void}) {
   const list=useAssetList();
   const [error,setError]=useState("");
   const [pending,setPending]=useState(false);
@@ -86,6 +93,14 @@ export function BankBalances({sources,categories,linked,status,refresh}:{sources
     <p className="text-sm text-slate-400">Если счёт уже есть в ручном портфеле, выбери его позицию. Для карт с общим остатком включи только одну.</p>
     {status && <p role="status">{status}</p>}{error && <p role="alert">{error}</p>}
     {!status && <p className="text-xs text-slate-400">{[["vtb","ВТБ"],["tbank","Т-Банк"]].filter(([bank])=>!sources.some(s=>s.origin===bank)).map(([,label])=>label+" · нет остатка в SMS").join(" / ")}</p>}
+    {pendingCategories.length>0 && <section className="rounded-lg border border-amber-700/50 p-3">
+      <h3 className="font-semibold text-amber-200">Проверить старые оценки</h3>
+      <p className="text-sm text-slate-300">Эти позиции совпадают со старым примером. Чтобы включить ручную оценку в итог, подтверди количество и сумму.</p>
+      {pendingCategories.map(c=><details key={c.id} className="my-2"><summary className="cursor-pointer">{c.title} · {formatRub(c.totalRub)}</summary>
+        <ul className="py-2 text-sm">{c.items.map(i=><li key={i.id}>{i.name} · {formatRub(i.valueRub)}</li>)}</ul>
+        <button type="button" className="rounded-lg border border-slate-600 p-2 text-sm" disabled={pending} onClick={()=>void link("template:"+c.id,"@separate")}>Подтвердить оценку</button>
+      </details>)}
+    </section>}
     {list.controls}
     {list.rows(sources,s=>s.name,s=>Number(s.amount)).map(s=><div key={s.id} className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 py-3">
       <div><strong>{s.name}</strong><p className="text-xs text-slate-400">{s.origin==="broker"?"Т-Инвестиции":"Остаток из SMS"} · {stamp(s.observed_at)} МСК{Date.now()-Date.parse(s.observed_at)>86400000?" · старше суток":""}</p></div>

@@ -95,6 +95,12 @@ describe("mergeMarketCategoriesIntoAssets", () => {
 });
 
 describe("copyMarketCategoriesToAssets", () => {
+  it("keeps an empty installation free of example holdings", () => {
+    const storage=memoryStorage();
+    expect(copyMarketCategoriesToAssets(storage).changed).toBe(false);
+    expect(storage.getItem(ASSETS_PORTFOLIO_KEY)).toBeNull();
+  });
+
   it("copies market categories once and updates widget order", () => {
     const storage = memoryStorage();
     storage.setItem(

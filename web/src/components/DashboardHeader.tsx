@@ -35,7 +35,7 @@ export function DashboardHeader({ netWorthRub, categories = [], sources = [],ref
             Суммарные активы
           </p>
           <div className="mt-6 flex flex-wrap items-end gap-4">
-            <p className="font-mono text-4xl font-semibold text-cyan-400 drop-shadow-[0_0_20px_rgba(34,211,238,0.35)] md:text-5xl">
+            <p data-testid="portfolio-total" className="font-mono text-4xl font-semibold text-cyan-400 drop-shadow-[0_0_20px_rgba(34,211,238,0.35)] md:text-5xl">
               {formatRub(netWorthRub)}
             </p>
           </div>

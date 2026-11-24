@@ -32,10 +32,10 @@ export function AssetsDashboard({ showEmpty = false }: AssetsDashboardProps) {
   const [categoryModalOpen, setCategoryModalOpen] = useState(false);
 
   const bank=useBalances();
-  const {valued,linked,total,separate,bankTotal}=useMemo(()=>resolveBalances(bank.items,portfolio.categories),[bank.items,portfolio.categories]);
+  const {valued,linked,total,separate,bankTotal,pending}=useMemo(()=>resolveBalances(bank.items,portfolio.categories,bank.confirmed),[bank.items,portfolio.categories,bank.confirmed]);
   const allocation=useMemo(()=>separate.length?[...valued,{id:"bank-sources",title:"Банковские счета",color:"#38bdf8",totalRub:bankTotal,
     items:separate.map(s=>({id:s.id,name:s.name,valueRub:Number(s.amount),icon:Wallet,metric:""}))}]:valued,[valued,bankTotal,separate]);
-  const accounts=<BankBalances sources={bank.items} categories={portfolio.categories} linked={linked} status={bank.status} refresh={bank.refresh}/>;
+  const accounts=<BankBalances pendingCategories={pending} sources={bank.items} categories={portfolio.categories} linked={linked} status={bank.status} refresh={bank.refresh}/>;
   const isEmpty =
     showEmpty || (portfolio.netWorthRub <= 0 && portfolio.categories.length === 0 && !bank.items.length);
 

@@ -220,7 +220,9 @@ def balances():
             SELECT s.*,l.asset_id,g.purpose FROM sources s LEFT JOIN wealth_source_links l
               ON l.user_id=%s AND l.source_id=s.id LEFT JOIN wealth_broker_goals g
               ON g.user_id=%s AND 'broker:'||g.account_id=s.id ORDER BY s.origin,s.name,s.id""", (owner,owner,owner,owner)).fetchall()
-    return {"items":items}
+        accepted=cur.execute("""SELECT source_id FROM wealth_source_links WHERE user_id=%s
+            AND starts_with(source_id,'template:') AND asset_id='@separate'""",(owner,)).fetchall()
+    return {"items":items,"confirmed_categories":[r["source_id"][9:] for r in accepted]}
 
 
 class AssetLink(BaseModel):
