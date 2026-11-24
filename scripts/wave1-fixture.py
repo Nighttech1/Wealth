@@ -38,6 +38,8 @@ def main():
                         VALUES(%s,'qa-account','Тестовый ИИС',10000,'rub')""",(owner,))
         conn.execute("""INSERT INTO tinvest_accounts(user_id,account_id,name,total,currency)
                         VALUES(%s,'qa-car','На машину',40000,'rub')""",(owner,))
+        conn.execute("""UPDATE tinvest_accounts SET asset_classes='{"bonds":"30000","shares":"10000"}'
+                        WHERE user_id=%s AND account_id='qa-car'""", (owner,))
         conn.execute("""INSERT INTO tinvest_movements(user_id,account_id,operation_id,occurred_at,
                            operation_type,name,ticker,amount,currency)
                         SELECT %s,'qa-account',i::text,%s::timestamptz - i*interval '1 day',
@@ -46,6 +48,7 @@ def main():
                            CASE WHEN i=51 THEN 'QAOLD' ELSE 'QABUY' END,
                            CASE WHEN i=51 THEN 300 ELSE -i END,'rub'
                         FROM generate_series(1,51) i""", (owner, at))
+        conn.execute("UPDATE sms_events SET budget_line_id='food' WHERE user_id=%s AND event_id=%s", (owner, event))
         # The UI checks start with a fresh browser, independent of local budget fixtures.
         conn.execute("DELETE FROM user_app_state WHERE user_id=%s", (owner,))
 

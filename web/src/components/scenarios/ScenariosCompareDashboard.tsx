@@ -1,5 +1,6 @@
 import { useMemo, useState, useEffect } from "react";
 import { GitCompare, Plus, Trash2 } from "lucide-react";
+import { PurchasePreview } from "./PurchasePreview";
 import { Link } from "react-router-dom";
 import { useAppRestore } from "../../context/AppRestoreContext";
 import {
@@ -64,6 +65,7 @@ export function ScenariosCompareDashboard() {
           </div>
         </div>
       </header>
+      <PurchasePreview />
 
       <section className="glass-card mt-6 border border-slate-800/80 p-5 shadow-glow-sm">
         <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-400">

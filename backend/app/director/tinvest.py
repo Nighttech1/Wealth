@@ -69,6 +69,20 @@ def money(value):
     return Decimal(value.get("units", 0)) + Decimal(value.get("nano", 0)) / Decimal(10**9)
 
 
+def asset_classes(portfolio):
+    fields = {
+        "shares": "totalAmountShares", "bonds": "totalAmountBonds", "funds": "totalAmountEtf",
+        "currency": "totalAmountCurrencies", "futures": "totalAmountFutures",
+        "options": "totalAmountOptions", "structured": "totalAmountSp",
+    }
+    result = {}
+    for key, field in fields.items():
+        value = portfolio.get(field)
+        if value and value.get("currency", "").lower() == "rub":
+            result[key] = str(money(value))
+    return result
+
+
 def operations(api, account_id, start, end):
     params = {"accountId": account_id, "from": start.isoformat(), "to": end.isoformat(),
               "state": "OPERATION_STATE_EXECUTED", "limit": 500}
@@ -106,10 +120,10 @@ def sync(conn, owner, api, previous):
                 "kind":security.get("instrumentType",""), "quantity":str(money(security["quantity"])),
                 "price":str(money(price)) if price.get("currency") else None, "currency":price.get("currency"),
             })
-        conn.execute("""INSERT INTO tinvest_accounts(user_id,account_id,name,total,currency,synced_at,account_type,positions)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(user_id,account_id) DO UPDATE SET
-            name=excluded.name,total=excluded.total,currency=excluded.currency,active=true,synced_at=excluded.synced_at,account_type=excluded.account_type,positions=excluded.positions""",
-            (owner, aid, account.get("name") or "Брокерский счёт", money(total), total["currency"], end, account.get("type"), Jsonb(positions)))
+        conn.execute("""INSERT INTO tinvest_accounts(user_id,account_id,name,total,currency,synced_at,account_type,positions,asset_classes)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(user_id,account_id) DO UPDATE SET
+            name=excluded.name,total=excluded.total,currency=excluded.currency,active=true,synced_at=excluded.synced_at,account_type=excluded.account_type,positions=excluded.positions,asset_classes=excluded.asset_classes""",
+            (owner, aid, account.get("name") or "Брокерский счёт", money(total), total["currency"], end, account.get("type"), Jsonb(positions), Jsonb(asset_classes(portfolio))))
         conn.execute("""INSERT INTO wealth_broker_daily(user_id,account_id,day,amount,currency,observed_at)
             VALUES(%s,%s,(%s AT TIME ZONE 'Europe/Moscow')::date,%s,%s,%s)
             ON CONFLICT(user_id,account_id,day) DO UPDATE SET amount=excluded.amount,
@@ -212,11 +226,11 @@ def balances():
               ORDER BY bank,card_suffix,received_at DESC,event_id DESC
             ), sources AS (
               SELECT 'broker:'||account_id AS id,name,total AS amount,synced_at AS observed_at,
-                     'broker' AS origin,account_type,positions FROM tinvest_accounts
+                     'broker' AS origin,account_type,positions,asset_classes FROM tinvest_accounts
               WHERE user_id=%s AND active AND lower(currency)='rub'
               UNION ALL SELECT bank||':'||card_suffix,
                 (CASE bank WHEN 'vtb' THEN 'ВТБ' ELSE 'Т-Банк' END)||' •'||card_suffix,
-                balance_kopecks/100.0,received_at,bank,NULL,'[]'::jsonb FROM latest)
+                balance_kopecks/100.0,received_at,bank,NULL,'[]'::jsonb,'{}'::jsonb FROM latest)
             SELECT s.*,l.asset_id,g.purpose FROM sources s LEFT JOIN wealth_source_links l
               ON l.user_id=%s AND l.source_id=s.id LEFT JOIN wealth_broker_goals g
               ON g.user_id=%s AND 'broker:'||g.account_id=s.id ORDER BY s.origin,s.name,s.id""", (owner,owner,owner,owner)).fetchall()

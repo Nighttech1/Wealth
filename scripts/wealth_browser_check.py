@@ -129,15 +129,37 @@ def verify(context, width):
         with page.expect_response(lambda r:r.url.endswith("/goal-link") and r.request.method=="PUT") as automatic:
             car.select_option("")
         assert automatic.value.ok
+    auto = page.get_by_role("region", name="Категории из подключённых счетов")
+    if not LIVE:
+        bonds = auto.locator("details").filter(has=page.locator("summary", has_text="Облигации"))
+        expect(bonds.locator("summary")).to_contain_text(re.compile(r"30\s*000"))
+        bonds.locator("summary").click()
+        expect(bonds.get_by_text("На машину", exact=True)).to_be_visible()
     nav.get_by_role("link",name="Прогноз",exact=True).click()
     expect(page.get_by_role("heading",name="Прогноз",exact=True)).to_be_visible()
+    preview = page.get_by_role("region", name="Когда покупать")
+    for label, value in [("Деньги на старте, ₽","100000"), ("Доходы минус расходы в месяц, ₽","0"),
+                         ("Цена покупки, ₽","60000"), ("Содержание в месяц, ₽","1000"), ("Отложить на месяцев","6")]:
+        preview.get_by_label(label, exact=True).fill(value)
+    for title, cash, capital in [("Без покупки","100","100"),("Купить сейчас","28","88"),("Купить позже","34","94")]:
+        result = preview.locator("article").filter(has=page.get_by_role("heading",name=title,exact=True))
+        expect(result.locator("dd").nth(0)).to_have_text(re.compile(cash+r"\s*000\s*₽"))
+        expect(result.locator("dd").nth(1)).to_have_text(re.compile(capital+r"\s*000\s*₽"))
+    print("Purchase timing scenarios verified",width)
     nav.get_by_role("link",name="Бюджет",exact=True).click()
     fact=page.get_by_role("region",name="Факт из операций")
     expect(fact).to_be_visible()
     with page.expect_response(lambda r: "/sms/budget-fact?" in r.url) as paid:
         page.reload(wait_until="domcontentloaded")
     assert paid.value.ok
+    page.get_by_role("button", name="Месяц Октябрь", exact=True).click()
+    expect(fact.get_by_role("heading")).to_contain_text("Октябрь")
+    page.get_by_role("button", name="Месяц Ноябрь", exact=True).click()
+    expect(fact.get_by_role("heading")).to_contain_text("Ноябрь")
     if not LIVE and "month=2026-11" in paid.value.url:
+        table = page.get_by_role("table",name="Бюджет по статьям")
+        expect(table.get_by_role("columnheader", name="Факт по банкам · Ноябрь")).to_be_visible()
+        expect(table.get_by_text("350",exact=True).first).to_be_attached()
         row=fact.locator("a[href*='direction=out']").first
         expect(row).to_be_visible()
         row.click()

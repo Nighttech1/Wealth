@@ -3,7 +3,7 @@ import { BUDGET_MONTHS } from "../data/budget2025";
 import { buildCashFlowFromBudget } from "../data/cashFlowExtended";
 import { useBudget } from "../context/BudgetContext";
 import type { CashFlowBudget } from "../types/budget";
-import { getBudgetKpiContext } from "../utils/budgetMonth";
+import { operationHistoryUrl } from "./budget/bankFactLines";
 import { budgetMonthKey, useOperationFact } from "./budget/useOperationFact";
 import { formatRub } from "../utils/format";
 import { Budget2025Table } from "./budget/Budget2025Table";
@@ -38,17 +38,9 @@ export function BudgetDashboard() {
     removeUpcoming,
   } = useBudget();
 
-  const kpiCtx = getBudgetKpiContext();
-  const kpiYear = kpiCtx?.fiscalYear ?? selectedYear;
-  const kpiMonthIndex = kpiCtx?.monthIndex ?? selectedMonthIndex;
-
-  const month=budgetMonthKey(kpiYear,kpiMonthIndex);
-  const fact=useOperationFact(month);
-  const [calendarYear,calendarMonth]=month.split("-").map(Number);
-  const until=new Date(Date.UTC(calendarYear!,calendarMonth!,0)).toISOString().slice(0,10);
-  function historyUrl(category:string|null,incoming:boolean) {
-    return "/transactions?"+new URLSearchParams({since:month+"-01",until,category:category??"uncategorized",direction:incoming?"in":"out"});
-  }
+  const month = budgetMonthKey(selectedYear, selectedMonthIndex);
+  const label = BUDGET_MONTHS[selectedMonthIndex] + " " + month.slice(0, 4) + " г.";
+  const fact = useOperationFact(month);
 
   const cashFlowHistory = useMemo(
     () => buildCashFlowFromBudget(rowsByYear, years),
@@ -77,15 +69,15 @@ export function BudgetDashboard() {
       {fact.rows && <BudgetSummaryHeader
         data={summaryData}
         history={cashFlowHistory}
-        currentMonthLabel={kpiCtx?.fullLabel ?? BUDGET_MONTHS[kpiMonthIndex]}
+        currentMonthLabel={label}
       />}
       <section aria-label="Факт из операций" className="glass-card p-5">
-        <h2 className="text-xl font-semibold">Факт из операций · {kpiCtx?.fullLabel}</h2>
+        <h2 className="text-xl font-semibold">Факт из операций · {label}</h2>
         <p className="py-2 text-sm text-slate-400">Банковские SMS за месяц. Переводы между своими счетами исключены. Ручные записи и выписки ведутся отдельно.</p>
         {!fact.rows && !fact.error && <p>Загрузка операций…</p>}
         {fact.rows?.length===0 && <p>За месяц операций пока нет.</p>}
         {fact.rows?.map(r=><div key={(r.category??"unknown")+r.incoming} className="flex justify-between gap-3 border-t border-slate-800 py-2">
-          <a className="text-cyan-200 underline decoration-cyan-800 underline-offset-4" href={historyUrl(r.category,r.incoming)}>{r.name} · {r.count}</a><b className={r.incoming?"text-emerald-300":"text-slate-200"}>{r.incoming?"+":"−"}{formatRub(r.kopecks/100)}</b></div>)}
+          <a className="text-cyan-200 underline decoration-cyan-800 underline-offset-4" href={operationHistoryUrl(month,r.incoming,r.category)}>{r.name} · {r.count}</a><b className={r.incoming?"text-emerald-300":"text-slate-200"}>{r.incoming?"+":"−"}{formatRub(r.kopecks/100)}</b></div>)}
         <a href="/transactions" className="inline-block pt-3 text-cyan-300 underline">Открыть историю операций</a>
       </section>
       <Budget2025Table />

@@ -5,7 +5,7 @@ import { matchesUnverifiedTemplate } from "../../utils/copyMarketCategoriesToAss
 import { useAssetList } from "./AssetListTools";
 
 type Position={instrument:string|null;kind:string;quantity:string;price:string|null;currency:string|null};
-export type Balance = { purpose?:"mortgage"|"car"|null; positions?:Position[]; id:string; name:string; amount:number|string; origin:string; observed_at:string; asset_id:string|null; account_type:string|null };
+export type Balance = { asset_classes?:Record<string,string>; purpose?:"mortgage"|"car"|null; positions?:Position[]; id:string; name:string; amount:number|string; origin:string; observed_at:string; asset_id:string|null; account_type:string|null };
 const endpoint = "/api/v1/director/tinvest/";
 export function useBalances() {
   const [items,setItems] = useState<Balance[]>([]);

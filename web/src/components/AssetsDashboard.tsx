@@ -1,5 +1,5 @@
 import { BankBalances, resolveBalances, useBalances } from "./assets/BankBalances";
-import { Wallet } from "lucide-react";
+import { automaticCategories, AutomaticCategories } from "./assets/AutomaticCategories";
 import { useMemo, useState } from "react";
 import { usePortfolio } from "../context/PortfolioContext";
 import { GRID_GAP_PX, GRID_ROW_HEIGHT_PX } from "../types/widgetLayout";
@@ -32,9 +32,9 @@ export function AssetsDashboard({ showEmpty = false }: AssetsDashboardProps) {
   const [categoryModalOpen, setCategoryModalOpen] = useState(false);
 
   const bank=useBalances();
-  const {valued,linked,total,separate,bankTotal,pending}=useMemo(()=>resolveBalances(bank.items,portfolio.categories,bank.confirmed),[bank.items,portfolio.categories,bank.confirmed]);
-  const allocation=useMemo(()=>separate.length?[...valued,{id:"bank-sources",title:"Банковские счета",color:"#38bdf8",totalRub:bankTotal,
-    items:separate.map(s=>({id:s.id,name:s.name,valueRub:Number(s.amount),icon:Wallet,metric:""}))}]:valued,[valued,bankTotal,separate]);
+  const {valued,linked,total,separate,pending}=useMemo(()=>resolveBalances(bank.items,portfolio.categories,bank.confirmed),[bank.items,portfolio.categories,bank.confirmed]);
+  const automatic = useMemo(() => automaticCategories(separate), [separate]);
+  const allocation = useMemo(() => [...valued, ...automatic], [valued, automatic]);
   const accounts=<BankBalances pendingCategories={pending} sources={bank.items} categories={portfolio.categories} linked={linked} status={bank.status} refresh={bank.refresh}/>;
   const isEmpty =
     showEmpty || (portfolio.netWorthRub <= 0 && portfolio.categories.length === 0 && !bank.items.length);
@@ -63,10 +63,11 @@ export function AssetsDashboard({ showEmpty = false }: AssetsDashboardProps) {
         netWorthRub={total}
         currency={portfolio.currency}
         sources={bank.items} refreshGoals={bank.refresh}
-        categories={valued}
+        categories={allocation}
       />
 
       {accounts}
+      <AutomaticCategories groups={automatic} />
       {layoutEditMode && (
         <p className="mt-4 rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-4 py-2 text-center text-xs text-cyan-300">
           Режим перестановки: перетащите виджеты мышью в нужный порядок

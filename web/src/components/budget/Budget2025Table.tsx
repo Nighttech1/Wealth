@@ -24,6 +24,7 @@ function formatCell(value: number | null): string {
   return new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 0 }).format(value);
 }
 
+import { bankFactLines, operationHistoryUrl } from "./bankFactLines";
 import { budgetMonthKey, useOperationFact } from "./useOperationFact";
 
 export function Budget2025Table() {
@@ -57,7 +58,9 @@ export function Budget2025Table() {
   const monthKey=budgetMonthKey(selectedYear,selectedMonthIndex);
   const fact=useOperationFact(monthKey);
   const useBank=monthKey>="2026-11";
+  const categoryFact = bankFactLines(rows, fact.rows ?? []);
   const bankSlices=(incoming:boolean)=>(fact.rows??[]).filter(r=>r.incoming===incoming).map((r,i)=>({name:r.name,value:r.kopecks/100,color:["#22d3ee","#4ade80","#a78bfa","#fbbf24","#fb7185"][i%5]!}));
+  const factByCategory = new Map((fact.rows ?? []).map(r => [r.category, r]));
   const showFactDonut = shouldShowFactDonut(monthDonuts.phase);
 
   const toggleCollapse = (id: string) => {
@@ -106,12 +109,15 @@ export function Budget2025Table() {
 
       <div className="grid gap-6 lg:grid-cols-12">
         <DragScrollArea className="lg:col-span-8">
-          <table className="w-full min-w-[900px] border-collapse text-sm">
+          <table aria-label="Бюджет по статьям" className="w-full min-w-[900px] border-collapse text-sm">
             <thead>
               <tr className="border-b border-slate-800">
                 <th className="sticky left-0 z-10 bg-slate-950 px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">
                   Статья
                 </th>
+                {useBank && <th className="min-w-28 px-2 text-right text-xs text-cyan-200">
+                  Факт по банкам · {BUDGET_MONTHS[selectedMonthIndex]}
+                </th>}
                 {BUDGET_MONTHS.map((month, index) => {
                   const isCurrent =
                     isCurrentFiscalYear &&
@@ -144,6 +150,7 @@ export function Budget2025Table() {
                 if (!isBudgetRowVisible(rows, rowIndex, collapsed)) return null;
                 const collapsible = isBudgetRowCollapsible(row);
                 const isCollapsed = collapsed.has(row.id);
+                const directFact = factByCategory.get(row.id);
                 const labelClassName =
                   row.kind === "section"
                     ? "font-semibold text-slate-200"
@@ -219,6 +226,12 @@ export function Budget2025Table() {
                         )}
                       </span>
                     </td>
+                    {useBank && <td className="px-2 py-1 text-right tabular-nums text-cyan-200">
+                      {directFact && categoryFact.totals.get(row.id) === directFact.kopecks ?
+                        <a className="underline" href={operationHistoryUrl(monthKey, directFact.incoming, directFact.category)}>
+                          {(directFact.kopecks / 100).toLocaleString("ru-RU")}</a> :
+                        categoryFact.totals.has(row.id) ? (categoryFact.totals.get(row.id)! / 100).toLocaleString("ru-RU") : "—"}
+                    </td>}
                     {row.months.map((value, monthIndex) => (
                       <td
                         key={monthIndex}
@@ -245,6 +258,15 @@ export function Budget2025Table() {
                   </tr>
                 );
               })}
+              {useBank && categoryFact.unmatched.map(entry => <tr key={(entry.category ?? "unknown") + entry.incoming}>
+                <td className="sticky left-0 bg-slate-950 px-3 py-1">
+                  <a className="text-cyan-300 underline" href={operationHistoryUrl(monthKey, entry.incoming, entry.category)}>
+                    {entry.name} · {entry.incoming ? "доход" : "расход"}
+                  </a>
+                </td>
+                <td className="px-2 text-right tabular-nums">{(entry.kopecks / 100).toLocaleString("ru-RU")}</td>
+                <td colSpan={12}></td>
+              </tr>)}
             </tbody>
           </table>
         </DragScrollArea>
