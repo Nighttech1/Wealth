@@ -100,7 +100,7 @@ export function FinancialGoalsBlock({sources=[],refresh}:{sources?:Balance[];ref
                   {goal.description && (
                     <p className="mt-1 line-clamp-2 text-xs text-slate-500">{goal.description}</p>
                   )}
-                  <p className="mt-2 font-mono text-sm text-emerald-400/90">
+                  <p data-goal-balance={source?.id} className="mt-2 font-mono text-sm text-emerald-400/90">
                     {!source && goal.id.startsWith("linked-")?"Остаток не получен":formatRub(goal.saved)}
                   </p>
                   <p className="font-mono text-xs text-slate-500">

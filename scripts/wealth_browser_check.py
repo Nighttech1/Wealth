@@ -102,6 +102,16 @@ def verify(context, width):
                 targetsShown:document.querySelectorAll('[data-goal-source]').length};
     }""")
     print("Goal coverage",coverage)
+    verified=page.evaluate("""async () => {
+      const {items}=await (await fetch('/api/v1/director/tinvest/balances')).json();
+      const fmt=new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB',maximumFractionDigits:0});
+      const byId=new Map(items.map(i=>[i.id,fmt.format(Number(i.amount))]));
+      const balances=Array.from(document.querySelectorAll('[data-goal-balance]'));
+      return {sources:new Set(balances.map(e=>e.dataset.goalBalance)).size,
+        correct:balances.every(e=>e.textContent.trim()===byId.get(e.dataset.goalBalance))};
+    }""")
+    assert verified["correct"]
+    print("Distinct goal balances matched to bank valuations:",verified["sources"])
     if account_flags[:2]==[1,1]:
         expect(page.locator("[data-goal-source]").first).to_be_attached()
         assert page.locator("[data-goal-source]").evaluate_all("(nodes)=>new Set(nodes.map(n=>n.dataset.goalSource)).size") >= 2

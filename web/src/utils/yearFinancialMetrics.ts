@@ -42,7 +42,10 @@ function ledger(rows:PortfolioValueRow[], profits:GoalHistoryRow[], mode:Mode) {
     return {years:elapsed/12,amount:income-contribution+(i===rows.length-1?row[mode]:0)};
   })];
 }
-const rounded=(v:number)=>Math.round(v*100)/100;
+function rounded(value:number) {
+  const result=Math.round(value*100)/100;
+  return Object.is(result,-0)?0:result;
+}
 const pv=(flows:ReturnType<typeof ledger>,rate:number)=>flows.reduce((v,f)=>v+f.amount/Math.pow(1+rate,f.years),0);
 
 export function computeNpv(rows:PortfolioValueRow[],profits:GoalHistoryRow[],inflation:number,mode:Mode) {
