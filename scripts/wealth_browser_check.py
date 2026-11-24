@@ -154,6 +154,15 @@ def verify(context, width):
     assert paid.value.ok
     page.get_by_role("button", name="Месяц Октябрь", exact=True).click()
     expect(fact.get_by_role("heading")).to_contain_text("Октябрь")
+    if not LIVE and "month=2026-" in paid.value.url:
+        october_amount = page.get_by_role("table",name="Бюджет по статьям").get_by_role("link",name="85,75",exact=True)
+        october_amount.click()
+        expect(page.get_by_label("Дата с")).to_have_value("2026-10-01")
+        expect(page.get_by_label("Дата по")).to_have_value("2026-10-31")
+        october = page.get_by_role("list", name="Операции по SMS")
+        expect(october.get_by_role("listitem")).to_have_count(1)
+        expect(october.get_by_role("combobox")).to_have_value("medicine")
+        nav.get_by_role("link",name="Бюджет",exact=True).click()
     page.get_by_role("button", name="Месяц Ноябрь", exact=True).click()
     expect(fact.get_by_role("heading")).to_contain_text("Ноябрь")
     if not LIVE and "month=2026-11" in paid.value.url:
@@ -226,8 +235,8 @@ def verify(context, width):
         expect(history.or_(empty)).to_be_visible(timeout=25000)
         print("Owner SMS history:", "has events" if history.is_visible() else "empty")
     else:
-        expect(page.get_by_role("list",name="Операции по SMS").get_by_role("listitem")).to_have_count(2)
-        expect(page.get_by_role("list",name="Операции по SMS").get_by_text("ВТБ",exact=True)).to_be_visible()
+        expect(page.get_by_role("list",name="Операции по SMS").get_by_role("listitem")).to_have_count(3)
+        expect(page.get_by_role("list",name="Операции по SMS").get_by_text("ВТБ",exact=True).first).to_be_visible()
         expect(page.get_by_role("list",name="Операции по SMS").get_by_text("Т-Банк",exact=True)).to_be_visible()
         Path("ui-evidence").mkdir(exist_ok=True)
         page.screenshot(path=f"ui-evidence/operations-{width}.png")
@@ -249,7 +258,7 @@ def verify(context, width):
     print("SMS history filters verified", width)
     category = page.get_by_role("list",name="Операции по SMS").get_by_role("combobox",name="Статья бюджета")
     if not LIVE:
-        expense = page.get_by_role("listitem").filter(has=page.get_by_text("ВТБ", exact=True)).get_by_role("combobox")
+        expense = page.get_by_role("listitem").filter(has=page.get_by_text("ВТБ", exact=True)).first.get_by_role("combobox")
         line = "food" if width < 768 else "restaurants"
         with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/category")) as saved:
             expense.select_option(line)

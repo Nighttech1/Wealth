@@ -58,6 +58,7 @@ export function Budget2025Table() {
   const monthKey=budgetMonthKey(selectedYear,selectedMonthIndex);
   const fact=useOperationFact(monthKey);
   const useBank=monthKey>="2026-11";
+  const hasFactColumn = useBank || Boolean(fact.rows?.length);
   const categoryFact = bankFactLines(rows, fact.rows ?? []);
   const bankSlices=(incoming:boolean)=>(fact.rows??[]).filter(r=>r.incoming===incoming).map((r,i)=>({name:r.name,value:r.kopecks/100,color:["#22d3ee","#4ade80","#a78bfa","#fbbf24","#fb7185"][i%5]!}));
   const factByCategory = new Map((fact.rows ?? []).map(r => [r.category, r]));
@@ -115,7 +116,7 @@ export function Budget2025Table() {
                 <th className="sticky left-0 z-10 bg-slate-950 px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">
                   Статья
                 </th>
-                {useBank && <th className="min-w-28 px-2 text-right text-xs text-cyan-200">
+                {hasFactColumn && <th className="min-w-28 px-2 text-right text-xs text-cyan-200">
                   Факт по банкам · {BUDGET_MONTHS[selectedMonthIndex]}
                 </th>}
                 {BUDGET_MONTHS.map((month, index) => {
@@ -226,7 +227,7 @@ export function Budget2025Table() {
                         )}
                       </span>
                     </td>
-                    {useBank && <td className="px-2 py-1 text-right tabular-nums text-cyan-200">
+                    {hasFactColumn && <td className="px-2 py-1 text-right tabular-nums text-cyan-200">
                       {directFact && categoryFact.totals.get(row.id) === directFact.kopecks ?
                         <a className="underline" href={operationHistoryUrl(monthKey, directFact.incoming, directFact.category)}>
                           {(directFact.kopecks / 100).toLocaleString("ru-RU")}</a> :
@@ -258,13 +259,14 @@ export function Budget2025Table() {
                   </tr>
                 );
               })}
-              {useBank && categoryFact.unmatched.map(entry => <tr key={(entry.category ?? "unknown") + entry.incoming}>
+              {hasFactColumn && categoryFact.unmatched.map(entry => <tr key={(entry.category ?? "unknown") + entry.incoming}>
                 <td className="sticky left-0 bg-slate-950 px-3 py-1">
                   <a className="text-cyan-300 underline" href={operationHistoryUrl(monthKey, entry.incoming, entry.category)}>
                     {entry.name} · {entry.incoming ? "доход" : "расход"}
                   </a>
                 </td>
-                <td className="px-2 text-right tabular-nums">{(entry.kopecks / 100).toLocaleString("ru-RU")}</td>
+                <td className="px-2 text-right tabular-nums"><a className="underline" href={operationHistoryUrl(monthKey, entry.incoming, entry.category)}>
+                  {(entry.kopecks / 100).toLocaleString("ru-RU")}</a></td>
                 <td colSpan={12}></td>
               </tr>)}
             </tbody>

@@ -49,6 +49,8 @@ def main():
                            CASE WHEN i=51 THEN 300 ELSE -i END,'rub'
                         FROM generate_series(1,51) i""", (owner, at))
         conn.execute("UPDATE sms_events SET budget_line_id='food' WHERE user_id=%s AND event_id=%s", (owner, event))
+        conn.execute("""INSERT INTO sms_events(user_id,event_id,bank,received_at,kopecks,budget_line_id)
+                        VALUES(%s,%s,'vtb','2026-10-31T23:59:00+03:00',-8575,'medicine')""", (owner, uuid4()))
         # The UI checks start with a fresh browser, independent of local budget fixtures.
         conn.execute("DELETE FROM user_app_state WHERE user_id=%s", (owner,))
 
