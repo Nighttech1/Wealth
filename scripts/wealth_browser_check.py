@@ -142,6 +142,10 @@ def verify(context, width):
     details = page.get_by_test_id("capital-breakdown")
     details.locator("summary").click()
     expect(details.get_by_role("heading", name="Ручные оценки")).to_be_visible()
+    subtotals = details.locator("section > div > span").all_text_contents()
+    rubles = lambda value: int(re.sub(r"[^0-9-]", "", value.replace("−", "-")))
+    assert len(subtotals) == 2
+    assert abs(sum(map(rubles, subtotals)) - rubles(page.get_by_test_id("portfolio-total").inner_text())) <= 1
     if not LIVE:
         expect(details).to_contain_text(re.compile(r"50\s*000"))
         allocation = page.get_by_role("region", name="Распределение активов")

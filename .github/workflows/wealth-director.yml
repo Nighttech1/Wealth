@@ -61,7 +61,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm ci && npm test -- src/utils/copyMarketCategoriesToAssets.test.ts src/utils/budgetKpi.test.ts src/utils/assetMetrics.test.ts src/utils/yearFinancialMetrics.test.ts src/utils/planFactAutomation.test.ts src/utils/budgetMonth.test.ts && npm run build
+      - run: npm ci && npm test -- src/components/assets/BankBalances.test.ts src/utils/copyMarketCategoriesToAssets.test.ts src/utils/budgetKpi.test.ts src/utils/assetMetrics.test.ts src/utils/yearFinancialMetrics.test.ts src/utils/planFactAutomation.test.ts src/utils/budgetMonth.test.ts && npm run build
         working-directory: web
       - name: Playwright before deployment (mobile and desktop)
         env:

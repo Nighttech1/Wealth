@@ -10,6 +10,7 @@ interface CategoryItemsDonutProps {
   accentColor: string;
   /** @deprecated используйте size */
   compact?: boolean;
+  showLegend?: boolean;
   size?: DonutSize;
 }
 
@@ -27,6 +28,7 @@ export function CategoryItemsDonut({
   totalRub,
   accentColor,
   compact = false,
+  showLegend = true,
   size,
 }: CategoryItemsDonutProps) {
   const resolvedSize: DonutSize = size ?? (compact ? "small" : "medium");
@@ -74,7 +76,7 @@ export function CategoryItemsDonut({
           </PieChart>
         </ResponsiveContainer>
       </div>
-      <ul className="min-w-0 space-y-1">
+      {showLegend ? <ul className="min-w-0 space-y-1">
         {slices.map((s) => (
           <li
             key={s.name}
@@ -90,7 +92,7 @@ export function CategoryItemsDonut({
             <span className="shrink-0 font-mono text-slate-500">{s.percent}%</span>
           </li>
         ))}
-      </ul>
+      </ul> : <div className="min-w-0"><p className="text-xs text-slate-400">Крупнейшая позиция</p><strong className="break-words text-sm">{slices.reduce((a,b)=>a.value >= b.value ? a : b).name}</strong></div>}
     </div>
   );
 }

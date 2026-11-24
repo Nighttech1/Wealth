@@ -95,6 +95,7 @@ export function AssetCategoryCard({ category, widgetId, linked }: AssetCategoryC
         {category.items.length > 0 && (
           <div className="mb-3 shrink-0 border-b border-slate-800/60 pb-3">
             <CategoryItemsDonut
+              showLegend={false}
               items={category.items}
               totalRub={category.totalRub}
               accentColor={category.color}
@@ -108,9 +109,7 @@ export function AssetCategoryCard({ category, widgetId, linked }: AssetCategoryC
             const Icon = item.icon;
             return (
               <div key={item.id} role="listitem" className="relative flex shrink-0 gap-1 py-1">
-                <button
-                  type="button"
-                  onClick={() => setSelectedItem(item)}
+                <div
                   className="flex min-w-0 flex-1 items-start gap-3 rounded-xl border border-slate-800/60 bg-slate-950/40 p-3 text-left transition hover:border-cyan-500/40 hover:bg-slate-900/60"
                 >
                   <span
@@ -120,12 +119,8 @@ export function AssetCategoryCard({ category, widgetId, linked }: AssetCategoryC
                     <Icon className="h-4 w-4" aria-hidden />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p className="font-medium text-slate-100 break-words">{item.name}</p>
-                    <div
-                      role="presentation"
-                      onClick={(e) => e.stopPropagation()}
-                      onKeyDown={(e) => e.stopPropagation()}
-                    >
+                    <button type="button" onClick={() => setSelectedItem(item)} className="min-h-9 text-left font-medium text-slate-100 underline decoration-slate-600 underline-offset-4 hover:text-cyan-300">{item.name}</button>
+                    <div>
                       {linked.has(item.id) ? <p className="text-sm text-cyan-300">{formatRub(item.valueRub)} · {stamp(linked.get(item.id)!.observed_at)}</p> : <MoneyInput
                         value={item.valueRub || ""}
                         onValueChange={(n) => updateAssetValues({ [item.id]: n })}
@@ -134,7 +129,7 @@ export function AssetCategoryCard({ category, widgetId, linked }: AssetCategoryC
                       />}
                     </div>
                   </div>
-                </button>
+                </div>
                 <div className="flex w-[4.5rem] shrink-0 flex-col items-end">
                   <button
                     type="button"
@@ -146,6 +141,7 @@ export function AssetCategoryCard({ category, widgetId, linked }: AssetCategoryC
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
                   {!linked.has(item.id) && <span className="text-right text-xs text-slate-400">Ручная оценка</span>}
+                  {category.totalRub > 0 && <span className="text-xs tabular-nums text-slate-300">{(100 * item.valueRub / category.totalRub).toLocaleString("ru-RU",{maximumFractionDigits:1})}%</span>}
                   <AssetItemSideMetrics item={item} />
                 </div>
               </div>
