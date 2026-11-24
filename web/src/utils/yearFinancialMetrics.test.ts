@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { PortfolioValueRow } from "../types/assetPortfolio";
 import {
   computeCagr,
+  computeIrr,
   computeDiscountedPaybackYears,
   computeMoic,
   computeNpv,
@@ -75,6 +76,12 @@ const paybackProfit = [
 ];
 
 describe("yearFinancialMetrics", () => {
+  it("сверяет годовой NPV и IRR, даже если следующий год пока содержит только план", () => {
+    const first={...valueRows[0]!,period:"2026",granularity:"year" as const,fact:110,growthFact:10,contributionFact:0};
+    const blank={...first,period:"2027",fact:0,growthFact:0};
+    expect(computeIrr([first,blank],[],"fact")).toBe(10);
+    expect(computeNpv([first,blank],[],10,"fact")).toBe(0);
+  });
   it("NPV дисконтирует потоки по инфляции", () => {
     const npv = computeNpv(valueRows, profitRows, 0, "fact");
     expect(npv).toBe(94_000);

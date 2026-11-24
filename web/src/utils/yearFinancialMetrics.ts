@@ -18,6 +18,16 @@ function firstMonth(row:PortfolioValueRow) {
   return match?year*12+(Number(match[1])-1)*months[row.granularity]:null;
 }
 
+function valuedPeriods(rows:PortfolioValueRow[], mode:Mode) {
+  const observed=(row:PortfolioValueRow)=>mode==="fact" ? Boolean(row.fact || row.growthFact || row.contributionFact) :
+    Boolean(row.plan || row.growthPlan || row.contributionPlan);
+  const first=rows.findIndex(observed);
+  if(first<0) return [];
+  let last=rows.length-1;
+  while(last>first && !observed(rows[last]!)) last--;
+  return rows.slice(first,last+1);
+}
+
 function ledger(rows:PortfolioValueRow[], profits:GoalHistoryRow[], mode:Mode) {
   const first=rows[0];
   if(!first) return [];
@@ -36,12 +46,14 @@ const rounded=(v:number)=>Math.round(v*100)/100;
 const pv=(flows:ReturnType<typeof ledger>,rate:number)=>flows.reduce((v,f)=>v+f.amount/Math.pow(1+rate,f.years),0);
 
 export function computeNpv(rows:PortfolioValueRow[],profits:GoalHistoryRow[],inflation:number,mode:Mode) {
-  return inflation<=-100?NaN:rounded(pv(ledger(rows,profits,mode),inflation/100));
+  const valued=valuedPeriods(rows,mode);
+  return !valued.length || inflation<=-100?NaN:rounded(pv(ledger(valued,profits,mode),inflation/100));
 }
 export function computeCumulativeNpvToIndex(rows:PortfolioValueRow[],profits:GoalHistoryRow[],inflation:number,mode:Mode,i:number) {
   return computeNpv(rows.slice(0,i+1),profits,inflation,mode);
 }
 export function computeIrr(rows:PortfolioValueRow[],profits:GoalHistoryRow[],mode:Mode) {
+  rows=valuedPeriods(rows,mode);
   const flows=ledger(rows,profits,mode);
   const nonzero=flows.filter(f=>f.amount!==0);
   let changes=0;
@@ -57,6 +69,7 @@ export function computeIrr(rows:PortfolioValueRow[],profits:GoalHistoryRow[],mod
   return rounded((low+high)*50);
 }
 export function computeDiscountedPaybackYears(rows:PortfolioValueRow[],profits:GoalHistoryRow[],inflation:number,mode:Mode):number|null {
+  rows=valuedPeriods(rows,mode);
   const flows=ledger(rows,profits,mode);
   if(!flows.length || inflation<=-100) return null;
   let net=flows[0]!.amount;
@@ -71,6 +84,7 @@ export function computeDiscountedPaybackYears(rows:PortfolioValueRow[],profits:G
   return null;
 }
 export function computeMoic(rows:PortfolioValueRow[],profits:GoalHistoryRow[],mode:Mode) {
+  rows=valuedPeriods(rows,mode);
   if(!rows.length) return NaN;
   let invested=adjustedPortfolioValue(rows[0]!,mode), returned=rows.at(-1)![mode];
   for(const r of rows) {
@@ -80,6 +94,7 @@ export function computeMoic(rows:PortfolioValueRow[],profits:GoalHistoryRow[],mo
   return invested>0?rounded(returned/invested):NaN;
 }
 export function computeCagr(rows:PortfolioValueRow[],mode:Mode) {
+  rows=valuedPeriods(rows,mode);
   if(!rows.length || rows.some(r=>(mode==="fact"?r.contributionFact:r.contributionPlan)!==0)) return NaN;
   const flows=ledger(rows,[],mode), base=-flows[0]!.amount, end=rows.at(-1)![mode];
   return base>0 && end>=0?rounded((Math.pow(end/base,1/flows.at(-1)!.years)-1)*100):NaN;

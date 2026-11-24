@@ -63,11 +63,14 @@ export function enrichPortfolioValueRows(
   now = new Date(),
 ): PortfolioValueRow[] {
   void now;
+  let previousFact:number|undefined;
   return rows.map((row,index) => {
     const previous=rows[index-1];
     const growthPlan=previous ? roundMoney(row.plan-previous.plan-row.contributionPlan) : row.growthPlan;
-    const growthFact=previous && (row.fact || row.contributionFact || row.growthFact)
-      ? roundMoney(row.fact-previous.fact-row.contributionFact) : row.growthFact;
+    const observed=Boolean(row.fact || row.contributionFact || row.growthFact);
+    const growthFact=observed && previousFact!==undefined
+      ? roundMoney(row.fact-previousFact-row.contributionFact) : row.growthFact;
+    if(observed) previousFact=row.fact;
     return {
       ...row,
       growthPlan,
