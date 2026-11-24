@@ -9,20 +9,30 @@ import { GreenFab } from "../ui/GreenFab";
 import { GoalEditorModal } from "./GoalEditorModal";
 import { GoalModal } from "./GoalModal";
 
-import { goalSource, stamp, type Balance } from "./BankBalances";
+import { goalPurpose, goalSource, stamp, type Balance } from "./BankBalances";
 import { useAssetList } from "./AssetListTools";
 
-export function FinancialGoalsBlock({sources=[]}:{sources?:Balance[]}) {
+export function FinancialGoalsBlock({sources=[],refresh}:{sources?:Balance[];refresh?:()=>void}) {
   const { goals, addGoal, updateGoal } = usePortfolio();
   const [selectedGoal, setSelectedGoal] = useState<FinancialGoal | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingGoal, setEditingGoal] = useState<FinancialGoal | null>(null);
 
   const list=useAssetList();
+  const [saving,setSaving]=useState(false);
+  const [linkError,setLinkError]=useState("");
+  async function bindGoal(title:string,source_id:string) {
+    setSaving(true);setLinkError("");
+    try {
+      const res=await fetch("/api/v1/director/tinvest/goal-link",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({purpose:goalPurpose(title),source_id})});
+      if(!res.ok) throw Error(res.status===409?"Этот счёт уже выбран для другой цели.":"Не удалось сохранить привязку.");
+      refresh?.();
+    } catch(e) {setLinkError(e instanceof Error?e.message:"Ошибка связи.");}
+    finally {setSaving(false);}
+  }
   const displayed=[...goals];
   for(const [key,title] of [["mortgage","Ипотека"],["car","На машину"]]) {
-    const source=goalSource(title,sources);
-    if(source && !displayed.some(g=>goalSource(g.title,sources)?.id===source.id))
+    if(sources.some(s=>s.origin==="broker") && !displayed.some(g=>goalPurpose(g.title)===key))
       displayed.push({id:"linked-"+key,title,saved:0,target:0,history:[]});
   }
   const valued=displayed.map(g=>{
@@ -56,6 +66,7 @@ export function FinancialGoalsBlock({sources=[]}:{sources?:Balance[]}) {
           </div>
           <GreenFab label="Добавить цель" onClick={openCreate} />
         </div>
+        {linkError && <p role="alert">{linkError}</p>}
         {list.controls}
         <DragScrollArea
           axis="x"
@@ -90,7 +101,7 @@ export function FinancialGoalsBlock({sources=[]}:{sources?:Balance[]}) {
                     <p className="mt-1 line-clamp-2 text-xs text-slate-500">{goal.description}</p>
                   )}
                   <p className="mt-2 font-mono text-sm text-emerald-400/90">
-                    {formatRub(goal.saved)}
+                    {!source && goal.id.startsWith("linked-")?"Остаток не получен":formatRub(goal.saved)}
                   </p>
                   <p className="font-mono text-xs text-slate-500">
                     {goal.target>0 ? "Осталось "+formatRub(remaining) : "Указать целевую сумму"}
@@ -111,6 +122,15 @@ export function FinancialGoalsBlock({sources=[]}:{sources?:Balance[]}) {
                     );
                   })()}
                 </button>
+                {goalPurpose(goal.title) && sources.some(s=>s.origin==="broker") && <label className="block px-5 pb-3 text-xs text-slate-400">
+                  Счёт цели
+                  <select aria-label={"Счёт цели "+goal.title} disabled={saving} value={source?.purpose?source.id:""} onChange={e=>void bindGoal(goal.title,e.target.value)}
+                    className="mt-1 block min-h-9 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-2 text-slate-200">
+                    <option value="">{source && !source.purpose?"Авто · "+source.name:"Выбрать автоматически"}</option>
+                    {sources.filter(s=>s.origin==="broker").map(s=><option key={s.id} value={s.id}>{s.name} · …{s.id.slice(-4)}</option>)}
+                  </select>
+                  {!source && <span>Выбери счёт, с которого брать остаток.</span>}
+                </label>}
               </div>
             );
           })}

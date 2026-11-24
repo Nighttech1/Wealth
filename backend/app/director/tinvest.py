@@ -6,6 +6,7 @@ import ssl
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
+from typing import Literal
 
 import httpx
 from fastapi import APIRouter, HTTPException
@@ -216,8 +217,9 @@ def balances():
               UNION ALL SELECT bank||':'||card_suffix,
                 (CASE bank WHEN 'vtb' THEN 'ВТБ' ELSE 'Т-Банк' END)||' •'||card_suffix,
                 balance_kopecks/100.0,received_at,bank,NULL,'[]'::jsonb FROM latest)
-            SELECT s.*,l.asset_id FROM sources s LEFT JOIN wealth_source_links l
-              ON l.user_id=%s AND l.source_id=s.id ORDER BY s.origin,s.name,s.id""", (owner,owner,owner)).fetchall()
+            SELECT s.*,l.asset_id,g.purpose FROM sources s LEFT JOIN wealth_source_links l
+              ON l.user_id=%s AND l.source_id=s.id LEFT JOIN wealth_broker_goals g
+              ON g.user_id=%s AND 'broker:'||g.account_id=s.id ORDER BY s.origin,s.name,s.id""", (owner,owner,owner,owner)).fetchall()
     return {"items":items}
 
 
@@ -240,4 +242,30 @@ def link_balance(link: AssetLink):
                 conn.execute("DELETE FROM wealth_source_links WHERE user_id=%s AND source_id=%s", (owner,link.source_id))
     except UniqueViolation:
         raise HTTPException(409,"Эта позиция уже связана с другим счётом.") from None
+    return {"ok":True}
+
+
+class GoalLink(BaseModel):
+    purpose: Literal["mortgage", "car"]
+    source_id: str = Field(max_length=160)
+
+
+@router.put("/goal-link")
+def link_goal(link: GoalLink):
+    from psycopg.errors import UniqueViolation
+    owner = get_or_create_default_user_id()
+    try:
+        with db_connection() as conn:
+            if not link.source_id:
+                conn.execute("DELETE FROM wealth_broker_goals WHERE user_id=%s AND purpose=%s",(owner,link.purpose))
+            else:
+                result=conn.execute("""INSERT INTO wealth_broker_goals(user_id,purpose,account_id)
+                    SELECT user_id,%s,account_id FROM tinvest_accounts WHERE user_id=%s AND active
+                    AND 'broker:'||account_id=%s AND lower(currency)='rub'
+                    ON CONFLICT(user_id,purpose) DO UPDATE SET account_id=excluded.account_id
+                    RETURNING purpose""",(link.purpose,owner,link.source_id)).fetchone()
+                if not result:
+                    raise HTTPException(422,"Счёт недоступен")
+    except UniqueViolation:
+        raise HTTPException(409,"Этот счёт уже выбран для другой цели") from None
     return {"ok":True}

@@ -43,7 +43,7 @@ export function AssetsDashboard({ showEmpty = false }: AssetsDashboardProps) {
     return (
       <main className="mx-auto max-w-7xl px-4 py-6 md:px-8 md:py-10">
         <DashboardHeader
-          netWorthRub={0} sources={bank.items}
+          netWorthRub={0} sources={bank.items} refreshGoals={bank.refresh}
           currency={portfolio.currency}
           categories={portfolio.categories}
         />
@@ -62,7 +62,7 @@ export function AssetsDashboard({ showEmpty = false }: AssetsDashboardProps) {
       <DashboardHeader
         netWorthRub={total}
         currency={portfolio.currency}
-        sources={bank.items}
+        sources={bank.items} refreshGoals={bank.refresh}
         categories={valued}
       />
 

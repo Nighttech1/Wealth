@@ -95,12 +95,28 @@ def verify(context, width):
           brokers.filter(a=>a.name.toLowerCase().trim()==='на машину').length,items.filter(a=>a.origin==='vtb').length,items.filter(a=>a.origin==='tbank').length];
     }""")
     print("Counts for mortgage, car, VTB, T-Bank", account_flags)
+    coverage=page.evaluate("""async () => {
+        const {items}=await (await fetch('/api/v1/director/tinvest/balances')).json();
+        return {accounts:items.filter(i=>i.origin==='broker').length,
+                namedForCar:items.filter(i=>i.origin==='broker' && /машин|авто/i.test(i.name)).length,
+                targetsShown:document.querySelectorAll('[data-goal-source]').length};
+    }""")
+    print("Goal coverage",coverage)
     if account_flags[:2]==[1,1]:
         expect(page.locator("[data-goal-source]").first).to_be_attached()
         assert page.locator("[data-goal-source]").evaluate_all("(nodes)=>new Set(nodes.map(n=>n.dataset.goalSource)).size") >= 2
     if not LIVE:
         expect(page.get_by_role("button",name=re.compile("Изменить цель .*ипотек",re.I)).first).to_be_attached()
         expect(page.get_by_role("button",name=re.compile("Изменить цель .*машин",re.I)).first).to_be_attached()
+        car=page.get_by_role("combobox",name=re.compile("Счёт цели .*машин",re.I)).first
+        with page.expect_response(lambda r:r.url.endswith("/goal-link") and r.request.method=="PUT") as linked_goal:
+            car.select_option("broker:qa-car")
+        assert linked_goal.value.ok
+        page.reload(wait_until="domcontentloaded")
+        expect(car).to_have_value("broker:qa-car")
+        with page.expect_response(lambda r:r.url.endswith("/goal-link") and r.request.method=="PUT") as automatic:
+            car.select_option("")
+        assert automatic.value.ok
     nav.get_by_role("link",name="Прогноз",exact=True).click()
     expect(page.get_by_role("heading",name="Прогноз",exact=True)).to_be_visible()
     nav.get_by_role("link",name="Бюджет",exact=True).click()

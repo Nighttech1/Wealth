@@ -4,7 +4,7 @@ import { formatRub } from "../../utils/format";
 import { useAssetList } from "./AssetListTools";
 
 type Position={instrument:string|null;kind:string;quantity:string;price:string|null;currency:string|null};
-export type Balance = { positions?:Position[]; id:string; name:string; amount:number|string; origin:string; observed_at:string; asset_id:string|null; account_type:string|null };
+export type Balance = { purpose?:"mortgage"|"car"|null; positions?:Position[]; id:string; name:string; amount:number|string; origin:string; observed_at:string; asset_id:string|null; account_type:string|null };
 const endpoint = "/api/v1/director/tinvest/";
 export function useBalances() {
   const [items,setItems] = useState<Balance[]>([]);
@@ -53,10 +53,18 @@ export function resolveBalances(items:Balance[], categories:AssetCategory[]) {
   const bankTotal=separate.reduce((sum,s)=>sum+Number(s.amount),0);
   return {linked,separate,valued,bankTotal,total:valued.reduce((sum,c)=>sum+c.totalRub,bankTotal)};
 }
+export function goalPurpose(title:string) {
+  return /ипотек/i.test(title)?"mortgage":/машин|автомобил/i.test(title)?"car":null;
+}
 export function goalSource(title:string, sources:Balance[]) {
+  const purpose=goalPurpose(title);
+  if(!purpose) return undefined;
   const broker=sources.filter(s=>s.origin==="broker");
-  const matches=/ипотек/i.test(title)?broker.filter(s=>s.account_type==="ACCOUNT_TYPE_TINKOFF_IIS" || /(?:^|[^а-я])иис(?:$|[^а-я])/i.test(s.name)):
-    /машин|автомобил/i.test(title)?broker.filter(s=>normalize(s.name)==="намашину"):[];
+  const explicit=broker.find(s=>s.purpose===purpose);
+  if(explicit) return explicit;
+  const available=broker.filter(s=>!s.purpose);
+  const matches=purpose==="mortgage"?available.filter(s=>s.account_type==="ACCOUNT_TYPE_TINKOFF_IIS" || /(?:^|[^а-я])иис(?:$|[^а-я])/i.test(s.name)):
+    available.filter(s=>/(?:^|[^а-я])на[\s«"_-]*(?:машину|авто(?:мобиль)?)(?:$|[^а-я])/i.test(s.name));
   return matches.length===1?matches[0]:undefined;
 }
 export const stamp=(t:string)=>new Date(t).toLocaleString("ru-RU",{timeZone:"Europe/Moscow",dateStyle:"short",timeStyle:"short"});

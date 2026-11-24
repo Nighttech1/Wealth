@@ -8,12 +8,13 @@ import type { Balance } from "./assets/BankBalances";
 
 interface DashboardHeaderProps {
   sources?: Balance[];
+  refreshGoals?:()=>void;
   netWorthRub: number;
   currency: string;
   categories?: AssetCategory[];
 }
 
-export function DashboardHeader({ netWorthRub, categories = [], sources = [] }: DashboardHeaderProps) {
+export function DashboardHeader({ netWorthRub, categories = [], sources = [],refreshGoals }: DashboardHeaderProps) {
   const [purchasePlanOpen, setPurchasePlanOpen] = useState(false);
 
   return (
@@ -49,7 +50,7 @@ export function DashboardHeader({ netWorthRub, categories = [], sources = [] }: 
           )}
         </div>
         <div className="w-full shrink-0 lg:min-w-[min(100%,42rem)] lg:max-w-3xl lg:border-l lg:border-slate-800/80 lg:pl-8">
-          <FinancialGoalsBlock sources={sources} />
+          <FinancialGoalsBlock sources={sources} refresh={refreshGoals} />
         </div>
       </div>
       <PurchasePlanModal
