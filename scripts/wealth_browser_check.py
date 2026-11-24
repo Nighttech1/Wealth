@@ -40,9 +40,12 @@ def verify(context, width):
         page.goto("https://"+link, wait_until="domcontentloaded")
 
     panel = page.get_by_role("region", name="Банковские SMS")
+    expect(panel).to_have_count(0)
+    nav = page.get_by_role("navigation", name="Мобильная навигация" if width < 768 else "Основные разделы", exact=True)
+    nav.get_by_role("link",name="Настройки",exact=True).click()
     expect(panel).to_be_visible()
     pair = panel.get_by_role("link", name="Привязать телефон", exact=True)
-    download = panel.get_by_role("link", name="Скачать Wealth SMS для Android")
+    download = page.get_by_role("region", name="Wealth SMS для Android", exact=True).get_by_role("link",name=re.compile("Скачать APK"))
     linked_status = panel.get_by_text("Телефон привязан", exact=True)
     status_path = "/api/v1/director/sms/status"
     if LIVE:
@@ -56,7 +59,7 @@ def verify(context, width):
     else:
         linked = False
     if not linked:
-        expect(pair).to_be_in_viewport(ratio=1)
+        expect(pair).to_be_visible()
         expect(download).to_be_visible()
         assert download.get_attribute("href") == "/downloads/wealth-sms.apk"
 
@@ -67,6 +70,7 @@ def verify(context, width):
         expect(result).to_contain_text("Код на 10 минут")
         code = result.inner_text().split(": ", 1)[1]
         page.get_by_role("link", name="Wealth", exact=True).click()
+        nav.get_by_role("link",name="Настройки",exact=True).click()
         # A pending code must not count as a linked phone.
         expect(pair).to_be_visible()
         response = httpx.post("http://127.0.0.1:8081/api/v1/director/sms/pair", json={"code":code})
@@ -75,14 +79,17 @@ def verify(context, width):
 
     if linked:
         expect(linked_status).to_be_visible(timeout=25000)
+        linked_status.scroll_into_view_if_needed()
         expect(linked_status).to_be_in_viewport(ratio=1)
         expect(pair).to_have_count(0)
-        expect(download).to_have_count(0)
+        expect(download).to_be_visible()
         expect(panel.get_by_role("link", name="Посмотреть операции")).to_be_visible()
         if not LIVE:
             Path("ui-evidence").mkdir(exist_ok=True)
-            page.screenshot(path=f"ui-evidence/linked-home-{width}.png")
+            page.screenshot(path=f"ui-evidence/linked-settings-{width}.png")
     nav = page.get_by_role("navigation", name="Мобильная навигация" if width < 768 else "Основные разделы", exact=True)
+    nav.get_by_role("link",name="Активы",exact=True).click()
+    expect(panel).to_have_count(0)
     expect(nav.get_by_role("link",name="Парсинг")).to_have_count(0)
     bank = page.get_by_role("region",name="Банковские счета")
     expect(bank).to_be_visible()
@@ -129,12 +136,28 @@ def verify(context, width):
         with page.expect_response(lambda r:r.url.endswith("/goal-link") and r.request.method=="PUT") as automatic:
             car.select_option("")
         assert automatic.value.ok
-    auto = page.get_by_role("region", name="Категории из подключённых счетов")
+    expect(page.get_by_role("region", name="Категории из подключённых счетов")).to_have_count(0)
+    expect(bank.get_by_role("img",name=re.compile("Остатки по счетам"))).to_be_visible()
+    expect(bank.get_by_role("combobox",name=re.compile("^Учёт "))).to_have_count(0)
+    details = page.get_by_test_id("capital-breakdown")
+    details.locator("summary").click()
+    expect(details.get_by_role("heading", name="Ручные оценки")).to_be_visible()
     if not LIVE:
-        bonds = auto.locator("details").filter(has=page.locator("summary", has_text="Облигации"))
+        expect(details).to_contain_text(re.compile(r"50\s*000"))
+        allocation = page.get_by_role("region", name="Распределение активов")
+        bonds = allocation.locator("details").filter(has=page.locator("summary", has_text="Облигации"))
         expect(bonds.locator("summary")).to_contain_text(re.compile(r"30\s*000"))
         bonds.locator("summary").click()
         expect(bonds.get_by_text("На машину", exact=True)).to_be_visible()
+        bank.screenshot(path=f"ui-evidence/accounts-{width}.png")
+    dynamics = page.get_by_role("region",name="Динамика активов",exact=True)
+    periods = dynamics.locator("button[data-column-id]")
+    periods.first.click()
+    expect(periods.first).to_have_attribute("aria-pressed","true")
+    dynamics.get_by_role("button",name="Скрыть рентабельность").click()
+    expect(dynamics.get_by_role("button",name="Показать рентабельность")).to_be_visible()
+    if not LIVE:
+        dynamics.screenshot(path=f"ui-evidence/dynamics-{width}.png")
     nav.get_by_role("link",name="Прогноз",exact=True).click()
     expect(page.get_by_role("heading",name="Прогноз",exact=True)).to_be_visible()
     preview = page.get_by_role("region", name="Когда покупать")
@@ -181,6 +204,7 @@ def verify(context, width):
     nav.get_by_role("link", name="Настройки", exact=True).click()
     app_card = page.get_by_role("region", name="Wealth SMS для Android", exact=True)
     apk = app_card.get_by_role("link", name=re.compile(r"^Скачать APK · версия [0-9.]+$"))
+    apk.scroll_into_view_if_needed()
     expect(apk).to_be_in_viewport(ratio=1)
     assert apk.get_attribute("href") == "/downloads/wealth-sms.apk"
     if LIVE:
@@ -204,7 +228,7 @@ def verify(context, width):
     broker = wallets.get_by_role("region", name="Т-Инвестиции", exact=True)
     token_input = broker.get_by_label("Токен только для чтения")
     if linked:
-        expect(wallets.get_by_text("Телефон привязан", exact=True)).to_be_visible()
+        expect(panel.get_by_text("Телефон привязан", exact=True)).to_be_visible()
     if LIVE:
         expect(token_input.or_(broker.get_by_role("button", name="Отключить импорт"))).to_be_visible()
         if token_input.is_visible():
@@ -308,6 +332,7 @@ def verify(context, width):
         page.get_by_role("button",name="Отозвать доступ телефонов").click()
         expect(page.get_by_text("Телефон ещё не привязан", exact=True)).to_be_visible()
         page.get_by_role("link", name="Wealth", exact=True).click()
+        nav.get_by_role("link",name="Настройки",exact=True).click()
         expect(pair).to_be_visible()
 
         page.route("**/api/v1/director/sms/status", lambda route: route.fulfill(status=503))

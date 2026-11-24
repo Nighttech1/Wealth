@@ -7,6 +7,7 @@ import { formatRub } from "../utils/format";
 import type { Balance } from "./assets/BankBalances";
 
 interface DashboardHeaderProps {
+  breakdown?: React.ReactNode;
   sources?: Balance[];
   refreshGoals?:()=>void;
   netWorthRub: number;
@@ -14,7 +15,7 @@ interface DashboardHeaderProps {
   categories?: AssetCategory[];
 }
 
-export function DashboardHeader({ netWorthRub, categories = [], sources = [],refreshGoals }: DashboardHeaderProps) {
+export function DashboardHeader({ netWorthRub, categories = [], sources = [],refreshGoals, breakdown }: DashboardHeaderProps) {
   const [purchasePlanOpen, setPurchasePlanOpen] = useState(false);
 
   return (
@@ -39,6 +40,7 @@ export function DashboardHeader({ netWorthRub, categories = [], sources = [],ref
               {formatRub(netWorthRub)}
             </p>
           </div>
+          {breakdown}
           {(["vtb","tbank"] as const).some(bank=>!sources.some(s=>s.origin===bank)) && <p className="mt-2 max-w-sm text-xs text-slate-400">По известным остаткам и ручным оценкам. Покрытие банков видно ниже.</p>}
           {categories.length > 0 && (
             <div className="mt-4">

@@ -15,11 +15,11 @@ interface CategoryItemsDonutProps {
 
 const SIZE_PRESETS: Record<
   DonutSize,
-  { height: number; donutCol: string; maxItems: number; textClass: string }
+  { height: number; donutCol: string; textClass: string }
 > = {
-  small: { height: 100, donutCol: "88px", maxItems: 3, textClass: "text-[10px]" },
-  medium: { height: 180, donutCol: "140px", maxItems: 5, textClass: "text-xs" },
-  large: { height: 270, donutCol: "210px", maxItems: 6, textClass: "text-xs" },
+  small: { height: 100, donutCol: "88px", textClass: "text-xs" },
+  medium: { height: 180, donutCol: "140px", textClass: "text-xs" },
+  large: { height: 270, donutCol: "210px", textClass: "text-xs" },
 };
 
 export function CategoryItemsDonut({
@@ -75,7 +75,7 @@ export function CategoryItemsDonut({
         </ResponsiveContainer>
       </div>
       <ul className="min-w-0 space-y-1">
-        {slices.slice(0, preset.maxItems).map((s) => (
+        {slices.map((s) => (
           <li
             key={s.name}
             className={`flex items-start justify-between gap-1 ${preset.textClass}`}
@@ -85,16 +85,11 @@ export function CategoryItemsDonut({
                 className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full"
                 style={{ backgroundColor: s.color }}
               />
-              <span className="truncate">{s.name}</span>
+              <span className="break-words">{s.name}</span>
             </span>
             <span className="shrink-0 font-mono text-slate-500">{s.percent}%</span>
           </li>
         ))}
-        {slices.length > preset.maxItems && (
-          <li className={`${preset.textClass} text-slate-600`}>
-            +{slices.length - preset.maxItems} ещё
-          </li>
-        )}
       </ul>
     </div>
   );

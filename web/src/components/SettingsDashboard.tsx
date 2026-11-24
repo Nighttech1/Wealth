@@ -8,6 +8,7 @@ import {
   COMPARISON_PERIOD_LABELS,
   type ComparisonPeriod,
 } from "../utils/percentChange";
+import { BankAccountSettings } from "./assets/BankBalances";
 import { SmsConnection } from "./SmsConnection";
 import { TInvestSettings } from "./TInvestConnection";
 import { BankCategoryMappingsPanel } from "./settings/BankCategoryMappingsPanel";
@@ -66,6 +67,10 @@ function WealthSmsDownload() {
 }
 
 export function SettingsDashboard() {
+  useEffect(() => {
+    const id = window.location.hash.slice(1);
+    if (id === "account-mapping" || id === "phone") document.getElementById(id)?.scrollIntoView();
+  }, []);
   const [tab, setTab] = useState<SettingsTab>("view");
   const {
     comparisonPeriod,
@@ -99,6 +104,11 @@ export function SettingsDashboard() {
       </header>
 
       <WealthSmsDownload />
+      <section id="phone" aria-labelledby="phone-title" className="glass-card mt-4 p-5 md:p-6">
+        <h2 id="phone-title" className="text-xl font-semibold">Подключение телефона</h2>
+        <p className="mt-1 text-sm text-slate-400">Операции ВТБ и Т-Банка из банковских SMS на Android.</p>
+        <SmsConnection showDownload={false} />
+      </section>
 
       <section id="wallets" aria-labelledby="wallets-title" className="glass-card mt-4 space-y-5 p-5 text-slate-200 md:p-6">
         <h2 id="wallets-title" className="text-xl font-semibold text-white">Подключения кошельков</h2>
@@ -107,11 +117,7 @@ export function SettingsDashboard() {
           <TInvestSettings />
           <a href="/investments/tbank" className="inline-block py-2 text-sm text-cyan-300 underline">Портфель и движения</a>
         </section>
-        <div className="border-t border-slate-800 pt-4">
-          <h3 className="font-semibold">Карты ВТБ и Т-Банка</h3>
-          <p className="mt-1 text-sm text-slate-400">Источник операций — банковские SMS с твоего Android.</p>
-          <SmsConnection showDownload={false} />
-        </div>
+        <BankAccountSettings />
       </section>
 
       <nav

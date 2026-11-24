@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { usePortfolio } from "../../context/PortfolioContext";
 import type { AssetCategory } from "../../types/asset";
 import { formatRub } from "../../utils/format";
 import { matchesUnverifiedTemplate } from "../../utils/copyMarketCategoriesToAssets";
@@ -76,7 +77,10 @@ export function goalSource(title:string, sources:Balance[]) {
 }
 export const stamp=(t:string)=>new Date(t).toLocaleString("ru-RU",{timeZone:"Europe/Moscow",dateStyle:"short",timeStyle:"short"});
 
-export function BankBalances({sources,categories,linked,status,refresh,pendingCategories}:{pendingCategories:AssetCategory[];sources:Balance[];categories:AssetCategory[];linked:Map<string,Balance>;status:string;refresh:()=>void}) {
+export function BankAccountSettings() {
+  const {portfolio:{categories}}=usePortfolio();
+  const {items:sources,status,confirmed,refresh}=useBalances();
+  const {pending:pendingCategories,linked}=resolveBalances(sources,categories,confirmed);
   const list=useAssetList();
   const [error,setError]=useState("");
   const [pending,setPending]=useState(false);
@@ -88,8 +92,8 @@ export function BankBalances({sources,categories,linked,status,refresh,pendingCa
       refresh();
     } catch(e) {setError(e instanceof Error?e.message:"Ошибка связи.");} finally {setPending(false);}
   }
-  return <section className="glass-card my-5 space-y-2 p-5" aria-label="Банковские счета">
-    <h2 className="text-xl font-semibold">Банковские счета</h2>
+  return <section className="glass-card my-5 space-y-2 p-5" aria-label="Учёт счетов в активах" id="account-mapping">
+    <h2 className="text-xl font-semibold">Учёт счетов в активах</h2>
     <p className="text-sm text-slate-400">Если счёт уже есть в ручном портфеле, выбери его позицию. Для карт с общим остатком включи только одну.</p>
     {status && <p role="status">{status}</p>}{error && <p role="alert">{error}</p>}
     {!status && <p className="text-xs text-slate-400">{[["vtb","ВТБ"],["tbank","Т-Банк"]].filter(([bank])=>!sources.some(s=>s.origin===bank)).map(([,label])=>label+" · нет остатка в SMS").join(" / ")}</p>}
@@ -110,10 +114,7 @@ export function BankBalances({sources,categories,linked,status,refresh,pendingCa
         <option value="@separate">Отдельный счёт</option><option value="@skip">Исключить из суммы</option>
         {categories.map(c=><optgroup key={c.id} label={c.title}>{c.items.map(i=><option key={i.id} value={i.id}>{i.name}</option>)}</optgroup>)}
       </select>
-      {!!s.positions?.length && <details className="basis-full text-sm"><summary className="cursor-pointer text-cyan-200">Состав портфеля · {s.positions.length}</summary>
-        <ul className="mt-2 space-y-2">{s.positions.map((p,i)=><li key={(p.instrument??p.kind)+i} className="flex flex-wrap justify-between gap-2 rounded bg-slate-900 px-3 py-2">
-          <span>{p.instrument||p.kind}</span><span>{Number(p.quantity).toLocaleString("ru-RU",{maximumFractionDigits:8})} шт.{p.price!==null && p.currency ? " · "+Number(p.price).toLocaleString("ru-RU",{maximumFractionDigits:6})+" "+p.currency.toUpperCase()+" за шт.":""}</span>
-        </li>)}</ul></details>}
+
       </div>)}
     {!status && !sources.length && <p>Пока нет подтверждённых остатков.</p>}
   </section>;

@@ -1,3 +1,4 @@
+import { mockPortfolio } from "../data/mockAssets";
 import { mockMarketPortfolio } from "../data/mockMarketPortfolio";
 import type { AssetCategory, PortfolioSummary } from "../types/asset";
 
@@ -22,11 +23,10 @@ function parsePortfolio(raw: string | null): PortfolioSummary | null {
 
 /** Older clients copied this exact template when the market store was absent. */
 export function matchesUnverifiedTemplate(category:AssetCategory):boolean {
-  const sample=mockMarketPortfolio.categories.find(c=>c.id===category.id);
+  const sample=[...mockPortfolio.categories, ...mockMarketPortfolio.categories].find(c=>c.id===category.id);
   if(!sample || sample.title!==category.title || sample.totalRub!==category.totalRub || sample.items.length!==category.items.length) return false;
   if(!category.items.every(i=>sample.items.some(s=>s.id===i.id && s.name===i.name && s.valueRub===i.valueRub))) return false;
-  const market=parsePortfolio(localStorage.getItem(MARKET_PORTFOLIO_KEY));
-  return !market?.categories.some(c=>c.id===category.id && isFilledMarketCategory(c));
+  return true;
 }
 
 export function isFilledMarketCategory(category: AssetCategory): boolean {

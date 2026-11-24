@@ -1,8 +1,6 @@
 import { Wallet } from "lucide-react";
 import type { AssetCategory } from "../../types/asset";
-import { formatRub } from "../../utils/format";
 import type { Balance } from "./BankBalances";
-import { useAssetList } from "./AssetListTools";
 
 const classes: Record<string, [string, string]> = {
   cards: ["Деньги на картах", "#38bdf8"],
@@ -40,19 +38,3 @@ export function automaticCategories(sources: Balance[]): AssetCategory[] {
   return Array.from(groups.values());
 }
 
-export function AutomaticCategories({ groups }: { groups: AssetCategory[] }) {
-  const list = useAssetList();
-  if (!groups.length) return null;
-  return <section aria-label="Категории из подключённых счетов" className="glass-card my-5 p-5">
-    <h2 className="text-xl font-semibold">Категории из подключённых счетов</h2>
-    {list.controls}
-    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-      {list.rows(groups, g => g.title, g => g.totalRub).map(group =>
-        <details key={group.id} className="min-w-0 rounded-lg border border-slate-700 p-3">
-          <summary className="cursor-pointer">{group.title} <b className="ml-2 tabular-nums">{formatRub(group.totalRub)}</b></summary>
-          {group.items.map(item => <div key={item.id} className="mt-2 flex justify-between gap-2 text-sm text-slate-400">
-            <span>{item.name}</span><span>{formatRub(item.valueRub)}</span></div>)}
-        </details>)}
-    </div>
-  </section>;
-}

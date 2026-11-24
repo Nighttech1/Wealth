@@ -36,7 +36,7 @@ export function SmsConnection({ showDownload = true }: { showDownload?: boolean 
     };
   }, [retry]);
 
-  return <section aria-label="Банковские SMS" className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 px-4 pt-3 md:px-8">
+  return <section aria-label="Банковские SMS" className="flex flex-wrap items-center gap-x-5 pt-3">
     {status === "loading" && <p className="text-sm text-slate-300">Проверяем привязку телефона…</p>}
     {status === "linked" && <>
       <span className="text-sm font-medium text-emerald-300">Телефон привязан</span>

@@ -1,12 +1,12 @@
 import { useState } from "react";
-import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { NavLink, Outlet } from "react-router-dom";
 import { List, PieChart, GitCompare, Settings, Wallet } from "lucide-react";
 import { ScenarioSelect } from "./scenarios/ScenarioSelect";
 import { ScenarioCreateModal } from "./scenarios/ScenarioCreateModal";
 import { CloudSyncToolbar } from "./CloudSyncToolbar";
 import { CloudSyncOfflineBanner } from "./CloudSyncOfflineBanner";
 
-import { SmsConnection } from "./SmsConnection";
+
 
 const LOGO_SRC = "/wealth-symmetry-logo.png";
 
@@ -19,7 +19,6 @@ const tabs = [
 ] as const;
 
 export function AppLayout() {
-  const { pathname } = useLocation();
   const [scenarioModalOpen, setScenarioModalOpen] = useState(false);
 
   return (
@@ -98,9 +97,6 @@ export function AppLayout() {
 
       <CloudSyncOfflineBanner />
 
-      {(pathname === "/") && (
-        <SmsConnection />
-      )}
 
       <Outlet />
 

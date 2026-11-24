@@ -7,7 +7,7 @@ import { formatRub, percentOf } from "../utils/format";
 import { DonutTooltip } from "./charts/DonutTooltip";
 import { CategoryWidgetSettingsModal } from "./assets/CategoryWidgetSettingsModal";
 import { WidgetMoveButton } from "./assets/WidgetMoveButton";
-import { DragScrollArea } from "./ui/DragScrollArea";
+
 
 import { useAssetList } from "./assets/AssetListTools";
 
@@ -18,6 +18,8 @@ interface AssetAllocationCardProps {
 }
 
 interface ChartSlice {
+  id: string;
+  items: AssetCategory["items"];
   name: string;
   value: number;
   color: string;
@@ -35,7 +37,7 @@ export function AssetAllocationCard({
 
   const list=useAssetList();
   const slices: ChartSlice[] = categories.map((c) => ({
-    name: c.title,
+    id: c.id, items: c.items, name: c.title,
     value: c.totalRub,
     color: c.color,
     percent: percentOf(c.totalRub, netWorthRub),
@@ -68,7 +70,7 @@ export function AssetAllocationCard({
         {list.controls}
         <div className="mt-3 grid min-h-0 flex-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] lg:items-center">
           <div className="flex h-full min-h-0 flex-col justify-center">
-            <div className="h-[min(200px,100%)] min-h-[160px] w-full flex-1">
+            <div className="h-52 w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart margin={{ top: 4, bottom: 4 }}>
                   <Pie
@@ -83,7 +85,7 @@ export function AssetAllocationCard({
                     stroke="transparent"
                   >
                     {slices.map((entry) => (
-                      <Cell key={entry.name} fill={entry.color} />
+                      <Cell key={entry.id} fill={entry.color} />
                     ))}
                   </Pie>
                   <Tooltip content={<DonutTooltip />} />
@@ -94,36 +96,18 @@ export function AssetAllocationCard({
               Категорий · {slices.length}
             </p>
           </div>
-          <DragScrollArea
-            axis="y"
-            role="list"
-            className="flex min-h-0 max-h-full flex-col gap-2 pr-1"
-          >
-            {list.rows(slices,s=>s.name,s=>s.value).map((slice) => (
-              <div
-                key={slice.name}
-                role="listitem"
-                className="flex shrink-0 items-start justify-between gap-4 rounded-xl border border-slate-800/60 bg-slate-950/30 px-3 py-3"
-              >
-                <div className="flex min-w-0 flex-1 items-start gap-2.5">
-                  <span
-                    className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full"
-                    style={{ backgroundColor: slice.color }}
-                    aria-hidden
-                  />
-                  <span className="text-sm leading-snug text-slate-300 break-words">
-                    {slice.name}
-                  </span>
-                </div>
-                <div className="shrink-0 text-right leading-tight">
-                  <p className="font-mono text-xs text-cyan-400">{slice.percent}%</p>
-                  <p className="mt-0.5 font-mono text-xs text-slate-500">
-                    {formatRub(slice.value)}
-                  </p>
-                </div>
-              </div>
-            ))}
-          </DragScrollArea>
+          <div className="divide-y divide-slate-700/60">
+            {list.rows(slices,s=>s.name,s=>s.value).map(slice => <details key={slice.id} className="py-2">
+              <summary className="cursor-pointer list-none">
+                <span className="flex items-baseline justify-between gap-2">
+                  <span className="flex min-w-0 items-center gap-2"><span className="h-2 w-2 shrink-0 rounded-full" style={{background:slice.color}}/>{slice.name}</span>
+                  <b className="shrink-0 tabular-nums">{formatRub(slice.value)}</b>
+                </span>
+                <span className="mt-1 block text-xs text-slate-400">{slice.percent}% · состав ({slice.items.length})</span>
+              </summary>
+              <ul className="mt-1 pl-4 text-sm text-slate-300">{slice.items.map(item=><li key={item.id} className="flex justify-between gap-2 py-1"><span>{item.name}</span><span>{formatRub(item.valueRub)}</span></li>)}</ul>
+            </details>)}
+          </div>
         </div>
       </section>
       <CategoryWidgetSettingsModal

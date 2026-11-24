@@ -73,7 +73,8 @@ export function AssetDynamicsTable({
   const revision = portfolioRevision || assetsRevision;
   const { aiApiKey, aiApiBaseUrl, aiUpstreamUrl, aiModel, aiTablePrompt } = useSettings();
   const categories = categoriesProp ?? portfolio.categories;
-  const now = new Date();
+  const today = new Date().toDateString();
+  const now = useMemo(() => new Date(today), [today]);
   const currentMonthId = calendarMonthId(now.getFullYear(), now.getMonth());
   const sectionRef = useRef<HTMLElement>(null);
 
@@ -126,9 +127,6 @@ export function AssetDynamicsTable({
         ? currentMonthId
         : columns[columns.length - 1]!.id;
     setSelectedColumnId((prev) => {
-      if (selectedYear === now.getFullYear() && columns.some((c) => c.id === currentMonthId)) {
-        return currentMonthId;
-      }
       return prev && columns.some((c) => c.id === prev) ? prev : preferredId;
     });
   }, [columns, currentMonthId, selectedYear, now]);
@@ -229,11 +227,10 @@ export function AssetDynamicsTable({
   );
 
   return (
-    <section ref={sectionRef} className="glass-card p-5 md:p-6" aria-label="Динамика активов">
-      {list.controls}
+    <section ref={sectionRef} className="glass-card min-w-0 p-4 md:p-7" aria-label="Динамика активов">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-400">
+          <h2 className="text-2xl font-semibold tracking-tight text-white">
             Динамика активов
           </h2>
           <p className="mt-1 text-xs text-slate-500">
@@ -244,7 +241,7 @@ export function AssetDynamicsTable({
           <button
             type="button"
             onClick={() => setShowProfitColumn((v) => !v)}
-            className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition ${
+            className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
               showProfitColumn
                 ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
                 : "border-slate-800 bg-slate-950/60 text-slate-500 hover:text-slate-300"
@@ -255,7 +252,7 @@ export function AssetDynamicsTable({
           <button
             type="button"
             onClick={() => setShowProfitabilityColumn((v) => !v)}
-            className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition ${
+            className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
               showProfitabilityColumn
                 ? "border-violet-500/40 bg-violet-500/15 text-violet-300"
                 : "border-slate-800 bg-slate-950/60 text-slate-500 hover:text-slate-300"
@@ -279,7 +276,7 @@ export function AssetDynamicsTable({
                 key={opt.id}
                 type="button"
                 onClick={() => setScale(opt.id)}
-                className={`rounded-md px-2.5 py-1.5 font-mono text-[11px] transition ${
+                className={`rounded-md px-2.5 py-1.5 font-mono text-xs transition ${
                   scale === opt.id
                     ? "bg-cyan-500/20 text-cyan-300 ring-1 ring-cyan-500/40"
                     : "text-slate-500 hover:text-slate-300"
@@ -292,17 +289,22 @@ export function AssetDynamicsTable({
         </div>
       </div>
 
-      <div className="mt-4 grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(280px,360px)] lg:items-stretch">
+      {selectedCol && <div className="my-4 flex flex-wrap items-baseline justify-between gap-2 rounded-xl border-l-4 border-cyan-400 bg-slate-900 px-4 py-3" aria-live="polite">
+        <span className="text-sm text-slate-300">Стоимость активов · {selectedCol.label}</span>
+        <strong className="text-lg tabular-nums">{formatCell(rows.find(r=>r.kind==="total")?.months[selectedCol.id])} ₽</strong>
+      </div>}
+      {list.controls}
+      <div className="mt-4 grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_18rem] xl:items-start">
         <DragScrollArea
           axis="both"
           className="max-h-[min(70vh,640px)] rounded-xl border border-slate-800/80"
         >
-          <table className="w-full min-w-[720px] border-collapse text-sm">
-            <thead>
+          <table aria-label="Динамика по периодам" className="w-full min-w-[720px] border-separate border-spacing-0 text-sm tabular-nums">
+            <thead className="sticky top-0 z-30 bg-slate-950">
               <tr className="border-b border-slate-800 bg-slate-950/80">
                 <th
                   rowSpan={showSubHeaders ? 2 : 1}
-                  className="sticky left-0 z-20 min-w-[200px] bg-slate-950/95 px-4 py-3 text-left font-medium text-slate-400 backdrop-blur-md"
+                  className="sticky left-0 z-20 min-w-[128px] sm:min-w-[180px] bg-slate-950/95 px-4 py-3 text-left font-medium text-slate-400 backdrop-blur-md"
                 >
                   Категория / актив
                 </th>
@@ -320,6 +322,7 @@ export function AssetDynamicsTable({
                       <button
                         type="button"
                         data-column-id={col.id}
+                        aria-pressed={selected}
                         onClick={() => setSelectedColumnId(col.id)}
                         className={`w-full px-3 py-3 text-right font-mono text-xs font-medium transition ${
                           selected
@@ -346,16 +349,16 @@ export function AssetDynamicsTable({
                   {columns.map((col) => (
                     <th key={`sub-${col.id}`} colSpan={colsPerMonth} className="p-0">
                       <div className="flex">
-                        <span className="min-w-[72px] flex-1 px-2 py-1.5 text-center text-[10px] font-medium text-slate-500">
+                        <span className="min-w-[72px] flex-1 px-2 py-1.5 text-center text-xs font-medium text-slate-500">
                           Стоимость
                         </span>
                         {showProfitColumn && (
-                          <span className="min-w-[72px] flex-1 px-2 py-1.5 text-center text-[10px] font-medium text-emerald-500/80">
+                          <span className="min-w-[72px] flex-1 px-2 py-1.5 text-center text-xs font-medium text-emerald-500/80">
                             Прибыль
                           </span>
                         )}
                         {showProfitabilityColumn && (
-                          <span className="min-w-[64px] flex-1 px-2 py-1.5 text-center text-[10px] font-medium text-violet-400/80">
+                          <span className="min-w-[64px] flex-1 px-2 py-1.5 text-center text-xs font-medium text-violet-400/80">
                             ROI
                           </span>
                         )}
@@ -380,7 +383,7 @@ export function AssetDynamicsTable({
                     className={`border-b border-slate-800/50 transition ${rowClass(row)}`}
                   >
                     <td
-                      className={`sticky left-0 z-10 whitespace-nowrap py-2.5 text-left backdrop-blur-md ${
+                      className={`sticky left-0 z-10 max-w-[12rem] break-words py-2.5 text-left backdrop-blur-md ${
                         row.kind === "total"
                           ? "bg-amber-500/15 px-4 font-semibold text-amber-100"
                           : isCategory

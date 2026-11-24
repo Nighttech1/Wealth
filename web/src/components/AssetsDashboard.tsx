@@ -1,8 +1,10 @@
-import { BankBalances, resolveBalances, useBalances } from "./assets/BankBalances";
-import { automaticCategories, AutomaticCategories } from "./assets/AutomaticCategories";
+import { resolveBalances, useBalances } from "./assets/BankBalances";
+import { CapitalBreakdown } from "./assets/CapitalBreakdown";
+import { AccountsOverview } from "./assets/AccountsOverview";
+import { automaticCategories } from "./assets/AutomaticCategories";
 import { useMemo, useState } from "react";
 import { usePortfolio } from "../context/PortfolioContext";
-import { GRID_GAP_PX, GRID_ROW_HEIGHT_PX } from "../types/widgetLayout";
+import { GRID_GAP_PX } from "../types/widgetLayout";
 import { widgetGridClassName } from "../utils/widgetLayout";
 import { AssetAllocationCard } from "./AssetAllocationCard";
 import { AssetCategoryCard } from "./AssetCategoryCard";
@@ -35,7 +37,7 @@ export function AssetsDashboard({ showEmpty = false }: AssetsDashboardProps) {
   const {valued,linked,total,separate,pending}=useMemo(()=>resolveBalances(bank.items,portfolio.categories,bank.confirmed),[bank.items,portfolio.categories,bank.confirmed]);
   const automatic = useMemo(() => automaticCategories(separate), [separate]);
   const allocation = useMemo(() => [...valued, ...automatic], [valued, automatic]);
-  const accounts=<BankBalances pendingCategories={pending} sources={bank.items} categories={portfolio.categories} linked={linked} status={bank.status} refresh={bank.refresh}/>;
+  const accounts=<AccountsOverview sources={bank.items} status={bank.status} />;
   const isEmpty =
     showEmpty || (portfolio.netWorthRub <= 0 && portfolio.categories.length === 0 && !bank.items.length);
 
@@ -60,6 +62,7 @@ export function AssetsDashboard({ showEmpty = false }: AssetsDashboardProps) {
     <main className="mx-auto max-w-7xl px-4 py-6 md:px-8 md:py-10">
       <ScenarioOverlayBanner />
       <DashboardHeader
+        breakdown={<CapitalBreakdown valued={valued} linked={linked} separate={separate} pending={pending} />}
         netWorthRub={total}
         currency={portfolio.currency}
         sources={bank.items} refreshGoals={bank.refresh}
@@ -67,7 +70,6 @@ export function AssetsDashboard({ showEmpty = false }: AssetsDashboardProps) {
       />
 
       {accounts}
-      <AutomaticCategories groups={automatic} />
       {layoutEditMode && (
         <p className="mt-4 rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-4 py-2 text-center text-xs text-cyan-300">
           Режим перестановки: перетащите виджеты мышью в нужный порядок
@@ -86,7 +88,7 @@ export function AssetsDashboard({ showEmpty = false }: AssetsDashboardProps) {
         className="mt-4 grid grid-cols-6 items-stretch"
         style={{
           gap: `${GRID_GAP_PX}px`,
-          gridAutoRows: `${GRID_ROW_HEIGHT_PX}px`,
+          gridAutoRows: `minmax(min-content, auto)`,
         }}
       >
         {orderedWidgetIds.map((widgetId, index) => {

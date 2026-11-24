@@ -5,7 +5,6 @@ import type { AssetCategory, AssetItem } from "../types/asset";
 import { formatRub } from "../utils/format";
 import { GreenFab } from "./ui/GreenFab";
 import { MoneyInput } from "./ui/MoneyInput";
-import { DragScrollArea } from "./ui/DragScrollArea";
 import { AddAssetModal } from "./assets/AddAssetModal";
 import { AssetDetailModal } from "./assets/AssetDetailModal";
 import { AssetItemSideMetrics } from "./assets/AssetItemSideMetrics";
@@ -54,7 +53,7 @@ export function AssetCategoryCard({ category, widgetId, linked }: AssetCategoryC
       <article
         className="glass-card group flex h-full min-h-0 w-full flex-col p-5 transition duration-300 hover:border-cyan-500/50 hover:shadow-glow-sm"
       >
-        <div className="mb-3 flex items-start justify-between gap-2">
+        <div className="mb-3 flex flex-wrap items-start justify-between gap-2 border-t-2 pt-3" style={{borderColor:category.color}}>
           <h3 className="min-w-0 flex-1 text-sm font-semibold uppercase tracking-wider text-slate-300 break-words">
             {category.title}
           </h3>
@@ -104,11 +103,11 @@ export function AssetCategoryCard({ category, widgetId, linked }: AssetCategoryC
           </div>
         )}
 
-        <DragScrollArea axis="y" role="list" className="flex min-h-0 flex-1 flex-col gap-3 pr-1">
+        <div role="list" className="divide-y divide-slate-700/60">
           {list.rows(category.items,i=>i.name,i=>i.valueRub).map((item) => {
             const Icon = item.icon;
             return (
-              <div key={item.id} role="listitem" className="relative flex shrink-0 gap-1">
+              <div key={item.id} role="listitem" className="relative flex shrink-0 gap-1 py-1">
                 <button
                   type="button"
                   onClick={() => setSelectedItem(item)}
@@ -146,7 +145,7 @@ export function AssetCategoryCard({ category, widgetId, linked }: AssetCategoryC
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
-                  {!linked.has(item.id) && <span className="text-right text-[10px] text-slate-400">Ручная оценка</span>}
+                  {!linked.has(item.id) && <span className="text-right text-xs text-slate-400">Ручная оценка</span>}
                   <AssetItemSideMetrics item={item} />
                 </div>
               </div>
@@ -155,7 +154,7 @@ export function AssetCategoryCard({ category, widgetId, linked }: AssetCategoryC
           {category.items.length === 0 && (
             <p className="py-6 text-center text-xs text-slate-600">Нет активов — нажмите +</p>
           )}
-        </DragScrollArea>
+        </div>
       </article>
       <AddAssetModal open={addOpen} category={category} onClose={() => setAddOpen(false)} />
       <AssetDetailModal
