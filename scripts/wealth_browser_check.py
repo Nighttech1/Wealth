@@ -112,6 +112,7 @@ def verify(context, width):
         with page.expect_response(lambda r:r.url.endswith("/goal-link") and r.request.method=="PUT") as linked_goal:
             car.select_option("broker:qa-car")
         assert linked_goal.value.ok
+        expect(car).to_have_value("broker:qa-car")
         page.reload(wait_until="domcontentloaded")
         expect(car).to_have_value("broker:qa-car")
         with page.expect_response(lambda r:r.url.endswith("/goal-link") and r.request.method=="PUT") as automatic:
@@ -125,7 +126,7 @@ def verify(context, width):
     with page.expect_response(lambda r: "/sms/budget-fact?" in r.url) as paid:
         page.reload(wait_until="domcontentloaded")
     assert paid.value.ok
-    if not LIVE and paid.value.json()["month"]=="2026-11":
+    if not LIVE and "month=2026-11" in paid.value.url:
         row=fact.locator("a[href*='direction=out']").first
         expect(row).to_be_visible()
         row.click()
