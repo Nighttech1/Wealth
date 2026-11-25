@@ -8,7 +8,6 @@ import {
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { usePortfolio } from "../../context/PortfolioContext";
 import { useSettings } from "../../context/SettingsContext";
-import type { AssetCategory } from "../../types/asset";
 import { askDynamicsAi } from "../../services/aiAssistant";
 import {
   buildAssetDynamicsTable,
@@ -51,11 +50,12 @@ function rowClass(row: BuiltDynamicsRow): string {
 }
 
 import { useAssetList } from "./AssetListTools";
+import type { BookPortfolio } from "./portfolioBook";
 
 interface AssetDynamicsTableProps {
   portfolioTree?:boolean;
   showAssistant?:boolean;
-  categories?: AssetCategory[];
+  categories?: BookPortfolio[];
   onSnapshotsApplied?: (patch: import("../../utils/assetDynamicsSnapshots").SnapshotStore) => void;
   portfolioRevision?: number;
   /** Отдельное хранилище снимков (например, финансовый рынок) */
@@ -74,7 +74,7 @@ export function AssetDynamicsTable({
   const list=useAssetList();
   const revision = portfolioRevision || assetsRevision;
   const { aiApiKey, aiApiBaseUrl, aiUpstreamUrl, aiModel, aiTablePrompt } = useSettings();
-  const categories = categoriesProp ?? portfolio.categories;
+  const categories: BookPortfolio[] = categoriesProp ?? portfolio.categories;
   const today = new Date().toDateString();
   const now = useMemo(() => new Date(today), [today]);
   const currentMonthId = calendarMonthId(now.getFullYear(), now.getMonth());
@@ -170,13 +170,19 @@ export function AssetDynamicsTable({
         if (!types.has(key)) types.set(key,[]);
         types.get(key)!.push(r);
       }
+      const reported = p.allocationTotals;
+      for (const kind of reported?.keys() ?? []) {
+        if (!types.has(kind)) types.set(kind, []);
+      }
       const children: BuiltDynamicsRow[] = [];
       for (const [label, positions] of types) {
         const id = JSON.stringify([p.id,label]);
         const months: BuiltDynamicsRow["months"] = {};
         for (const c of columns) {
           const values = positions.map(r=>r.months[c.id]).filter((n):n is number=>typeof n==="number");
-          months[c.id]=values.length ? values.reduce((a,b)=>a+b,0) : null;
+          const amount = reported?.get(label);
+          months[c.id] = amount != null && c.calendarMonths.some(cm=>isCurrentCalendarMonth(cm,now))
+            ? amount / 100 : values.length ? values.reduce((a,b)=>a+b,0) : null;
         }
         const group = {...root,id,categoryId:id,parentCategoryId:p.id,label,months};
         const matches=list.rows(positions,r=>r.label,value);

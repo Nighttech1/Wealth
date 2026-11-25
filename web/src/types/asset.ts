@@ -17,6 +17,7 @@ export interface AssetCategory {
   id: AssetCategoryId;
   title: string;
   totalRub: number;
+  observed?: string;
   color: string;
   items: AssetItem[];
 }

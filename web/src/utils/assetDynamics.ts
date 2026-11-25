@@ -141,13 +141,14 @@ export function buildAssetDynamicsTable(
       for (const col of columns) {
         const vals: (number | null)[] = [];
         for (const cm of col.calendarMonths) {
-          vals.push(
+          const current = isCurrentCalendarMonth(cm, now);
+          vals.push(cat.observed && current ? (item.unpriced ? null : item.valueRub) :
             getAssetCalendarValue(
               item.id,
               cm,
               store,
               item.valueRub,
-              isCurrentCalendarMonth(cm, now),
+              current,
             ),
           );
         }
@@ -176,7 +177,8 @@ export function buildAssetDynamicsTable(
           has = true;
         }
       }
-      categoryMonths[col.id] = has ? sum : null;
+      categoryMonths[col.id] = cat.observed && col.calendarMonths.some(cm => isCurrentCalendarMonth(cm,now))
+        ? cat.totalRub : has ? sum : null;
     }
 
     groupedRows.push({
@@ -190,7 +192,7 @@ export function buildAssetDynamicsTable(
     groupedRows.push(...assetRows);
   }
 
-  const dataRows = groupedRows.filter((r) => r.kind === "asset");
+  const dataRows = groupedRows.filter((r) => r.kind === "category");
 
   const totals: Record<string, number | null> = {};
   for (const col of columns) {
@@ -241,13 +243,8 @@ export function buildCategoryDonutSlices(
   const slices: { name: string; value: number; color: string }[] = [];
 
   for (const cat of categories) {
-    let sum = 0;
-    for (const row of tableRows) {
-      if (row.kind !== "asset") continue;
-      if (row.categoryId !== cat.id) continue;
-      const v = row.months[columnId];
-      if (typeof v === "number") sum += v;
-    }
+    const root = tableRows.find(row => row.kind === "category" && row.categoryId === cat.id);
+    const sum = root?.months[columnId] ?? 0;
     if (sum > 0) {
       slices.push({ name: cat.title, value: sum, color: cat.color });
     }

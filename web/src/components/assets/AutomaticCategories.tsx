@@ -8,6 +8,7 @@ export const classes: Record<string, [string, string]> = {
   funds: ["Паи фондов", "#fbbf24"], currency: ["Деньги у брокера", "#22d3ee"],
   futures: ["Фьючерсы", "#fb7185"], options: ["Опционы", "#fb923c"],
   structured: ["Структурные продукты", "#818cf8"],
+  metals: ["Драгоценные металлы", "#eab308"],
   remainder: ["Инвестиции без разбивки", "#94a3b8"],
 };
 

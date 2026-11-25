@@ -102,6 +102,7 @@ def operations(api, account_id, start, end):
 def read_holdings(api, portfolio, limits, catalog):
     """Use the broker's instrument identity and keep freely available cash separate."""
     holdings = []
+    metals = {"xau", "xag", "xpt", "xpd"}
     rates = {"rub": Decimal(1)}
     currency_quantities = {}
     for security in portfolio.get("positions", []):
@@ -156,7 +157,8 @@ def read_holdings(api, portfolio, limits, catalog):
             if not free:
                 continue
             rate = rates.get(unit)
-            holdings.append({"kind": "available_cash", "instrument": unit.upper(),
+            holdings.append({"kind": "metal" if unit in metals else "available_cash",
+                             "instrument": unit.upper(), "name": unit.upper(),
                              "quantity": str(free), "price": str(rate) if rate else None,
                              "currency": "rub" if rate else None})
     return holdings

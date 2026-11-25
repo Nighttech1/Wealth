@@ -135,3 +135,11 @@ describe("buildCategoryDonutSlices", () => {
     expect(grid.get(item.id)?.get(junCol!.id)?.profitability).toBeDefined();
   });
 });
+
+it("uses the broker's account valuation even when only part of the holdings are priced", () => {
+  const account = {...mockPortfolio.categories[0]!, observed:"2026-05-31T12:00:00Z", totalRub:1234,
+    items:[{...mockPortfolio.categories[0]!.items[0]!,valueRub:500}]};
+  const {rows}=buildAssetDynamicsTable([account], "month", 2026, new Date(2026,4,31));
+  expect(rows.find(r=>r.kind==="total")!.months["2026-05"]).toBe(1234);
+  expect(buildCategoryDonutSlices([account],"2026-05",rows)[0]!.value).toBe(1234);
+});

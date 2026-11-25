@@ -6,16 +6,16 @@ import type { Balance, Position } from "./BankBalances";
 
 export type Holding = AssetItem & { quantity?: string; price?: string | null; currency?: string | null; unpriced?: boolean };
 export type BookPortfolio = Omit<AssetCategory,"items"> & {
-  observed?: string;
   items: Holding[];
   allocationTotals?: Map<string, number>;
 };
 const classKey: Record<string, string> = {
   share:"shares", bond:"bonds", etf:"funds", future:"futures", futures:"futures",
-  option:"options", sp:"structured", structured_product:"structured",
+  metal:"metals", option:"options", sp:"structured", structured_product:"structured",
 };
 const cents = (n: number) => Math.round(n * 100);
 const cashKind = "Деньги";
+const debtKind = "Задолженность по счёту";
 const unallocated = "Без разбивки брокера";
 
 function label(position: Position, kind: string) {
@@ -32,7 +32,7 @@ function bankPortfolio(source: Balance): BookPortfolio {
   const base = {id:source.id, title:source.name, observed:source.observed_at, color:"#38bdf8", totalRub};
   const item = {metric:"", icon:Wallet};
   if (source.origin !== "broker") {
-    return {...base, items:[{...item, id:source.id, name:source.name, assetKind:cashKind, valueRub:totalRub}]};
+    return {...base, items:[{...item, id:source.id, name:source.name, assetKind:totalRub < 0 ? debtKind : cashKind, valueRub:totalRub}]};
   }
   const items: Holding[] = [];
   const totals = new Map<string, number>();
@@ -40,7 +40,8 @@ function bankPortfolio(source: Balance): BookPortfolio {
     const type = position.kind.toLowerCase();
     if (type === "currency" || !Number(position.quantity)) continue;
     const cash = type === "available_cash";
-    const kind = cash ? cashKind : classes[classKey[type]]?.[0] ?? "Прочие инструменты";
+    const kind = cash ? (Number(position.quantity) < 0 ? debtKind : cashKind) :
+      classes[classKey[type]]?.[0] ?? "Прочие инструменты";
     const rub = position.valueRub != null ? Number(position.valueRub) :
       position.price != null && position.currency?.toLowerCase() === "rub"
         ? Number(position.price) * Number(position.quantity) : NaN;
