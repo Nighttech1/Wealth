@@ -18,3 +18,7 @@
 ## Интерфейс Wealth
 
 При изменениях React-дашборда используй проектный Claude-навык [.claude/skills/frontend-design/SKILL.md](.claude/skills/frontend-design/SKILL.md) из [Anthropic Skills](https://github.com/anthropics/skills/tree/main/skills/frontend-design). Для браузерной приёмки используй [.claude/skills/webapp-testing/SKILL.md](.claude/skills/webapp-testing/SKILL.md) и штатный `scripts/wealth_browser_check.py`. Для отклика на выбор счёта используй Motion for React с учётом prefers-reduced-motion. Проверяй состав суммы, доступ ко всем позициям, клавиатурную навигацию и реальные переходы на 390 и 1440 px. Скриншоты сохраняй только на тестовых данных.
+
+## Финансовый аналитик Wealth
+
+Для запроса владельца «посчитай мой дашборд с учётом…» используй [инструкцию финансового аналитика](docs/FORECAST_ANALYST.md). Ответ о создании вкладки должен содержать подтверждённую сервером ссылку, дату изменения и допущения.
