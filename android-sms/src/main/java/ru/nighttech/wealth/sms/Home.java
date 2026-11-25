@@ -17,8 +17,12 @@ public class Home extends Activity {
         boolean linked = Sync.active(this);
         code.setVisibility(linked ? android.view.View.GONE : android.view.View.VISIBLE);
         pair.setVisibility(linked ? android.view.View.GONE : android.view.View.VISIBLE);
+        long inbox=p.getLong("last_tbank_inbox",0), parsed=p.getLong("last_tbank_parsed",0);
+        String diagnostic=parsed>0 ? "Последняя операция Т-Банка: "+new java.util.Date(parsed)
+                : inbox>0 ? "SMS Т-Банка найдено. Денежная операция не распознана."
+                : "Входящих SMS Т-Банка после привязки пока не найдено. Проверьте обычные SMS, доступ к ним и уведомления банка.";
         status.setText((linked?"Телефон привязан":"Сбор выключен")+"\n"+
-                p.getString("status","")+"\nДоставлено: "+p.getInt("sent",0)+" · Пропущено: "+p.getInt("skipped",0));
+                p.getString("status","")+"\nДоставлено: "+p.getInt("sent",0)+" · Пропущено: "+p.getInt("skipped",0)+"\n"+diagnostic);
     }
     public void onCreate(Bundle b){
         super.onCreate(b);
@@ -37,13 +41,18 @@ public class Home extends Activity {
             else bind();
         });
         Button check=new Button(this);check.setText("Проверить доставку");box.addView(check);
-        check.setOnClickListener(v->{if(Sync.active(this))Sync.schedule(this);refresh();});
+        check.setOnClickListener(v->{if(Sync.active(this)){
+            if(checkSelfPermission(Manifest.permission.READ_SMS)!=PackageManager.PERMISSION_GRANTED)
+                requestPermissions(new String[]{Manifest.permission.READ_SMS},2);
+            else Sync.schedule(this);
+        }refresh();});
         Button stop=new Button(this);stop.setText("Остановить и отвязать здесь");box.addView(stop);
         stop.setOnClickListener(v->{getSystemService(JobScheduler.class).cancelAll();Sync.prefs(this).edit().clear().commit();refresh();});
         refresh();
     }
     public void onRequestPermissionsResult(int req,String[] perms,int[] result){
         super.onRequestPermissionsResult(req,perms,result);
+        if(req==2 && result.length>0 && result[0]==PackageManager.PERMISSION_GRANTED){Sync.schedule(this);refresh();return;}
         if(req==1 && result.length>0 && result[0]==PackageManager.PERMISSION_GRANTED)bind();
         else status.setText("Доступ к SMS не выдан. Сбор выключен.");
     }

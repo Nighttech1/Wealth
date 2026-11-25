@@ -65,9 +65,11 @@ def list_budget_categories() -> list[dict[str, str]]:
 def owner_budget_categories(conn, owner) -> dict[str, dict[str, str]]:
     catalog = dict(_CATALOG_BY_ID)
     rows = conn.execute(
-        """SELECT line_id, title, flow FROM public.owner_budget_categories
+        """SELECT line_id, title, flow, parent_id FROM public.owner_budget_categories
            WHERE user_id = %s ORDER BY title, line_id""", (owner,),
     ).fetchall()
-    for line_id, title, flow in rows:
+    for line_id, title, flow, parent_id in rows:
         catalog[line_id] = {"id": line_id, "title": title, "flow": flow}
+        if parent_id:
+            catalog[line_id]["parent_id"] = parent_id
     return catalog

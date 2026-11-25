@@ -2,10 +2,10 @@ import { Wallet } from "lucide-react";
 import type { AssetCategory } from "../../types/asset";
 import type { Balance } from "./BankBalances";
 
-const classes: Record<string, [string, string]> = {
+export const classes: Record<string, [string, string]> = {
   cards: ["Деньги на картах", "#38bdf8"],
   shares: ["Акции", "#4ade80"], bonds: ["Облигации", "#a78bfa"],
-  funds: ["Фонды", "#fbbf24"], currency: ["Деньги у брокера", "#22d3ee"],
+  funds: ["Паи фондов", "#fbbf24"], currency: ["Деньги у брокера", "#22d3ee"],
   futures: ["Фьючерсы", "#fb7185"], options: ["Опционы", "#fb923c"],
   structured: ["Структурные продукты", "#818cf8"],
   remainder: ["Инвестиции без разбивки", "#94a3b8"],

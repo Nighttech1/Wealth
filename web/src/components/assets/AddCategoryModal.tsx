@@ -39,7 +39,7 @@ export function AddCategoryModal({ open, onClose }: AddCategoryModalProps) {
       <button type="button" className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={onClose} />
       <div className="glass-card relative z-10 w-full max-w-md p-6 shadow-glow">
         <div className="flex justify-between">
-          <h2 className="text-lg font-semibold text-white">Новая категория</h2>
+          <h2 className="text-lg font-semibold text-white">Новый портфель</h2>
           <button type="button" onClick={onClose} className="text-slate-500 hover:text-cyan-400">
             <X className="h-5 w-5" />
           </button>
@@ -54,7 +54,7 @@ export function AddCategoryModal({ open, onClose }: AddCategoryModalProps) {
           />
         </label>
         <div className="mt-4">
-          <CategoryColorPicker value={color} onChange={setColor} label="Цвет категории" />
+          <CategoryColorPicker value={color} onChange={setColor} label="Цвет портфеля" />
         </div>
         <div className="mt-6 flex justify-end gap-2">
           <button type="button" onClick={onClose} className="px-4 py-2 text-sm text-slate-400">Отмена</button>

@@ -1,6 +1,6 @@
 import { BUDGET_MONTHS, budget2025Rows, type BudgetTableRow } from "../data/budget2025";
 
-export type BudgetCategory = { id: string; title: string; flow: "income" | "expense"; customized?: boolean };
+export type BudgetCategory = { id: string; title: string; flow: "income" | "expense"; parent_id?:string | null; customized?: boolean };
 export const catalogEndpoint = "/api/v1/director/sms/categories";
 const changeKey = "wealth-operation-catalog-revision";
 
@@ -21,10 +21,10 @@ export function watchFinanceChanges(refresh: () => void) {
   };
 }
 
-export async function saveBudgetCategory(title: string, flow: BudgetCategory["flow"], id?: string, existing = false) {
+export async function saveBudgetCategory(title: string, flow: BudgetCategory["flow"], id?: string, existing = false, parent_id?:string) {
   const response = await fetch(catalogEndpoint + (existing ? "/" + encodeURIComponent(id!) : ""), {
     method: existing ? "PUT" : "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(existing ? { title } : { title, flow, id }),
+    body: JSON.stringify(existing ? { title } : { title, flow, id, parent_id }),
   });
   if (!response.ok) {
     const detail = await response.json().catch(() => null);
@@ -39,22 +39,49 @@ export function applyCatalog(rows: BudgetTableRow[], catalog: BudgetCategory[]):
   if (!catalog.length) return rows;
   const entries = new Map(catalog.map(entry => [entry.id, entry]));
   const ids = new Set(rows.map(row => row.id));
-  const result = rows.map(row => {
+  const seen = new Set<string>();
+  const result = rows.filter(row => !seen.has(row.id) && !!seen.add(row.id)).map(row => {
     const entry = entries.get(row.id);
     if (!entry || row.label === entry.title) return row;
     const original = budget2025Rows.find(template => template.id === row.id);
     if (!entry.customized && original && original.label !== row.label) return row;
     return { ...row, label: entry.title };
   });
-  for (const [section, flow] of [["income", "income"], ["expenses", "expense"]] as const) {
-    const root = result.findIndex(row => row.id === section);
-    if (root < 0) continue;
-    let end = root + 1;
-    while (end < result.length && result[end]!.indent > 0) end++;
-    const added = catalog.filter(entry => entry.flow === flow && !ids.has(entry.id)).map(entry => ({
-      id: entry.id, label: entry.title, kind: "line" as const, indent: 1, months: Array<number|null>(BUDGET_MONTHS.length).fill(null),
-    }));
-    result.splice(end, 0, ...added);
+  const missing = catalog.filter(entry=>!ids.has(entry.id));
+  function insert(entry: BudgetCategory, path = new Set<string>()) {
+    if (ids.has(entry.id) || path.has(entry.id)) return;
+    path.add(entry.id);
+    const rootId = entry.flow === "income" ? "income" : "expenses";
+    const parentEntry = entry.parent_id && entries.get(entry.parent_id);
+    if (parentEntry) insert(parentEntry, path);
+    const root = result.findIndex(r=>r.id===rootId);
+    if (root < 0) return;
+    let sectionEnd = root + 1;
+    while (sectionEnd < result.length && result[sectionEnd]!.indent > 0) sectionEnd++;
+    // Older versions allowed the same custom line to be created separately in Settings.
+    const matches = result.slice(root + 1,sectionEnd).filter(r=>r.kind==="line" &&
+      !entries.has(r.id) && r.label.trim().toLowerCase()===entry.title.trim().toLowerCase());
+    if (matches.length===1) {
+      const index=result.indexOf(matches[0]!);
+      result[index]={...matches[0]!,id:entry.id};
+    } else {
+      const found = result.findIndex(r=>r.id===entry.parent_id);
+      const parent = found>=root && found<sectionEnd ? found : root;
+      let end=parent+1;
+      while (end<result.length && result[end]!.indent>result[parent]!.indent) end++;
+      if (result[parent]!.kind==="line") {
+        const old=result[parent]!;
+        result[parent]={...old,kind:"group"};
+        // Preserve an existing plan when its first child is created.
+        if (old.months.some(n=>n!=null && n!==0)) {
+          result.splice(end++,0,{...old,id:"plan-"+old.id,label:"Основной план",indent:old.indent+1});
+        }
+      }
+      result.splice(end,0,{id:entry.id,label:entry.title,kind:"line",indent:result[parent]!.indent+1,
+        months:Array<number|null>(BUDGET_MONTHS.length).fill(null)});
+    }
+    ids.add(entry.id);
   }
+  missing.forEach(entry=>insert(entry));
   return result;
 }

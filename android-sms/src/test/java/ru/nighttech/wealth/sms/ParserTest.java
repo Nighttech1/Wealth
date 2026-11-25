@@ -10,6 +10,14 @@ public class ParserTest {
     assertNull(Parser.balance("С *1234 на *5678. Остаток 500 ₽"));
     assertEquals("gym",Parser.category("Оплата 800 ₽ фитнес-клуб",-80000));
  }
+ @Test public void tbankVariants(){
+    assertEquals("tbank",Parser.bank("Т-Банк"));
+    assertEquals("tbank",Parser.bank("Т‑Банк"));
+    assertNull(Parser.bank("Credit-Т-Банк"));
+    assertEquals(Long.valueOf(-35000),Parser.parse("Платёж 350 ₽ по карте *1234. Баланс 2000 ₽"));
+    assertEquals(Long.valueOf(50000),Parser.parse("Входящий перевод 500 RUB"));
+    assertNull(Parser.parse("Код для подтверждения. Платёж 350 ₽"));
+ }
  @Test public void spend(){assertEquals(Long.valueOf(-123450),Parser.parse("Оплата 1 234,50 руб. Баланс 3000 руб."));}
  @Test public void income(){assertEquals(Long.valueOf(50000),Parser.parse("Карта *1234. Зачисление 500 ₽"));}
  @Test public void privateOrAmbiguous(){for(String s:new String[]{"Код 000000 для оплаты 100 ₽","Отказ. Покупка 10 ₽","Покупка 50 ₽ комиссия 5 ₽","Остаток 20 руб.","Оплата 20 USD"})assertNull(Parser.parse(s));}

@@ -23,6 +23,7 @@ export interface BankCategoryMappingsDto {
 
 export const SUPPORTED_BANKS: Record<string, string> = {
   vtb: "ВТБ Онлайн",
+  tbank: "Т-Банк",
 };
 
 async function jsonFetch<T>(path: string, init?: RequestInit): Promise<T> {

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { announceFinanceChange } from "../../services/budgetCatalog";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Building2, RefreshCw } from "lucide-react";
 import {
   categoryMappingsApi,
@@ -21,16 +22,18 @@ export function BankCategoryMappingsPanel() {
   const [error, setError] = useState<string | null>(null);
   const [savingId, setSavingId] = useState<string | null>(null);
 
+  const currentRequest = useRef(0);
   const load = useCallback(async () => {
+    const request = ++currentRequest.current;
     setLoading(true);
     setError(null);
     try {
       const dto = await categoryMappingsApi.list(bank);
-      setData(dto);
+      if (request === currentRequest.current) setData(dto);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      if (request === currentRequest.current) setError(e instanceof Error ? e.message : String(e));
     } finally {
-      setLoading(false);
+      if (request === currentRequest.current) setLoading(false);
     }
   }, [bank]);
 
@@ -44,6 +47,7 @@ export function BankCategoryMappingsPanel() {
   );
 
   async function onMappingChange(item: BankCategoryMappingItem, lineId: string | null) {
+    if (!data || data.bank_key !== bank) return;
     setSavingId(item.id);
     try {
       await categoryMappingsApi.save({
@@ -51,6 +55,7 @@ export function BankCategoryMappingsPanel() {
         raw_bank_category: item.raw_bank_category,
         internal_budget_line_id: lineId,
       });
+      announceFinanceChange();
       await load();
     } catch (e) {
       alert(e instanceof Error ? e.message : String(e));
@@ -66,11 +71,10 @@ export function BankCategoryMappingsPanel() {
           <Building2 className="h-5 w-5 text-cyan-400" aria-hidden />
           <div>
             <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-400">
-              Маппинг категорий банков
+              Сопоставление категорий банков
             </h2>
             <p className="mt-1 text-sm text-slate-500">
-              Слева — категория из банка (после экспорта Tampermonkey), справа — строка бюджета
-              (доход или расход) в Wealth Symmetry.
+              Выбери строку бюджета для категории из SMS или выписки. Правило применяется к следующим операциям.
             </p>
           </div>
         </div>
@@ -87,6 +91,7 @@ export function BankCategoryMappingsPanel() {
       <label className="mt-6 block max-w-xs">
         <span className="text-xs font-medium uppercase tracking-wider text-slate-500">Банк</span>
         <select
+          disabled={savingId !== null}
           value={bank}
           onChange={(e) => setBank(e.target.value)}
           className="mt-2 w-full rounded-xl border border-slate-800 bg-slate-950/60 px-4 py-3 text-sm text-slate-200 focus:border-cyan-500/50 focus:outline-none"
@@ -109,12 +114,7 @@ export function BankCategoryMappingsPanel() {
       {!loading && !error && data && data.mappings.length === 0 && (
         <div className="mt-6 rounded-xl border border-slate-800 bg-slate-950/40 px-4 py-4 text-sm text-slate-500">
           <p>Пока нет категорий от {data.bank_label}.</p>
-          <ol className="mt-3 list-decimal space-y-1 pl-5">
-            <li>Установите Tampermonkey и скрипт `userscripts/vtb_ingest.user.js`</li>
-            <li>Откройте «История» на online.vtb.ru и прокрутите список операций</li>
-            <li>Нажмите «Экспорт в WS»</li>
-            <li>Вернитесь сюда и нажмите «Обновить»</li>
-          </ol>
+          <p>Категории появятся после импорта операций.</p>
         </div>
       )}
 
@@ -135,6 +135,7 @@ export function BankCategoryMappingsPanel() {
                 )}
               </div>
               <select
+                aria-label={"Статья для "+item.raw_bank_category}
                 value={item.internal_budget_line_id ?? ""}
                 disabled={savingId === item.id}
                 onChange={(e) =>

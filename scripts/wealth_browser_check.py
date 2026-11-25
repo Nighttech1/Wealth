@@ -48,21 +48,23 @@ def verify_asset_tables(page, width):
         ]
         tab.route("**/api/v1/director/tinvest/balances", lambda route: route.fulfill(json=data))
         tab.reload(wait_until="domcontentloaded")
-        category = tab.get_by_role("table", name="Позиции категории Тестовый портфель")
-        row = category.get_by_role("row").filter(has=tab.get_by_role("button", name="Первый актив", exact=True))
-        expect(row.get_by_label("Стоимость Первый актив")).to_be_visible()
+        category = tab.get_by_role("table", name="Позиции портфеля Тестовый портфель")
+        expect(category.get_by_role("rowheader", name=re.compile("Первый актив"))).to_be_visible()
+        expect(category.get_by_role("textbox")).to_have_count(0)
         card = tab.get_by_role("article").filter(has=category)
         card.get_by_text("Поиск и фильтры", exact=True).click()
         card.get_by_role("searchbox").fill("Второй")
         expect(category.locator("tbody tr")).to_have_count(1)
-        expect(category.get_by_role("rowheader", name="Второй актив")).to_be_visible()
-        bank = tab.get_by_role("region", name="Банковские счета", exact=True)
-        bank.get_by_text("Состав портфеля · 2", exact=True).click()
-        holdings = bank.get_by_role("table", name="Состав портфеля На машину", exact=True)
-        holdings.get_by_role("button", name="Количество").click()
-        expect(holdings.locator("tbody tr").first).to_contain_text("QA-A")
-        holdings.get_by_role("button", name="Количество").press("Enter")
-        expect(holdings.locator("tbody tr").first).to_contain_text("QA-B")
+        holdings = tab.get_by_role("table", name="Позиции портфеля На машину", exact=True)
+        expect(holdings).to_contain_text("QA-A")
+        expect(holdings).to_contain_text("QA-B")
+        assert holdings.evaluate("t=>t.parentElement.scrollWidth <= t.parentElement.clientWidth + 1")
+        dynamics = tab.get_by_role("table",name="Динамика по периодам")
+        account = dynamics.get_by_role("row").filter(has_text="На машину")
+        account.get_by_role("button").click()
+        group = dynamics.get_by_role("row").filter(has_text="Облигации")
+        group.get_by_role("button").click()
+        expect(dynamics.get_by_text("QA-B",exact=True)).to_be_visible()
 
 
 def select_budget_month(page, month):
@@ -190,28 +192,17 @@ def verify(context, width):
         expect(page.get_by_test_id("portfolio-total")).to_have_text(re.compile(r"50\s*000\s*₽"))
         expect(page.get_by_role("button",name=re.compile("Изменить цель .*ипотек",re.I)).first).to_be_attached()
         expect(page.get_by_role("button",name=re.compile("Изменить цель .*машин",re.I)).first).to_be_attached()
-        car=page.get_by_role("combobox",name=re.compile("Счёт цели .*машин",re.I)).first
-        with page.expect_response(lambda r:r.url.endswith("/goal-link") and r.request.method=="PUT") as linked_goal:
-            car.select_option("broker:qa-car")
-        assert linked_goal.value.ok
-        expect(car).to_have_value("broker:qa-car")
-        page.reload(wait_until="domcontentloaded")
-        expect(car).to_have_value("broker:qa-car")
-        with page.expect_response(lambda r:r.url.endswith("/goal-link") and r.request.method=="PUT") as automatic:
-            car.select_option("")
-        assert automatic.value.ok
+    expect(page.get_by_role("combobox",name=re.compile("Счёт цели"))).to_have_count(0)
     expect(page.get_by_role("region", name="Категории из подключённых счетов")).to_have_count(0)
     expect(bank.get_by_role("img",name=re.compile("Остатки по счетам"))).to_be_visible()
     expect(bank.get_by_role("combobox",name=re.compile("^Учёт "))).to_have_count(0)
-    details = page.get_by_test_id("capital-breakdown")
-    details.locator("summary").click()
-    expect(details.get_by_role("heading", name="Ручные оценки")).to_be_visible()
-    subtotals = details.locator("section > div > span").all_text_contents()
-    rubles = lambda value: int(re.sub(r"[^0-9-]", "", value.replace("−", "-")))
-    assert len(subtotals) == 2
-    assert abs(sum(map(rubles, subtotals)) - rubles(page.get_by_test_id("portfolio-total").inner_text())) <= 1
+    expect(page.get_by_test_id("capital-breakdown")).to_have_count(0)
+    expect(page.get_by_role("heading",name="Активы и пассивы")).to_be_visible()
+    expect(page.get_by_role("button",name="Добавить портфель",exact=True)).to_be_visible()
+    if LIVE:
+        print("T-Bank SMS present:", page.evaluate("""async()=>{const r=await fetch('/api/v1/director/sms/recent?bank=tbank');
+            if(!r.ok) throw Error('SMS history unavailable');return (await r.json()).items.length>0}"""))
     if not LIVE:
-        expect(details).to_contain_text(re.compile(r"50\s*000"))
         allocation = page.get_by_role("region", name="Распределение активов")
         bonds = allocation.locator("details").filter(has=page.locator("summary", has_text="Облигации"))
         expect(bonds.locator("summary")).to_contain_text(re.compile(r"30\s*000"))
@@ -465,25 +456,25 @@ def verify(context, width):
     if LIVE:
         nav.get_by_role("link", name="Настройки", exact=True).click()
         page.get_by_role("button", name="Финансы", exact=True).click()
-        editor = page.get_by_role("region", name="Категории операций и бюджета")
-        expect(editor.get_by_label("Название категории")).to_be_visible()
-        expect(editor.locator("option[value='food']")).to_be_attached()
+        expect(page.get_by_role("heading",name="Сопоставление категорий банков")).to_be_visible()
         nav.get_by_role("link", name="Операции").click()
     else:
-        nav.get_by_role("link",name="Настройки",exact=True).click()
-        page.get_by_role("button",name="Финансы",exact=True).click()
-        editor = page.get_by_role("region",name="Категории операций и бюджета")
+        nav.get_by_role("link",name="Бюджет",exact=True).click()
         category_name = f"Поездки QA {width}"
         renamed = f"Такси QA {width}"
-        editor.get_by_label("Название категории").fill(category_name)
-        with page.expect_response(lambda r: r.request.method=="POST" and r.url.endswith("/sms/categories")) as created:
-            editor.get_by_role("button",name="Добавить категорию").click()
+        table = page.get_by_role("table",name="Бюджет по статьям")
+        table.locator('[data-budget-row="expenses"]').get_by_title("Добавить подстроку").click()
+        page.get_by_label("Название новой статьи").fill(category_name)
+        with page.expect_response(lambda r:r.request.method=="POST" and r.url.endswith("/sms/categories")) as created:
+            page.get_by_role("button",name="Создать статью").click()
         assert created.value.ok
         line_id = created.value.json()["id"]
-        expect(editor.get_by_label("Категория",exact=True)).to_have_value(line_id)
-        editor.get_by_label("Название категории").fill(renamed)
-        with page.expect_response(lambda r: r.request.method=="PUT" and r.url.endswith("/categories/"+line_id)) as edited:
-            editor.get_by_role("button",name="Сохранить название").click()
+        row = table.locator(f'[data-budget-row="{line_id}"]')
+        expect(row).to_have_count(1)
+        row.get_by_text(category_name,exact=True).dblclick()
+        row.get_by_label("Название статьи").fill(renamed)
+        with page.expect_response(lambda r:r.request.method=="PUT" and r.url.endswith("/categories/"+line_id)) as edited:
+            row.get_by_label("Название статьи").press("Enter")
         assert edited.value.ok
         nav.get_by_role("link",name="Операции").click()
         op = page.get_by_role("listitem").filter(has=page.get_by_text("ВТБ",exact=True)).first.get_by_role("combobox")

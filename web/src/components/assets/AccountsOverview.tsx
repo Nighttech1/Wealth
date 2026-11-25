@@ -8,46 +8,6 @@ import { useAssetList } from "./AssetListTools";
 const colors = ["#51ddda", "#8fa8ff", "#ffc880", "#b49aea", "#a6d98b", "#ec94ac", "#88b9d2"];
 const number = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 6 });
 
-function PortfolioHoldings({ account, positions }: { account: string; positions: NonNullable<Balance["positions"]> }) {
-  const [sort, setSort] = useState<{ field: "name" | "quantity"; descending: boolean } | null>(null);
-  const ordered = [...positions];
-  if (sort) {
-    ordered.sort((a, b) => {
-      const difference = sort.field === "quantity" ? Number(a.quantity) - Number(b.quantity)
-        : (a.instrument || a.kind).localeCompare(b.instrument || b.kind, "ru");
-      return sort.descending ? -difference : difference;
-    });
-  }
-  function column(field: "name" | "quantity", label: string) {
-    const direction = sort?.field === field ? (sort.descending ? "descending" : "ascending") : "none";
-    return <th scope="col" aria-sort={direction} className={field === "name" ? "text-left" : "text-right"}>
-      <button type="button" className="whitespace-nowrap py-2 font-medium hover:text-cyan-300"
-        onClick={() => setSort({ field, descending: sort?.field === field ? !sort.descending : field === "quantity" })}>
-        {label}<span aria-hidden className="ml-1 text-slate-500">{direction === "none" ? "↕" : direction === "descending" ? "↓" : "↑"}</span>
-      </button>
-    </th>;
-  }
-  return <details className="ml-5 mt-2 text-sm">
-    <summary className="cursor-pointer text-cyan-300">Состав портфеля · {positions.length}</summary>
-    <div className="mt-2 min-w-0 overflow-x-auto">
-      <table aria-label={`Состав портфеля ${account}`} className="w-full text-xs tabular-nums">
-        <thead className="border-b border-slate-700 text-slate-400"><tr>
-          {column("name", "Инструмент")}{column("quantity", "Количество")}<th scope="col" className="pl-3 text-right font-medium">Цена за шт.</th>
-        </tr></thead>
-        <tbody className="divide-y divide-slate-800">
-          {ordered.map((p, i) => <tr key={i} className="hover:bg-slate-900/60">
-            <th scope="row" className="py-1.5 pr-2 text-left font-medium">{p.instrument || p.kind}</th>
-            <td className="whitespace-nowrap text-right">{number.format(Number(p.quantity))}</td>
-            <td className="whitespace-nowrap pl-3 text-right text-slate-300">
-              {p.price !== null && p.currency ? number.format(Number(p.price)) + " " + p.currency.toUpperCase() : "—"}
-            </td>
-          </tr>)}
-        </tbody>
-      </table>
-    </div>
-  </details>;
-}
-
 export function AccountsOverview({ sources, status }: { sources: Balance[]; status: string }) {
   const list = useAssetList();
   const reduced = useReducedMotion();
@@ -97,7 +57,6 @@ export function AccountsOverview({ sources, status }: { sources: Balance[]; stat
             <p className="col-start-2 text-xs text-slate-400">{s.origin === "broker" ? "Т-Инвестиции" : "Банковское SMS"} · {stamp(s.observed_at)} МСК{Date.now()-Date.parse(s.observed_at)>86400000 ? " · старше суток" : ""}</p>
             <span className="text-right text-xs text-slate-300">{s.asset_id === "@skip" ? "Исключён" : Number(s.amount) > 0 && positive ? number.format(Math.round(1000 * Number(s.amount) / positive) / 10) + "%" : "—"}</span>
           </div>
-          {!!s.positions?.length && <PortfolioHoldings account={s.name} positions={s.positions} />}
         </div>)}
         {!status && !rows.length && <p className="py-3">{sources.length ? "Нет счетов по фильтру." : "Пока нет подтверждённых остатков."}</p>}
         {!status && <p className="mt-3 text-xs text-slate-400">{[["vtb","ВТБ"],["tbank","Т-Банк"]].filter(([id])=>!sources.some(s=>s.origin===id)).map(([,name])=>name+" · нет остатка в SMS").join(" / ")}</p>}

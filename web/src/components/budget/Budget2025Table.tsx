@@ -39,14 +39,18 @@ export function Budget2025Table() {
     updateCell,
     applyAiRows,
     restoreRows,
-    addBudgetLine,
-    addBudgetSubLine,
+
     renameBudgetRow,
     removeBudgetRowById,
   } = useBudget();
   const { aiApiKey, aiApiBaseUrl, aiModel, aiTablePrompt } = useSettings();
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const undoSnapshot = useRef<typeof rows | null>(null);
+  const [parent,setParent] = useState<string|null>(null);
+  const [title,setTitle] = useState("");
+  const [saving,setSaving] = useState(false);
+  const [error,setError] = useState("");
+  const sectionFor = (id:string) => rows.slice(0,rows.findIndex(r=>r.id===id)+1).reverse().find(r=>r.kind==="section")?.id;
   const [canUndo, setCanUndo] = useState(false);
 
   const currentCtx = getCurrentBudgetContext();
@@ -114,6 +118,22 @@ export function Budget2025Table() {
         />
       </div>
 
+      {parent && <form className="glass-card flex flex-wrap items-end gap-3 p-4" onSubmit={async event=>{
+        event.preventDefault(); if (saving) return;
+        setSaving(true); setError("");
+        try {
+          await saveBudgetCategory(title.trim(),sectionFor(parent)==="income" ? "income" : "expense",undefined,false,parent);
+          setCollapsed(old=>{const next=new Set(old);next.delete(parent);return next;});
+          setParent(null);
+        } catch (err) {setError(err instanceof Error ? err.message : "Не удалось сохранить статью");}
+        finally {setSaving(false);}
+      }}>
+        <label className="grid gap-1 text-sm">Новая статья в «{rows.find(r=>r.id===parent)?.label}»
+          <input autoFocus required maxLength={100} aria-label="Название новой статьи" className="rounded bg-slate-900 p-2" value={title} onChange={e=>setTitle(e.target.value)} /></label>
+        <button disabled={saving || !title.trim()} className="rounded bg-cyan-800 px-4 py-2">Создать статью</button>
+        <button type="button" disabled={saving} onClick={()=>setParent(null)}>Отмена</button>
+        {error && <p role="alert">{error}</p>}
+      </form>}
       <div className="grid gap-6 lg:grid-cols-12">
         <DragScrollArea className="min-w-0 lg:col-span-8">
           <table role="table" aria-label="Бюджет по статьям" className="w-full min-w-[900px] border-collapse text-sm">
@@ -209,16 +229,12 @@ export function Budget2025Table() {
                         ) : (
                           <span className={labelClassName}>{row.label}</span>
                         )}
-                        {rowCanHaveSubLines(row) && (
+                        {rowCanHaveSubLines(row) && ["income","expenses"].includes(sectionFor(row.id) ?? "") && (
                           <button
                             type="button"
                             title="Добавить подстроку"
                             onClick={() => {
-                              if (row.kind === "section") {
-                                addBudgetLine(row.id, "Новая строка");
-                              } else {
-                                addBudgetSubLine(row.id, "Новая строка");
-                              }
+                              setParent(row.id); setTitle(""); setError("");
                             }}
                             className="ml-1 rounded p-0.5 text-slate-600 hover:text-cyan-400"
                           >

@@ -53,6 +53,7 @@ function rowClass(row: BuiltDynamicsRow): string {
 import { useAssetList } from "./AssetListTools";
 
 interface AssetDynamicsTableProps {
+  portfolioTree?:boolean;
   showAssistant?:boolean;
   categories?: AssetCategory[];
   onSnapshotsApplied?: (patch: import("../../utils/assetDynamicsSnapshots").SnapshotStore) => void;
@@ -63,6 +64,7 @@ interface AssetDynamicsTableProps {
 
 export function AssetDynamicsTable({
   categories: categoriesProp,
+  portfolioTree=false,
   showAssistant=true,
   onSnapshotsApplied,
   portfolioRevision = 0,
@@ -95,7 +97,7 @@ export function AssetDynamicsTable({
     () => currentMonthId,
   );
   const [expandedCategories, setExpandedCategories] = useState<Set<string>>(
-    () => new Set(categories.map((c) => c.id)),
+    () => new Set(portfolioTree ? [] : categories.map((c) => c.id)),
   );
   const [showProfitColumn, setShowProfitColumn] = useState(true);
   const [showProfitabilityColumn, setShowProfitabilityColumn] = useState(true);
@@ -111,6 +113,7 @@ export function AssetDynamicsTable({
   );
 
   useEffect(() => {
+    if (portfolioTree) return;
     setExpandedCategories((prev) => {
       const next = new Set(prev);
       for (const cat of categories) {
@@ -118,7 +121,7 @@ export function AssetDynamicsTable({
       }
       return next;
     });
-  }, [categories]);
+  }, [categories, portfolioTree]);
 
   useEffect(() => {
     if (columns.length === 0) return;
@@ -154,6 +157,41 @@ export function AssetDynamicsTable({
   };
 
   const selectedCol = columns.find((c) => c.id === selectedColumnId) ?? columns[0];
+  const value = (row:BuiltDynamicsRow) => selectedCol ? row.months[selectedCol.id] ?? 0 : 0;
+  function portfolioRows(): BuiltDynamicsRow[] {
+    const shown: BuiltDynamicsRow[] = [];
+    for (const p of categories) {
+      const root = rows.find(r=>r.kind==="category" && r.categoryId===p.id);
+      if (!root) continue;
+      const types = new Map<string,BuiltDynamicsRow[]>();
+      const kinds = new Map(p.items.map(i=>[i.id,i.assetKind ?? "Вид не определён"]));
+      for (const r of rows.filter(r=>r.kind==="asset" && r.categoryId===p.id)) {
+        const key = kinds.get(r.id)!;
+        if (!types.has(key)) types.set(key,[]);
+        types.get(key)!.push(r);
+      }
+      const children: BuiltDynamicsRow[] = [];
+      for (const [label, positions] of types) {
+        const id = JSON.stringify([p.id,label]);
+        const months: BuiltDynamicsRow["months"] = {};
+        for (const c of columns) {
+          const values = positions.map(r=>r.months[c.id]).filter((n):n is number=>typeof n==="number");
+          months[c.id]=values.length ? values.reduce((a,b)=>a+b,0) : null;
+        }
+        const group = {...root,id,categoryId:id,parentCategoryId:p.id,label,months};
+        const matches=list.rows(positions,r=>r.label,value);
+        if (list.rows([group],r=>r.label,value).length || matches.length) {
+          children.push(group);
+          if (expandedCategories.has(id)) children.push(...matches);
+        }
+      }
+      if (list.rows([root],r=>r.label,value).length || children.length) {
+        shown.push(root);
+        if (expandedCategories.has(p.id)) shown.push(...children);
+      }
+    }
+    return shown;
+  }
   const donutSlices = useMemo(
     () =>
       selectedCol
@@ -366,7 +404,7 @@ export function AssetDynamicsTable({
               )}
             </thead>
             <tbody>
-              {list.rows(rows.filter((_,i)=>isDynamicsRowVisible(rows,i,expandedCategories)),r=>r.label,r=>selectedCol?r.months[selectedCol.id]??0:0).map((row) => {
+              {(portfolioTree ? portfolioRows() : list.rows(rows.filter((_,i)=>isDynamicsRowVisible(rows,i,expandedCategories)),r=>r.label,r=>selectedCol?r.months[selectedCol.id]??0:0)).map((row) => {
 
                 const isCategory = row.kind === "category";
                 const isAsset = row.kind === "asset";
@@ -388,7 +426,7 @@ export function AssetDynamicsTable({
                             : "bg-slate-950/95 px-4 pl-10"
                       }`}
                     >
-                      <div className="flex items-center gap-1.5">
+                      <div className={portfolioTree && row.parentCategoryId ? "flex items-center gap-1.5 pl-4" : "flex items-center gap-1.5"}>
                         {isCategory && catId ? (
                           <button
                             type="button"

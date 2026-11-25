@@ -85,12 +85,26 @@ def receive(body: Event, authorization: str = Header(default="")):
             WHERE token_hash=%s RETURNING user_id""", (digest(authorization[7:]),)).fetchone()
         if not row:
             raise HTTPException(401, "Ключ отозван")
-        conn.execute("""INSERT INTO sms_events(user_id,event_id,bank,received_at,kopecks,budget_line_id)
-            VALUES(%s,%s,%s,%s,%s,%s) ON CONFLICT (user_id,event_id) DO UPDATE
-            SET budget_line_id=excluded.budget_line_id WHERE sms_events.budget_line_id IS NULL
-            AND excluded.budget_line_id IS NOT NULL AND sms_events.bank=excluded.bank
-            AND sms_events.kopecks=excluded.kopecks AND sms_events.received_at=excluded.received_at""",
-            (row[0],body.event_id,body.bank,body.received_at,body.kopecks,body.category))
+        from app.budget_categories_catalog import get_budget_category_title
+        owner = row[0]
+        fallback = body.category
+        raw = None
+        line = fallback
+        if fallback != "own-transfer":
+            label = get_budget_category_title(fallback) if fallback else None
+            raw = "SMS · " + (label or ("Прочие поступления" if body.kopecks > 0 else "Прочие списания"))
+            rule = conn.execute("""INSERT INTO bank_category_mapping(user_id,bank_key,raw_bank_category,internal_budget_line_id)
+                VALUES (%s,%s,%s,%s) ON CONFLICT(user_id,bank_key,raw_bank_category) DO UPDATE
+                SET raw_bank_category=excluded.raw_bank_category RETURNING internal_budget_line_id""",
+                (owner, body.bank, raw, fallback)).fetchone()
+            line = rule[0]
+        conn.execute("""INSERT INTO sms_events(user_id,event_id,bank,received_at,kopecks,budget_line_id,parser_key)
+            VALUES(%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (user_id,event_id) DO UPDATE
+            SET parser_key=excluded.parser_key,
+                budget_line_id=CASE WHEN sms_events.category_locked THEN sms_events.budget_line_id ELSE excluded.budget_line_id END
+            WHERE sms_events.bank=excluded.bank AND sms_events.kopecks=excluded.kopecks
+            AND sms_events.received_at=excluded.received_at""",
+            (owner,body.event_id,body.bank,body.received_at,body.kopecks,line,raw))
         if body.card_suffix:
             conn.execute("""UPDATE sms_events SET card_suffix=%s,balance_kopecks=%s
                 WHERE user_id=%s AND event_id=%s AND bank=%s AND received_at=%s AND kopecks=%s AND card_suffix IS NULL""",
@@ -122,6 +136,7 @@ class CategoryTitle(BaseModel):
 
 
 class CategoryCreate(CategoryTitle):
+    parent_id: str | None = Field(default=None, min_length=1,max_length=100)
     flow: BudgetFlow
     id: str | None = Field(default=None, max_length=64, pattern=r"^[a-z0-9][a-z0-9_-]*$")
 
@@ -138,7 +153,7 @@ def categories():
         }
 
 
-def save_category(line_id: str, title: str, new_flow: BudgetFlow | None):
+def save_category(line_id: str, title: str, new_flow: BudgetFlow | None, parent_id: str | None = None):
     owner = get_or_create_default_user_id()
     with db_connection() as conn:
         # Serialize catalog changes per owner, including collisions with built-in labels.
@@ -158,16 +173,16 @@ def save_category(line_id: str, title: str, new_flow: BudgetFlow | None):
                row["title"].casefold() == title.casefold() for row in catalog.values()):
             raise HTTPException(409, "Статья с таким названием уже существует")
         conn.execute(
-            """INSERT INTO public.owner_budget_categories(user_id,line_id,title,flow)
-               VALUES (%s,%s,%s,%s) ON CONFLICT (user_id,line_id)
-               DO UPDATE SET title=EXCLUDED.title""", (owner, line_id, title, flow),
+            """INSERT INTO public.owner_budget_categories(user_id,line_id,title,flow,parent_id)
+               VALUES (%s,%s,%s,%s,%s) ON CONFLICT (user_id,line_id)
+               DO UPDATE SET title=EXCLUDED.title""", (owner, line_id, title, flow, parent_id),
         )
     return {"id": line_id, "title": title, "flow": flow}
 
 
 @router.post("/categories", status_code=201)
 def create_category(body: CategoryCreate):
-    return save_category(body.id or f"line-{uuid4().hex}", body.title, body.flow)
+    return save_category(body.id or f"line-{uuid4().hex}", body.title, body.flow, body.parent_id)
 
 
 @router.put("/categories/{line_id}")
@@ -182,7 +197,7 @@ def choose_category(event_id: UUID, choice: CategoryChoice):
         entry = owner_budget_categories(conn, owner).get(choice.line_id)
         if entry is None and choice.line_id != "own-transfer":
             raise HTTPException(422, "Неизвестная статья бюджета")
-        updated = conn.execute("""UPDATE sms_events SET budget_line_id=%s
+        updated = conn.execute("""UPDATE sms_events SET budget_line_id=%s,category_locked=true
             WHERE user_id=%s AND event_id=%s AND (%s OR (kopecks > 0)=%s) RETURNING event_id""",
             (choice.line_id, owner, event_id, choice.line_id == "own-transfer", (entry or {}).get("flow") == "income")).fetchone()
         if not updated:

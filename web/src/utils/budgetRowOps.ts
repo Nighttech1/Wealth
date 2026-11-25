@@ -98,7 +98,7 @@ export function removeBudgetRow(rows: BudgetTableRow[], rowId: string): BudgetTa
     const startIndent = row.indent;
     while (end < rows.length) {
       const next = rows[end]!;
-      if ((next.kind === "group" || next.kind === "section") && next.indent <= startIndent) break;
+      if (next.indent <= startIndent) break;
       end++;
     }
   }

@@ -12,7 +12,7 @@ const kinds: [string, string, RegExp][] = [
   ["Деньги", "#38bdf8", /наличн|валют|деньги|денежн|^сч[её]т[аы]?$|^карта/],
   ["Акции", "#4ade80", /акци[ияйю]/],
   ["Облигации", "#a78bfa", /облигаци|^офз/],
-  ["Фонды", "#fbbf24", /фонд[ыа]?($| )|з?пиф|reit|etf/],
+  ["Паи фондов", "#fbbf24", /фонд[ыа]?($| )|з?пиф|reit|etf/],
   ["Автомобили", "#fb7185", /^(машин[аы]|авто(мобил[ьи])?)( |$)/],
   ["Яхты", "#22d3ee", /^(яхт[аы]|катер)/],
   ["Недвижимость", "#c084fc", /квартир|апартамент|земельн|недвижимость|гараж/],
@@ -23,7 +23,7 @@ const kinds: [string, string, RegExp][] = [
 
 export const manualAssetKinds = kinds.map(([name]) => name);
 
-function kindOf(label: string) {
+export function kindOf(label: string) {
   return kinds.find(([, , pattern]) => pattern.test(label.trim().toLocaleLowerCase("ru")));
 }
 

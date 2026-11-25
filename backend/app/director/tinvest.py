@@ -117,6 +117,7 @@ def sync(conn, owner, api, previous):
             price=security.get("currentPrice") or {}
             positions.append({
                 "instrument":security.get("ticker") or security.get("figi") or security.get("instrumentUid"),
+                "figi":security.get("figi"), "uid":security.get("instrumentUid"),
                 "kind":security.get("instrumentType",""), "quantity":str(money(security["quantity"])),
                 "price":str(money(price)) if price.get("currency") else None, "currency":price.get("currency"),
             })

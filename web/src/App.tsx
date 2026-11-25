@@ -14,7 +14,6 @@ import { SettingsDashboard } from "./components/SettingsDashboard";
 import { ScenarioProvider } from "./context/ScenarioContext";
 import { ScenariosCompareDashboard } from "./components/scenarios/ScenariosCompareDashboard";
 import { ComparisonWorkspacePage } from "./components/scenarios/ComparisonWorkspacePage";
-import { MarketToAssetsMigrator } from "./components/MarketToAssetsMigrator";
 import {
   loadAutoBackupInterval,
   runAutoBackupIfDue,
@@ -48,7 +47,6 @@ export default function App() {
       <BudgetProvider>
       <BrowserRouter>
         <AutoBackupRunner />
-        <MarketToAssetsMigrator />
         <Routes>
           <Route element={<AppLayout />}>
             <Route path="/" element={<AssetsDashboard showEmpty={false} />} />

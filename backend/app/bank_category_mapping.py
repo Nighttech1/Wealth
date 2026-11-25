@@ -172,6 +172,17 @@ def upsert_mapping(
             (user_id, bank_key, raw_bank_category.strip(), internal_budget_line_id),
         )
         row = cur.fetchone()
+    if raw_bank_category.startswith("SMS · "):
+        if internal_budget_line_id:
+            from app.budget_categories_catalog import BUDGET_CATEGORY_CATALOG
+            income = raw_bank_category in {"SMS · Прочие поступления", *(
+                "SMS · " + c["title"] for c in BUDGET_CATEGORY_CATALOG if c["flow"] == "income")}
+            target = owner_budget_categories(conn, user_id)[internal_budget_line_id]
+            if (target["flow"] == "income") != income:
+                raise ValueError("Выбери статью с тем же направлением операции")
+        conn.execute("""UPDATE sms_events SET budget_line_id=%s
+            WHERE user_id=%s AND bank=%s AND parser_key=%s AND NOT category_locked""",
+            (internal_budget_line_id, user_id, bank_key, raw_bank_category))
     if not row:
         raise RuntimeError("bank_category_mapping upsert failed")
     return BankCategoryMapping(**row)

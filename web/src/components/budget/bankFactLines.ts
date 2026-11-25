@@ -19,7 +19,7 @@ export function bankFactLines(rows: BudgetTableRow[], facts: FactRow[]) {
   for (const fact of facts) {
     const root = fact.incoming ? "income" : "expenses";
     add(root, fact.kopecks);
-    const index = fact.category ? byId.get(fact.category) : undefined;
+    const index = byId.get(fact.category ?? (fact.incoming ? "inc-unmapped" : "exp-unmapped"));
     if (index === undefined) {
       unmatched.push(fact);
       continue;

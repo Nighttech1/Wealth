@@ -25,7 +25,7 @@ export function EmptyState({ onAdd }: EmptyStateProps) {
         className="mt-8 inline-flex items-center gap-2 rounded-xl border border-cyan-500/50 bg-cyan-500/10 px-6 py-3 text-sm font-semibold text-cyan-300 transition hover:scale-[1.02] hover:border-cyan-400 hover:bg-cyan-500/20 hover:shadow-glow-sm focus:outline-none focus:ring-2 focus:ring-cyan-500/50 disabled:cursor-not-allowed disabled:opacity-40"
       >
         <Plus className="h-4 w-4" aria-hidden />
-        Добавить категорию
+        Добавить портфель
       </button>
     </section>
   );

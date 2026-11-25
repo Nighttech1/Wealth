@@ -112,3 +112,34 @@ def test_statement_mapping_uses_same_owner_catalog(client, db_user_id, monkeypat
         assert {(c.budget_line_id, c.budget_line_label, c.delta) for c in changes} == {
             (cat["id"], "Литература", 35), ("inc-unmapped", "Неразмеченный доход", 40),
         }
+
+
+def test_saved_sms_rule_routes_future_and_replayed_purchases(client, db_user_id, monkeypatch):
+    from app.routers import settings_router
+
+    password = "a-private-test-password"
+    monkeypatch.setenv("WEALTH_OWNER_PASSWORD", password)
+    for module in (sms, settings_router):
+        monkeypatch.setattr(module, "get_or_create_default_user_id", lambda: db_user_id)
+    owner = ("owner", password)
+    base = "/api/v1/director/sms"
+    category = client.post(base + "/categories", auth=owner, json={
+        "title": "Покупки для дома", "flow": "expense", "parent_id": "food",
+    }).json()["id"]
+    code = client.post(base + "/code", auth=owner).json()["reply"].split()[-1]
+    token = client.post(base + "/pair", json={"code": code}).json()["token"]
+    phone = {"Authorization": "Bearer " + token}
+    body = {"event_id": str(uuid4()), "bank": "tbank", "kopecks": -35000,
+            "category": "food", "received_at": "2026-11-20T12:00:00Z"}
+    assert client.post(base + "/events", json=body, headers=phone).is_success
+    mapping_api = "/api/v1/settings/category-mappings"
+    rules = client.get(mapping_api, params={"bank": "tbank"}, auth=owner).json()["mappings"]
+    raw = next(r["raw_bank_category"] for r in rules if r["internal_budget_line_id"] == "food")
+    assert client.post(mapping_api, auth=owner, json={
+        "bank_key": "tbank", "raw_bank_category": raw, "internal_budget_line_id": category,
+    }).is_success
+    second = dict(body, event_id=str(uuid4()), kopecks=-7500)
+    for message in (second, body, second):
+        assert client.post(base + "/events", json=message, headers=phone).is_success
+    facts = client.get(base + "/budget-fact", params={"month": "2026-11"}, auth=owner).json()["items"]
+    assert [(r["category"],r["kopecks"],r["count"]) for r in facts] == [(category,42500,2)]

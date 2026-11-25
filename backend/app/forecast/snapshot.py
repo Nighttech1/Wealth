@@ -49,7 +49,12 @@ def asset_rows(categories, bank):
                 used.add(matches[0])
         result.append(dict(name=source["name"], value=str(money(source["amount"])), origin=source["origin"]))
     for c in categories:
-        if c["id"] not in bank["confirmed_categories"] and template(c):
+        if c["id"] not in bank["confirmed_categories"] and (template(c) or
+            (c["id"] in {"акции","облигации","фондовый_рынок_прочее"} and c["items"] and
+             all(i["id"].startswith(c["id"] + "_") for i in c["items"]) and
+             any(s["origin"] == "broker" and s["asset_id"] != "@skip" for s in sources)) or any(
+            s["asset_id"] not in ("@skip", "@separate") and
+            (s["id"] == c["id"] or normalize(s["name"]) == normalize(c["title"])) for s in sources)):
             continue
         for i in c["items"]:
             if i["id"] not in used:

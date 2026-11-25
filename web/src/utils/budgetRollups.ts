@@ -16,7 +16,7 @@ function findGroupEnd(rows: BudgetTableRow[], startIdx: number): number {
   const startIndent = rows[startIdx]!.indent;
   for (let j = startIdx + 1; j < rows.length; j++) {
     const row = rows[j]!;
-    if ((row.kind === "group" || row.kind === "section") && row.indent <= startIndent) return j;
+    if (row.indent <= startIndent) return j;
   }
   return rows.length;
 }

@@ -5,7 +5,7 @@ import { formatRub } from "../../utils/format";
 import { matchesUnverifiedTemplate } from "../../utils/copyMarketCategoriesToAssets";
 import { useAssetList } from "./AssetListTools";
 
-type Position={instrument:string|null;kind:string;quantity:string;price:string|null;currency:string|null};
+type Position={figi?:string;uid?:string;instrument:string|null;kind:string;quantity:string;price:string|null;currency:string|null};
 export type Balance = { asset_classes?:Record<string,string>; purpose?:"mortgage"|"car"|null; positions?:Position[]; id:string; name:string; amount:number|string; origin:string; observed_at:string; asset_id:string|null; account_type:string|null };
 const endpoint = "/api/v1/director/tinvest/";
 export function useBalances() {
@@ -29,7 +29,7 @@ export function useBalances() {
   },[revision]);
   return {items,confirmed,status,refresh:()=>refresh(v=>v+1)};
 }
-const normalize=(s:string)=>s.toLocaleLowerCase("ru").replace(/ё/g,"е").replace(/[^а-яa-z0-9]/g,"");
+export const normalize=(s:string)=>s.toLocaleLowerCase("ru").replace(/ё/g,"е").replace(/[^а-яa-z0-9]/g,"");
 export function resolveBalances(items:Balance[], categories:AssetCategory[], confirmed:string[]=[]) {
   const manual=categories.flatMap(c=>c.items);
   const used=new Set(items.flatMap(s=>s.asset_id && manual.some(i=>i.id===s.asset_id) ? [s.asset_id] : []));
@@ -49,9 +49,16 @@ export function resolveBalances(items:Balance[], categories:AssetCategory[], con
     if(id && manual.some(i=>i.id===id)) { linked.set(id,source); used.add(id); }
     else separate.push(source);
   }
-  const pending=categories.filter(c=>!confirmed.includes(c.id) && matchesUnverifiedTemplate(c));
+  const pending=categories.filter(c=>!confirmed.includes(c.id) && (matchesUnverifiedTemplate(c) ||
+    (["акции","облигации","фондовый_рынок_прочее"].includes(c.id) && c.items.length>0 &&
+     c.items.every(i=>i.id.startsWith(c.id+"_")) && items.some(s=>s.origin==="broker" && s.asset_id!=="@skip"))));
   const valued=categories.map(c=>{
-    const entries=c.items.map(i=>linked.has(i.id)?{...i,valueRub:Number(linked.get(i.id)!.amount)}:i);
+    // The bank owns this account's aggregate and its holdings. A previously saved
+    // portfolio with that account's identity is a second view of the same money.
+    const mirrorsAccount = !confirmed.includes(c.id) && items.some(s => s.asset_id !== "@skip" && s.asset_id !== "@separate" &&
+      (c.id === s.id || normalize(c.title) === normalize(s.name)));
+    const entries=c.items.filter(i => linked.has(i.id) || !mirrorsAccount).map(i=>linked.has(i.id)?{...i,valueRub:Number(linked.get(i.id)!.amount)}:i);
+    if (mirrorsAccount) return {...c, items:entries, totalRub:entries.reduce((sum,i)=>sum+i.valueRub,0)};
     if(pending.some(v=>v.id===c.id)) {
       const verified=entries.filter(i=>linked.has(i.id));
       return {...c,items:verified,totalRub:verified.reduce((sum,i)=>sum+i.valueRub,0)};
@@ -99,7 +106,7 @@ export function BankAccountSettings() {
     {!status && <p className="text-xs text-slate-400">{[["vtb","ВТБ"],["tbank","Т-Банк"]].filter(([bank])=>!sources.some(s=>s.origin===bank)).map(([,label])=>label+" · нет остатка в SMS").join(" / ")}</p>}
     {pendingCategories.length>0 && <section className="rounded-lg border border-amber-700/50 p-3">
       <h3 className="font-semibold text-amber-200">Проверить старые оценки</h3>
-      <p className="text-sm text-slate-300">Эти позиции совпадают со старым примером. Чтобы включить ручную оценку в итог, подтверди количество и сумму.</p>
+      <p className="text-sm text-slate-300">Здесь сохранены примеры и прежние копии финансового рынка. Подтверди только самостоятельные активы, которые нужно прибавить к подключённым счетам.</p>
       {pendingCategories.map(c=><details key={c.id} className="my-2"><summary className="cursor-pointer">{c.title} · {formatRub(c.totalRub)}</summary>
         <ul className="py-2 text-sm">{c.items.map(i=><li key={i.id}>{i.name} · {formatRub(i.valueRub)}</li>)}</ul>
         <button type="button" className="rounded-lg border border-slate-600 p-2 text-sm" disabled={pending} onClick={()=>void link("template:"+c.id,"@separate")}>Подтвердить оценку</button>

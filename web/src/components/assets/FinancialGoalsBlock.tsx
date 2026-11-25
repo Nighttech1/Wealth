@@ -11,23 +11,12 @@ import { GoalModal } from "./GoalModal";
 
 import { goalPurpose, goalSource, stamp, type Balance } from "./BankBalances";
 
-export function FinancialGoalsBlock({sources=[],refresh}:{sources?:Balance[];refresh?:()=>void}) {
+export function FinancialGoalsBlock({sources=[]}:{sources?:Balance[];refresh?:()=>void}) {
   const { goals, addGoal, updateGoal } = usePortfolio();
   const [selectedGoal, setSelectedGoal] = useState<FinancialGoal | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingGoal, setEditingGoal] = useState<FinancialGoal | null>(null);
 
-  const [saving,setSaving]=useState(false);
-  const [linkError,setLinkError]=useState("");
-  async function bindGoal(title:string,source_id:string) {
-    setSaving(true);setLinkError("");
-    try {
-      const res=await fetch("/api/v1/director/tinvest/goal-link",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({purpose:goalPurpose(title),source_id})});
-      if(!res.ok) throw Error(res.status===409?"Этот счёт уже выбран для другой цели.":"Не удалось сохранить привязку.");
-      refresh?.();
-    } catch(e) {setLinkError(e instanceof Error?e.message:"Ошибка связи.");}
-    finally {setSaving(false);}
-  }
   const displayed=[...goals];
   for(const [key,title] of [["mortgage","Ипотека"],["car","На машину"]]) {
     if(sources.some(s=>s.origin==="broker") && !displayed.some(g=>goalPurpose(g.title)===key))
@@ -64,7 +53,6 @@ export function FinancialGoalsBlock({sources=[],refresh}:{sources?:Balance[];ref
           </div>
           <GreenFab label="Добавить цель" onClick={openCreate} />
         </div>
-        {linkError && <p role="alert">{linkError}</p>}
         <DragScrollArea
           axis="x"
           className="-mx-1 flex gap-3 overflow-x-auto overflow-y-visible px-1 py-4"
@@ -119,15 +107,7 @@ export function FinancialGoalsBlock({sources=[],refresh}:{sources?:Balance[];ref
                     );
                   })()}
                 </button>
-                {goalPurpose(goal.title) && sources.some(s=>s.origin==="broker") && <label className="block px-5 pb-3 text-xs text-slate-400">
-                  Счёт цели
-                  <select aria-label={"Счёт цели "+goal.title} disabled={saving} value={source?.purpose?source.id:""} onChange={e=>void bindGoal(goal.title,e.target.value)}
-                    className="mt-1 block min-h-9 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-2 text-slate-200">
-                    <option value="">{source && !source.purpose?"Авто · "+source.name:"Выбрать автоматически"}</option>
-                    {sources.filter(s=>s.origin==="broker").map(s=><option key={s.id} value={s.id}>{s.name} · …{s.id.slice(-4)}</option>)}
-                  </select>
-                  {!source && <span>Выбери счёт, с которого брать остаток.</span>}
-                </label>}
+
               </div>
             );
           })}
