@@ -22,15 +22,19 @@ def verify_asset_tables(page, width):
                                      viewport={"width": width, "height": 844 if width < 768 else 900},
                                      ignore_https_errors=True) as isolated:
         tab = isolated.new_page()
-        tab.add_init_script("""localStorage.setItem("finance-portfolio", JSON.stringify({
+        tab.route("**/api/v1/sync/state", lambda route: route.fulfill(json={"keys": {}, "updated_at": None})
+                  if route.request.method == "GET" else route.abort())
+        tab.goto(SITE, wait_until="domcontentloaded")
+        expect(tab.get_by_role("region", name="Банковские счета", exact=True)).to_be_visible()
+        # Seed after the normal first-open migration has initialized this browser.
+        tab.evaluate("""() => localStorage.setItem("finance-visible-categories", JSON.stringify(["qa-table"]))""")
+        tab.evaluate("""() => localStorage.setItem("finance-portfolio", JSON.stringify({
           netWorthRub: 900, changePercent: 0, currency: "RUB", categories: [{ id: "qa-table", title: "Тестовый портфель",
             color: "#22d3ee", totalRub: 900, items: [
               { id: "qa-first", name: "Первый актив", valueRub: 300, metric: "" },
               { id: "qa-second", name: "Второй актив", valueRub: 600, metric: "" }
             ] }]
         }))""")
-        tab.route("**/api/v1/sync/state", lambda route: route.fulfill(json={"keys": {}, "updated_at": None})
-                  if route.request.method == "GET" else route.abort())
 
         data = page.evaluate("""async () => {
           const r = await fetch('/api/v1/director/tinvest/balances', {cache:'no-store'});
@@ -43,7 +47,7 @@ def verify_asset_tables(page, width):
             {"instrument": "QA-A", "kind": "share", "quantity": "10", "price": "1000", "currency": "rub"},
         ]
         tab.route("**/api/v1/director/tinvest/balances", lambda route: route.fulfill(json=data))
-        tab.goto(SITE, wait_until="domcontentloaded")
+        tab.reload(wait_until="domcontentloaded")
         category = tab.get_by_role("table", name="Позиции категории Тестовый портфель")
         row = category.get_by_role("row").filter(has=tab.get_by_role("button", name="Первый актив", exact=True))
         expect(row.get_by_label("Стоимость Первый актив")).to_be_visible()
@@ -414,7 +418,14 @@ def verify(context, width):
     elif history.is_visible():
         expect(category.first).to_be_visible()
         print("Newest SMS category:", "assigned" if category.first.input_value() else "pending")
-    if not LIVE:
+    if LIVE:
+        nav.get_by_role("link", name="Настройки", exact=True).click()
+        page.get_by_role("button", name="Финансы", exact=True).click()
+        editor = page.get_by_role("region", name="Категории операций и бюджета")
+        expect(editor.get_by_label("Название категории")).to_be_visible()
+        expect(editor.locator("option[value='food']")).to_be_attached()
+        nav.get_by_role("link", name="Операции").click()
+    else:
         nav.get_by_role("link",name="Настройки",exact=True).click()
         page.get_by_role("button",name="Финансы",exact=True).click()
         editor = page.get_by_role("region",name="Категории операций и бюджета")
