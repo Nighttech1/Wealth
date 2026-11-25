@@ -65,6 +65,14 @@ def verify_asset_tables(page, width):
         expect(holdings.locator("tbody tr").first).to_contain_text("QA-B")
 
 
+def select_budget_month(page, month):
+    picker = page.get_by_role("combobox", name="Месяц бюджета")
+    if picker.is_visible():
+        picker.select_option(label=month)
+    else:
+        page.get_by_role("button", name=f"Месяц {month}", exact=True).click()
+
+
 def verify(context, width):
     page = context.new_page()
     page.set_default_timeout(25000)
@@ -299,7 +307,7 @@ def verify(context, width):
         expect(row.locator("td").nth(1)).to_have_text(page.evaluate("(v)=>(v/100).toLocaleString('ru-RU')", kopecks))
     print("Monthly SMS history and displayed budget categories reconciled", width)
 
-    page.get_by_role("button", name="Месяц Октябрь", exact=True).click()
+    select_budget_month(page, "Октябрь")
     expect(fact.get_by_role("heading")).to_contain_text("Октябрь")
     if not LIVE and "month=2026-" in paid.value.url:
         print("Selected fixture month", fact.get_by_role("heading").inner_text(), "budget tables", page.locator('table[aria-label="Бюджет по статьям"]').count())
@@ -312,7 +320,7 @@ def verify(context, width):
         expect(october.get_by_role("listitem")).to_have_count(1)
         expect(october.get_by_role("combobox")).to_have_value("medicine")
         nav.get_by_role("link",name="Бюджет",exact=True).click()
-    page.get_by_role("button", name="Месяц Ноябрь", exact=True).click()
+    select_budget_month(page, "Ноябрь")
     expect(fact.get_by_role("heading")).to_contain_text("Ноябрь")
     if not LIVE and "month=2026-11" in paid.value.url:
         table = page.get_by_role("table",name="Бюджет по статьям")
@@ -447,7 +455,7 @@ def verify(context, width):
             op.select_option(label=renamed)
         assert moved.value.ok
         nav.get_by_role("link",name="Бюджет",exact=True).click()
-        page.get_by_role("button",name="Месяц Ноябрь",exact=True).click()
+        select_budget_month(page, "Ноябрь")
         table = page.get_by_role("table",name="Бюджет по статьям")
         target = table.get_by_role("row").filter(has_text=renamed)
         amount = target.get_by_role("link",name="350",exact=True)

@@ -101,6 +101,11 @@ export function Budget2025Table() {
           Двойной клик по названию — переименовать. «+» у строки — подстрока; суммы родителя считаются
           автоматически. Нажмите месяц в шапке — справа донаты.
         </p>
+        <label className="flex items-center gap-2 text-sm text-slate-300 lg:hidden">Месяц бюджета
+          <select value={selectedMonthIndex} onChange={event => handleMonthClick(Number(event.target.value))} className="rounded-lg border border-slate-700 bg-slate-950 p-2">
+            {BUDGET_MONTHS.map((month, index) => <option key={month} value={index}>{month}</option>)}
+          </select>
+        </label>
         <YearStepper
           year={selectedYear}
           onYearChange={handleYearChange}
@@ -110,11 +115,11 @@ export function Budget2025Table() {
       </div>
 
       <div className="grid gap-6 lg:grid-cols-12">
-        <DragScrollArea className="lg:col-span-8">
+        <DragScrollArea className="min-w-0 lg:col-span-8">
           <table role="table" aria-label="Бюджет по статьям" className="w-full min-w-[900px] border-collapse text-sm">
             <thead>
               <tr className="border-b border-slate-800">
-                <th className="sticky left-0 z-10 bg-slate-950 px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <th className="lg:sticky lg:left-0 z-10 bg-slate-950 px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">
                   Статья
                 </th>
                 {hasFactColumn && <th scope="col" aria-label={`Факт по банкам · ${BUDGET_MONTHS[selectedMonthIndex]}`} className="min-w-28 px-2 text-right text-xs text-cyan-200">
@@ -169,7 +174,7 @@ export function Budget2025Table() {
                   >
                     <td
                         data-no-drag-scroll
-                        className={`sticky left-0 z-10 cursor-text bg-slate-950 px-3 py-1.5 ${
+                        className={`lg:sticky lg:left-0 z-10 cursor-text bg-slate-950 px-3 py-1.5 ${
                         row.highlight ? "bg-cyan-500/5" : ""
                       }`}
                       style={{ paddingLeft: `${12 + row.indent * 16}px` }}
@@ -265,7 +270,7 @@ export function Budget2025Table() {
                 );
               })}
               {hasFactColumn && categoryFact.unmatched.map(entry => <tr key={(entry.category ?? "unknown") + entry.incoming}>
-                <td className="sticky left-0 bg-slate-950 px-3 py-1">
+                <td className="lg:sticky lg:left-0 bg-slate-950 px-3 py-1">
                   <a className="text-cyan-300 underline" href={operationHistoryUrl(monthKey, entry.incoming, entry.category)}>
                     {entry.name} · {entry.incoming ? "доход" : "расход"}
                   </a>
