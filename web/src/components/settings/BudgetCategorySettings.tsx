@@ -31,10 +31,10 @@ export function BudgetCategorySettings() {
       } catch (err) { setMessage(err instanceof Error ? err.message : "Ошибка сохранения"); }
       finally { setBusy(false); }
     }}>
-      <label className="space-y-1 text-sm">Направление<select className={control} value={flow} onChange={e => {
+      <label className="space-y-1 text-sm">Направление<select aria-label="Направление" className={control} value={flow} onChange={e => {
         setFlow(e.target.value as BudgetCategory["flow"]); setId(""); setTitle(""); setMessage("");
       }}><option value="expense">Расходы</option><option value="income">Доходы</option></select></label>
-      <label className="space-y-1 text-sm">Категория<select className={control} value={id} onChange={e => {
+      <label className="space-y-1 text-sm">Категория<select aria-label="Категория" className={control} value={id} onChange={e => {
         setId(e.target.value); setTitle(options.find(c => c.id === e.target.value)?.title ?? ""); setMessage("");
       }}><option value="">Добавить новую категорию</option>{options.map(c => <option key={c.id} value={c.id}>{c.title}</option>)}</select></label>
       <label className="space-y-1 text-sm">Название категории<input required maxLength={100} className={control} value={title} onChange={e => setTitle(e.target.value)} /></label>
