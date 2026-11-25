@@ -31,7 +31,8 @@ export function AssetCategoryCard({ category, widgetId, linked }: AssetCategoryC
     updateCategory,
   } = usePortfolio();
   const layout = getWidgetLayout(widgetId);
-  const list=useAssetList();
+  const list = useAssetList();
+  const visibleItems = list.rows(category.items, item => item.name, item => item.valueRub);
   const [addOpen, setAddOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [selectedItem, setSelectedItem] = useState<AssetItem | null>(null);
@@ -104,56 +105,60 @@ export function AssetCategoryCard({ category, widgetId, linked }: AssetCategoryC
           </div>
         )}
 
-        <div role="list" className="divide-y divide-slate-700/60">
-          {list.rows(category.items,i=>i.name,i=>i.valueRub).map((item) => {
-            const Icon = item.icon;
-            return (
-              <div key={item.id} role="listitem" className="relative flex shrink-0 gap-1 py-1">
-                <div
-                  className="flex min-w-0 flex-1 items-start gap-3 rounded-xl border border-slate-800/60 bg-slate-950/40 p-3 text-left transition hover:border-cyan-500/40 hover:bg-slate-900/60"
-                >
-                  <span
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-700/80 bg-slate-900/80 text-cyan-400"
-                    style={{ boxShadow: `0 0 10px ${category.color}22` }}
-                  >
-                    <Icon className="h-4 w-4" aria-hidden />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <button type="button" onClick={() => setSelectedItem(item)} className="min-h-9 text-left font-medium text-slate-100 underline decoration-slate-600 underline-offset-4 hover:text-cyan-300">{item.name}</button>
-                    <div>
-                      {linked.has(item.id) ? <p className="text-sm text-cyan-300">{formatRub(item.valueRub)} · {stamp(linked.get(item.id)!.observed_at)}</p> : <MoneyInput
+        <div className="min-w-0 overflow-x-auto">
+          <table aria-label={`Позиции категории ${category.title}`} className="w-full border-collapse text-sm tabular-nums">
+            <thead className="border-y border-slate-700/70 text-xs text-slate-400">
+              <tr>
+                <th scope="col" className="py-2 pr-3 text-left font-medium">Актив</th>
+                <th scope="col" className="px-2 text-right font-medium">Стоимость, ₽</th>
+                <th scope="col" className="px-2 text-right font-medium">Доля</th>
+                <th scope="col" className="px-2 text-left font-medium">Оценка</th>
+                <th scope="col"><span className="sr-only">Действия</span></th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-800">
+              {visibleItems.map(item => {
+                const balance = linked.get(item.id);
+                return (
+                  <tr key={item.id} className="hover:bg-slate-900/60 focus-within:bg-slate-900/60">
+                    <th scope="row" className="min-w-28 py-1 pr-2 text-left font-medium">
+                      <button type="button" onClick={() => setSelectedItem(item)} className="min-h-8 text-left text-slate-100 underline decoration-slate-700 underline-offset-4 hover:text-cyan-300">
+                        {item.name}
+                      </button>
+                    </th>
+                    <td className="whitespace-nowrap px-2 py-1 text-right font-mono text-cyan-300">
+                      {balance ? formatRub(item.valueRub) : <MoneyInput
                         value={item.valueRub || ""}
-                        onValueChange={(n) => updateAssetValues({ [item.id]: n })}
-                        className="mt-0.5 w-full max-w-[9rem] rounded-md border border-slate-700/80 bg-slate-950/80 px-2 py-0.5 font-mono text-sm text-cyan-400/90"
+                        onValueChange={value => updateAssetValues({ [item.id]: value })}
+                        className="w-28 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-right text-sm"
                         aria-label={`Стоимость ${item.name}`}
                       />}
-                    </div>
-                  </div>
-                </div>
-                <div className="flex w-[4.5rem] shrink-0 flex-col items-end">
-                  <button
-                    type="button"
-                    data-no-drag-scroll
-                    onClick={() => handleDeleteAsset(item)}
-                    className="rounded-md p-1 text-slate-500 transition hover:bg-rose-500/15 hover:text-rose-400"
-                    aria-label={`Удалить ${item.name}`}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                  {!linked.has(item.id) && <span className="text-right text-xs text-slate-400">Ручная оценка</span>}
-                  {category.totalRub > 0 && <span className="text-xs tabular-nums text-slate-300">{(100 * item.valueRub / category.totalRub).toLocaleString("ru-RU",{maximumFractionDigits:1})}%</span>}
-                  <AssetItemSideMetrics item={item} />
-                </div>
-              </div>
-            );
-          })}
-          {category.items.length === 0 && (
-            <p className="py-6 text-center text-xs text-slate-600">Нет активов — нажмите +</p>
-          )}
+                    </td>
+                    <td className="whitespace-nowrap px-2 text-right text-xs text-slate-300">
+                      {category.totalRub > 0 ? (100 * item.valueRub / category.totalRub).toLocaleString("ru-RU", { maximumFractionDigits: 1 }) + "%" : "—"}
+                    </td>
+                    <td className="px-2 py-1 text-xs text-slate-400">
+                      {balance ? <time dateTime={balance.observed_at}>{stamp(balance.observed_at)}</time> : "Ручная оценка"}
+                      <AssetItemSideMetrics item={item} />
+                    </td>
+                    <td className="text-right">
+                      <button type="button" data-no-drag-scroll onClick={() => handleDeleteAsset(item)}
+                        className="rounded p-2 text-slate-500 hover:bg-rose-500/15 hover:text-rose-400" aria-label={`Удалить ${item.name}`}>
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+              {!visibleItems.length && <tr><td colSpan={5} className="py-5 text-center text-xs text-slate-400">
+                {category.items.length ? "Нет активов по фильтру." : "Нет активов — нажмите +"}
+              </td></tr>}
+            </tbody>
+          </table>
         </div>
       </article>
       <AddAssetModal open={addOpen} category={category} onClose={() => setAddOpen(false)} />
-      <AssetDetailModal
+      <AssetDetailModal editableKind={!!selectedItem && !linked.has(selectedItem.id)}
         item={selectedItem}
         category={category}
         onClose={() => setSelectedItem(null)}

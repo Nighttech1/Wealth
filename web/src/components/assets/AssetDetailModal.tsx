@@ -33,7 +33,10 @@ import { loadAssetDetail, saveAssetDetail } from "../../utils/assetDetailStore";
 import { markUserDataInitialized } from "../../services/appBackup";
 import { normalizePortfolioRowsFromStorage } from "../../utils/portfolioGranularity";
 
+import { manualAssetKinds } from "./allocationByAssetType";
+
 interface AssetDetailModalProps {
+  editableKind?: boolean;
   item: AssetItem | null;
   category: AssetCategory | null;
   onClose: () => void;
@@ -79,11 +82,12 @@ function ChartRangePicker({
 
 export function AssetDetailModal({
   item,
+  editableKind = false,
   category,
   onClose,
   updateAssetValues: updateAssetValuesProp,
 }: AssetDetailModalProps) {
-  const { updateAssetValues: updateAssetsPortfolio, touchAssetDetails } = usePortfolio();
+  const { updateAssetValues: updateAssetsPortfolio, setAssetKind, portfolio, touchAssetDetails } = usePortfolio();
   const updateAssetValues = updateAssetValuesProp ?? updateAssetsPortfolio;
   const { showMetricHints, getYearFinancialParams } = useSettings();
   const [tab, setTab] = useState<TabId>("data");
@@ -209,6 +213,11 @@ export function AssetDetailModal({
         <div className="flex shrink-0 items-center justify-between border-b border-slate-800 px-4 py-3 sm:px-6">
           <div className="min-w-0 pr-4">
             <p className="text-xs text-slate-500">{category.title}</p>
+            {editableKind && <label className="text-xs text-slate-400">Вид актива
+              <select className="ml-2 rounded bg-slate-950 p-1" value={portfolio.categories.find(c => c.id === category.id)?.items.find(i => i.id === item.id)?.assetKind ?? ""}
+                onChange={e => setAssetKind(category.id, item.id, e.target.value)}>
+                <option value="">Определить по названию</option>{manualAssetKinds.map(name => <option key={name}>{name}</option>)}
+              </select></label>}
             <h2 className="truncate text-xl font-bold text-white sm:text-2xl">{item.name}</h2>
           </div>
           <button type="button" onClick={onClose} className="shrink-0 rounded-lg p-2 text-slate-500 hover:text-cyan-400">

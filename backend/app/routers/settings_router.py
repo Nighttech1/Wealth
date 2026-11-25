@@ -4,12 +4,11 @@ from app.bank_category_mapping import (
     BankCategoryMapping,
     BankCategoryMappingCreate,
     BankCategoryMappingsOut,
-    list_budget_category_options,
     list_mappings_for_bank,
     upsert_mapping,
 )
 from app.bank_constants import SUPPORTED_BANKS
-from app.budget_categories_catalog import list_budget_categories
+from app.budget_categories_catalog import owner_budget_categories
 from app.db import db_connection
 from app.user_context import get_or_create_default_user_id
 
@@ -28,18 +27,21 @@ def get_category_mappings(
         )
     user_id = get_or_create_default_user_id()
     with db_connection() as conn:
-        mappings = list_mappings_for_bank(conn, user_id, bank_key)
+        catalog = owner_budget_categories(conn, user_id)
+        mappings = list_mappings_for_bank(conn, user_id, bank_key, catalog)
     return BankCategoryMappingsOut(
         bank_key=bank_key,
         bank_label=SUPPORTED_BANKS[bank_key],
         mappings=mappings,
-        budget_categories=list_budget_category_options(),
+        budget_categories=list(catalog.values()),
     )
 
 
 @router.get("/budget-categories")
 def get_budget_categories() -> dict:
-    return {"categories": list_budget_categories()}
+    owner = get_or_create_default_user_id()
+    with db_connection() as conn:
+        return {"categories": list(owner_budget_categories(conn, owner).values())}
 
 
 @router.post("/category-mappings", response_model=BankCategoryMapping)

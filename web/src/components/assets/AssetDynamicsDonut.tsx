@@ -51,21 +51,21 @@ export function AssetDynamicsDonut({ slices, columnLabel }: AssetDynamicsDonutPr
             </PieChart>
           </ResponsiveContainer>
         </div>
-        <ul className="mt-3 max-h-40 space-y-1.5 overflow-y-auto pr-1">
+        <ul aria-label="Состав распределения" className="mt-3 grid min-w-0 gap-x-4" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 15rem), 1fr))" }}>
           {chartData.map((slice) => (
             <li
               key={slice.name}
-              className="flex items-center justify-between gap-2 text-xs"
+              className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 border-t border-slate-800/80 py-2 text-xs"
             >
-              <span className="flex min-w-0 items-center gap-2 text-slate-400">
+              <span className="flex min-w-0 items-baseline gap-2 text-slate-200">
                 <span
                   className="h-2 w-2 shrink-0 rounded-full"
                   style={{ backgroundColor: slice.color }}
                 />
-                <span className="truncate">{slice.name}</span>
+                <span className="break-words [overflow-wrap:anywhere]">{slice.name}</span>
               </span>
-              <span className="shrink-0 font-mono text-cyan-400/90">
-                {slice.percent}% · {formatRub(slice.value)}
+              <span className="ml-auto flex flex-wrap justify-end gap-x-2 tabular-nums text-slate-400">
+                <span>{slice.percent}%</span><strong className="whitespace-nowrap font-medium text-cyan-300">{formatRub(slice.value)}</strong>
               </span>
             </li>
           ))}

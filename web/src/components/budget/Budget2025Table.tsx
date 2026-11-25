@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, Plus, Trash2 } from "lucide-react";
 import { BUDGET_MONTHS } from "../../data/budget2025";
 import { useBudget } from "../../context/BudgetContext";
+import { saveBudgetCategory } from "../../services/budgetCatalog";
 import { useSettings } from "../../context/SettingsContext";
 import { askBudgetAi } from "../../services/aiAssistant";
 import { getCurrentBudgetContext } from "../../utils/budgetMonth";
@@ -29,7 +30,7 @@ import { budgetMonthKey, useOperationFact } from "./useOperationFact";
 
 export function Budget2025Table() {
   const {
-    years,
+    catalog, years,
     selectedYear,
     setSelectedYear,
     selectedMonthIndex,
@@ -194,7 +195,11 @@ export function Budget2025Table() {
                           <EditableBudgetLabel
                             row={row}
                             className={labelClassName}
-                            onRename={renameBudgetRow}
+                            onRename={(id, label) => {
+                              const linked = catalog.find(entry => entry.id === id);
+                              if (linked) void saveBudgetCategory(label, linked.flow, id, true).catch(err => window.alert(err.message));
+                              else renameBudgetRow(id, label);
+                            }}
                           />
                         ) : (
                           <span className={labelClassName}>{row.label}</span>
@@ -215,7 +220,7 @@ export function Budget2025Table() {
                             <Plus className="h-3.5 w-3.5" />
                           </button>
                         )}
-                        {row.kind !== "section" && (
+                        {row.kind !== "section" && !catalog.some(entry => entry.id === row.id) && (
                           <button
                             type="button"
                             title="Удалить"

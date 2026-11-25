@@ -27,3 +27,18 @@ describe("capital from bank balances and manual valuations", () => {
     expect(result.total).toBe(manual.items[1]!.valueRub + 150);
   });
 });
+
+import { allocationByAssetType } from "./allocationByAssetType";
+
+it("combines cash across brokers and banks and breaks down linked portfolios once", () => {
+  const [base] = mockPortfolio.categories;
+  const item = base!.items[0]!;
+  const manual = { ...base!, title: "Семейный портфель", items: [
+    { ...item, name: "ИИС", id: "iis" }, { ...item, name: "Яхта", id: "boat", valueRub: 300 },
+  ] };
+  const broker = {...account("A", 100, "iis"), asset_classes: { bonds: "80", currency: "20" }};
+  const result = resolveBalances([broker, {...account("B", 30), origin:"vtb"}], [manual]);
+  const groups = allocationByAssetType(result.valued, result.linked, result.separate);
+  expect(Object.fromEntries(groups.map(g => [g.title, g.totalRub]))).toEqual({ Яхты:300, Облигации:80, Деньги:50 });
+  expect(groups.reduce((sum, g) => sum + g.totalRub, 0)).toBe(result.total);
+});

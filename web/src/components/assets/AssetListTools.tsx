@@ -12,13 +12,16 @@ export function useAssetList() {
       order === "asc" ? value(a)-value(b) : value(b)-value(a));
     return list;
   }
-  const controls = <details className="my-2 text-xs text-slate-400"><summary className="cursor-pointer py-1 text-cyan-300">Поиск и фильтры</summary>
-    <div className="mt-1 flex flex-wrap gap-2">
+  const fields = <div className="flex min-w-0 flex-wrap gap-2">
       <input type="search" aria-label="Поиск по названию" placeholder="Найти по названию" value={query} onChange={e=>setQuery(e.target.value)} className={field}/>
       <select aria-label="Фильтр по стоимости" value={sign} onChange={e=>setSign(e.target.value)} className={field}>
         <option value="">Все суммы</option><option value="positive">Выше нуля</option><option value="zero">Нулевые</option><option value="negative">Ниже нуля</option></select>
       <select aria-label="Сортировка по активам" value={order} onChange={e=>setOrder(e.target.value)} className={field}>
         <option value="">Исходный порядок</option><option value="desc">Сначала крупные</option><option value="asc">Сначала мелкие</option><option value="name">По названию</option></select>
-    </div></details>;
-  return { rows, controls };
+    </div>;
+  const controls = <details className="my-2 text-xs text-slate-400">
+    <summary className="cursor-pointer py-1 text-cyan-300">Поиск и фильтры</summary>
+    {fields}
+  </details>;
+  return { rows, controls, fields };
 }

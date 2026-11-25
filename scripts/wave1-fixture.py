@@ -51,6 +51,10 @@ def main():
         conn.execute("UPDATE sms_events SET budget_line_id='food' WHERE user_id=%s AND event_id=%s", (owner, event))
         conn.execute("""INSERT INTO sms_events(user_id,event_id,bank,received_at,kopecks,budget_line_id)
                         VALUES(%s,%s,'vtb','2026-10-31T23:59:00+03:00',-8575,'medicine')""", (owner, uuid4()))
+        # Two labels for the same VTB account; the later snapshot is authoritative.
+        conn.execute("""UPDATE sms_events SET card_suffix=CASE WHEN event_id=%s THEN '1646' ELSE '2674' END,
+                        balance_kopecks=CASE WHEN event_id=%s THEN 0 ELSE 125000 END
+                        WHERE user_id=%s AND bank='vtb'""", (event,event,owner))
         # The UI checks start with a fresh browser, independent of local budget fixtures.
         conn.execute("DELETE FROM user_app_state WHERE user_id=%s", (owner,))
 

@@ -15,6 +15,52 @@ SITE = "https://wealth.nighttech.ru"
 LIVE = sys.argv[1] == "live"
 
 
+def verify_asset_tables(context, width):
+    # Synthetic local portfolio and two positions, isolated from the main preview fixture.
+    with context.browser.new_context(storage_state={"cookies": context.cookies(), "origins": []},
+                                     viewport={"width": width, "height": 844 if width < 768 else 900},
+                                     ignore_https_errors=True) as isolated:
+        tab = isolated.new_page()
+        tab.add_init_script("""localStorage.setItem("finance-portfolio", JSON.stringify({
+          netWorthRub: 900, changePercent: 0, currency: "RUB", categories: [{ id: "qa-table", title: "Тестовый портфель",
+            color: "#22d3ee", totalRub: 900, items: [
+              { id: "qa-first", name: "Первый актив", valueRub: 300, metric: "" },
+              { id: "qa-second", name: "Второй актив", valueRub: 600, metric: "" }
+            ] }]
+        }))""")
+        tab.route("**/api/v1/sync/state", lambda route: route.fulfill(json={"keys": {}, "updated_at": None})
+                  if route.request.method == "GET" else route.abort())
+
+        def add_positions(route):
+            response = route.fetch()
+            assert response.ok
+            data = response.json()
+            account = next(i for i in data["items"] if i["id"] == "broker:qa-car")
+            account["positions"] = [
+                {"instrument": "QA-B", "kind": "bond", "quantity": "3", "price": "10000", "currency": "rub"},
+                {"instrument": "QA-A", "kind": "share", "quantity": "10", "price": "1000", "currency": "rub"},
+            ]
+            route.fulfill(response=response, json=data)
+
+        tab.route("**/api/v1/director/tinvest/balances", add_positions)
+        tab.goto(SITE, wait_until="domcontentloaded")
+        category = tab.get_by_role("table", name="Позиции категории Тестовый портфель")
+        row = category.get_by_role("row").filter(has=tab.get_by_role("button", name="Первый актив", exact=True))
+        expect(row.get_by_label("Стоимость Первый актив")).to_be_visible()
+        card = tab.get_by_role("article").filter(has=category)
+        card.get_by_text("Поиск и фильтры", exact=True).click()
+        card.get_by_role("searchbox").fill("Второй")
+        expect(category.locator("tbody tr")).to_have_count(1)
+        expect(category.get_by_role("rowheader", name="Второй актив")).to_be_visible()
+        bank = tab.get_by_role("region", name="Банковские счета", exact=True)
+        bank.get_by_text("Состав портфеля · 2", exact=True).click()
+        holdings = bank.get_by_role("table", name="Состав портфеля На машину", exact=True)
+        holdings.get_by_role("button", name="Количество").click()
+        expect(holdings.locator("tbody tr").first).to_contain_text("QA-A")
+        holdings.get_by_role("button", name="Количество").press("Enter")
+        expect(holdings.locator("tbody tr").first).to_contain_text("QA-B")
+
+
 def verify(context, width):
     page = context.new_page()
     page.set_default_timeout(25000)
@@ -101,6 +147,12 @@ def verify(context, width):
         return [brokers.filter(a=>a.account_type==='ACCOUNT_TYPE_TINKOFF_IIS'||a.name.toLowerCase().includes('иис')).length,
           brokers.filter(a=>a.name.toLowerCase().trim()==='на машину').length,items.filter(a=>a.origin==='vtb').length,items.filter(a=>a.origin==='tbank').length];
     }""")
+    assert page.evaluate("""async () => {
+      const {items}=await (await fetch('/api/v1/director/tinvest/balances')).json();
+      return !items.some(i=>i.id==='vtb:1646') && items.filter(i=>i.id==='vtb:2674').length<=1;
+    }""")
+    if not LIVE:
+        assert account_flags[2] == 1
     print("Counts for mortgage, car, VTB, T-Bank", account_flags)
     coverage=page.evaluate("""async () => {
         const {items}=await (await fetch('/api/v1/director/tinvest/balances')).json();
@@ -155,13 +207,31 @@ def verify(context, width):
         expect(bonds.get_by_text("На машину", exact=True)).to_be_visible()
         bank.screenshot(path=f"ui-evidence/accounts-{width}.png")
     dynamics = page.get_by_role("region",name="Динамика активов",exact=True)
+    goals = page.get_by_role("region", name="Финансовые цели", exact=True)
+    expect(goals).to_be_visible()
+    expect(goals.get_by_role("searchbox", include_hidden=True)).to_have_count(0)
+    toolbar = dynamics.get_by_role("group", name="Поиск и фильтры динамики")
+    expect(toolbar.get_by_role("searchbox")).to_be_visible()
+    expect(toolbar.get_by_label("Фильтр по стоимости")).to_be_visible()
+    expect(toolbar.get_by_label("Сортировка по активам")).to_be_visible()
+    expect(dynamics.get_by_text(re.compile("^Стоимость активов ·"))).to_have_count(0)
+    table = dynamics.get_by_role("table", name="Динамика по периодам")
+    toolbar.get_by_role("searchbox").fill("qa-no-match-87e16ab0")
+    expect(table.locator("tbody tr")).to_have_count(0)
+    toolbar.get_by_role("searchbox").fill("")
+    expect(table.locator("tbody tr").first).to_be_visible()
+    legend = dynamics.get_by_role("list", name="Состав распределения")
+    expect(legend).to_be_attached()
+    assert legend.evaluate("node => node.scrollHeight <= node.clientHeight + 1")
     periods = dynamics.locator("button[data-column-id]")
+    expect(periods.first).to_have_css("text-align", "center")
     periods.first.click()
     expect(periods.first).to_have_attribute("aria-pressed","true")
     dynamics.get_by_role("button",name="Скрыть рентабельность").click()
     expect(dynamics.get_by_role("button",name="Показать рентабельность")).to_be_visible()
     if not LIVE:
         dynamics.screenshot(path=f"ui-evidence/dynamics-{width}.png")
+        verify_asset_tables(context, width)
     nav.get_by_role("link",name="Прогноз",exact=True).click()
     expect(page.get_by_role("heading",name="Прогноз",exact=True)).to_be_visible()
     preview = page.get_by_role("region", name="Когда покупать")
@@ -298,6 +368,41 @@ def verify(context, width):
     elif history.is_visible():
         expect(category.first).to_be_visible()
         print("Newest SMS category:", "assigned" if category.first.input_value() else "pending")
+    if not LIVE:
+        nav.get_by_role("link",name="Настройки",exact=True).click()
+        page.get_by_role("button",name="Финансы",exact=True).click()
+        editor = page.get_by_role("region",name="Категории операций и бюджета")
+        category_name = f"Поездки QA {width}"
+        renamed = f"Такси QA {width}"
+        editor.get_by_label("Название категории").fill(category_name)
+        with page.expect_response(lambda r: r.request.method=="POST" and r.url.endswith("/sms/categories")) as created:
+            editor.get_by_role("button",name="Добавить категорию").click()
+        assert created.value.ok
+        line_id = created.value.json()["id"]
+        expect(editor.get_by_label("Категория",exact=True)).to_have_value(line_id)
+        editor.get_by_label("Название категории").fill(renamed)
+        with page.expect_response(lambda r: r.request.method=="PUT" and r.url.endswith("/categories/"+line_id)) as edited:
+            editor.get_by_role("button",name="Сохранить название").click()
+        assert edited.value.ok
+        nav.get_by_role("link",name="Операции").click()
+        op = page.get_by_role("listitem").filter(has=page.get_by_text("ВТБ",exact=True)).first.get_by_role("combobox")
+        with page.expect_response(lambda r: r.request.method=="PUT" and r.url.endswith("/category")) as moved:
+            op.select_option(label=renamed)
+        assert moved.value.ok
+        nav.get_by_role("link",name="Бюджет",exact=True).click()
+        page.get_by_role("button",name="Месяц Ноябрь",exact=True).click()
+        table = page.get_by_role("table",name="Бюджет по статьям")
+        target = table.get_by_role("row").filter(has_text=renamed)
+        amount = target.get_by_role("link",name="350",exact=True)
+        expect(amount).to_be_visible()
+        expect(table.get_by_role("link",name="350",exact=True)).to_have_count(1)
+        amount.click()
+        expect(page.get_by_role("list",name="Операции по SMS").get_by_role("listitem")).to_have_count(1)
+        expect(op).to_have_value(line_id)
+        with page.expect_response(lambda r: r.request.method=="PUT" and r.url.endswith("/category")) as restored:
+            op.select_option("food")
+        assert restored.value.ok
+        print("Created and renamed category, reassigned 350 RUB, verified monthly fact and drilldown", width)
     page.get_by_role("link",name="Т-Инвестиции",exact=True).click()
     expect(page.get_by_role("heading",name="Т-Инвестиции",exact=True)).to_be_visible()
     expect(page.get_by_label("Токен только для чтения").or_(page.get_by_role("button",name="Отключить импорт"))).to_be_visible()

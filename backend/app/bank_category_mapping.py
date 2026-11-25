@@ -8,12 +8,7 @@ from psycopg.rows import dict_row
 from pydantic import BaseModel, Field
 
 from app.bank_constants import BANK_KEY_VTB, UNMAPPED_CATEGORY
-from app.budget_categories_catalog import (
-    get_budget_category_title,
-    get_catalog_entry,
-    is_valid_budget_line_id,
-    list_budget_categories,
-)
+from app.budget_categories_catalog import owner_budget_categories
 
 
 class BankCategoryMapping(BaseModel):
@@ -113,18 +108,15 @@ def resolve_category_for_raw(
     if not line_id:
         return UNMAPPED_CATEGORY
 
-    title = get_budget_category_title(line_id)
-    return title or UNMAPPED_CATEGORY
-
-
-def list_budget_category_options() -> list[BudgetCategoryOption]:
-    return [BudgetCategoryOption(**row) for row in list_budget_categories()]
+    entry = owner_budget_categories(conn, user_id).get(line_id)
+    return entry["title"] if entry else UNMAPPED_CATEGORY
 
 
 def list_mappings_for_bank(
     conn: Connection,
     user_id: UUID,
     bank_key: str,
+    catalog: dict[str, dict[str, str]],
 ) -> list[BankCategoryMappingItem]:
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
@@ -141,7 +133,7 @@ def list_mappings_for_bank(
     out: list[BankCategoryMappingItem] = []
     for row in rows:
         line_id = row.get("internal_budget_line_id")
-        cat = get_catalog_entry(line_id) if line_id else None
+        cat = catalog.get(line_id) if line_id else None
         out.append(
             BankCategoryMappingItem(
                 id=row["id"],
@@ -161,9 +153,7 @@ def upsert_mapping(
     raw_bank_category: str,
     internal_budget_line_id: str | None,
 ) -> BankCategoryMapping:
-    if internal_budget_line_id is not None and not is_valid_budget_line_id(
-        internal_budget_line_id
-    ):
+    if internal_budget_line_id is not None and internal_budget_line_id not in owner_budget_categories(conn, user_id):
         raise ValueError("internal_budget_line_id not found in budget catalog")
 
     with conn.cursor(row_factory=dict_row) as cur:

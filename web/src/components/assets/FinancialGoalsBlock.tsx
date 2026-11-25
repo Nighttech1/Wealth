@@ -10,7 +10,6 @@ import { GoalEditorModal } from "./GoalEditorModal";
 import { GoalModal } from "./GoalModal";
 
 import { goalPurpose, goalSource, stamp, type Balance } from "./BankBalances";
-import { useAssetList } from "./AssetListTools";
 
 export function FinancialGoalsBlock({sources=[],refresh}:{sources?:Balance[];refresh?:()=>void}) {
   const { goals, addGoal, updateGoal } = usePortfolio();
@@ -18,7 +17,6 @@ export function FinancialGoalsBlock({sources=[],refresh}:{sources?:Balance[];ref
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingGoal, setEditingGoal] = useState<FinancialGoal | null>(null);
 
-  const list=useAssetList();
   const [saving,setSaving]=useState(false);
   const [linkError,setLinkError]=useState("");
   async function bindGoal(title:string,source_id:string) {
@@ -56,7 +54,7 @@ export function FinancialGoalsBlock({sources=[],refresh}:{sources?:Balance[];ref
 
   return (
     <>
-      <div className="flex w-full min-w-0 flex-col gap-3 overflow-visible">
+      <section aria-label="Финансовые цели" className="flex w-full min-w-0 flex-col gap-3 overflow-visible">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Target className="h-4 w-4 text-cyan-400" aria-hidden />
@@ -67,12 +65,11 @@ export function FinancialGoalsBlock({sources=[],refresh}:{sources?:Balance[];ref
           <GreenFab label="Добавить цель" onClick={openCreate} />
         </div>
         {linkError && <p role="alert">{linkError}</p>}
-        {list.controls}
         <DragScrollArea
           axis="x"
           className="-mx-1 flex gap-3 overflow-x-auto overflow-y-visible px-1 py-4"
         >
-          {list.rows(valued,g=>g.title,g=>g.saved).map((goal) => {
+          {valued.map((goal) => {
             const source=goalSource(goal.title,sources);
             const remaining = Math.max(0, goal.target - goal.saved);
             const pct = goal.target>0 ? Math.min(100, Math.max(0,goal.saved / goal.target * 100)) : 0;
@@ -135,7 +132,7 @@ export function FinancialGoalsBlock({sources=[],refresh}:{sources?:Balance[];ref
             );
           })}
         </DragScrollArea>
-      </div>
+      </section>
       <GoalModal
         goal={selectedGoal}
         onClose={() => setSelectedGoal(null)}

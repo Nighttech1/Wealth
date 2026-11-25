@@ -6,6 +6,8 @@ import { iconForItem } from "../../data/categoryIcons";
 import { MoneyInput } from "../ui/MoneyInput";
 import type { AssetCategory } from "../../types/asset";
 
+import { manualAssetKinds } from "./allocationByAssetType";
+
 interface AddAssetModalProps {
   open: boolean;
   category: AssetCategory | null;
@@ -16,6 +18,7 @@ export function AddAssetModal({ open, category, onClose }: AddAssetModalProps) {
   const { addAsset } = usePortfolio();
   const [name, setName] = useState("");
   const [valueRub, setValueRub] = useState(0);
+  const [kind, setKind] = useState("");
   const [metric, setMetric] = useState("");
 
   if (!open || !category) return null;
@@ -26,10 +29,11 @@ export function AddAssetModal({ open, category, onClose }: AddAssetModalProps) {
     addAsset(category.id, {
       id,
       name: name.trim(),
-      valueRub,
+      valueRub, assetKind: kind || undefined,
       metric: metric.trim() || "—",
       icon: iconForItem(id),
     });
+    setKind("");
     setName("");
     setValueRub(0);
     setMetric("");
@@ -53,6 +57,11 @@ export function AddAssetModal({ open, category, onClose }: AddAssetModalProps) {
             onChange={(e) => setName(e.target.value)}
             className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white"
           />
+        </label>
+        <label className="mt-3 block text-sm">Вид актива
+          <select className="mt-1 w-full rounded-lg bg-slate-950 px-3 py-2" value={kind} onChange={e => setKind(e.target.value)}>
+            <option value="">Определить по названию</option>{manualAssetKinds.map(name => <option key={name}>{name}</option>)}
+          </select>
         </label>
         <label className="mt-3 block">
           <span className="text-xs text-slate-500">Стоимость (₽)</span>

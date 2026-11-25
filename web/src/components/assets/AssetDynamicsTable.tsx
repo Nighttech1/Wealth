@@ -237,7 +237,11 @@ export function AssetDynamicsTable({
             Календарные месяцы · данные на конец месяца
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div role="group" aria-label="Поиск и фильтры динамики" className="min-w-0 sm:ml-auto">
+          {list.fields}
+        </div>
+      </div>
+        <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
           <button
             type="button"
             onClick={() => setShowProfitColumn((v) => !v)}
@@ -287,13 +291,6 @@ export function AssetDynamicsTable({
             ))}
           </div>
         </div>
-      </div>
-
-      {selectedCol && <div className="my-4 flex flex-wrap items-baseline justify-between gap-2 rounded-xl border-l-4 border-cyan-400 bg-slate-900 px-4 py-3" aria-live="polite">
-        <span className="text-sm text-slate-300">Стоимость активов · {selectedCol.label}</span>
-        <strong className="text-lg tabular-nums">{formatCell(rows.find(r=>r.kind==="total")?.months[selectedCol.id])} ₽</strong>
-      </div>}
-      {list.controls}
       <div className="mt-4 grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_18rem] xl:items-start">
         <DragScrollArea
           axis="both"
@@ -324,7 +321,7 @@ export function AssetDynamicsTable({
                         data-column-id={col.id}
                         aria-pressed={selected}
                         onClick={() => setSelectedColumnId(col.id)}
-                        className={`w-full px-3 py-3 text-right font-mono text-xs font-medium transition ${
+                        className={`w-full px-3 py-3 text-center font-mono text-xs font-medium transition ${
                           selected
                             ? "bg-cyan-500/20 text-cyan-300 ring-1 ring-inset ring-cyan-500/40"
                             : isCurrent

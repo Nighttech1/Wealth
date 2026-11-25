@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 python scripts/apply_migrations.py
-WEALTH_QA_DATABASE=fixture PYTHONPATH=backend python -m pytest -q backend/tests/test_tinvest.py
+WEALTH_QA_DATABASE=fixture PYTHONPATH=backend python -m pytest -q backend/tests/test_tinvest.py backend/tests/test_owner_budget_categories.py
 PYTHONPATH=backend python scripts/wave1-fixture.py
 python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8081 >/tmp/wealth-qa-api.log 2>&1 &
 api=$!

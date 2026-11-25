@@ -27,6 +27,8 @@ import {
 } from "../utils/budgetRowOps";
 import { recalculateBudgetRollups } from "../utils/budgetRollups";
 
+import { applyCatalog, catalogEndpoint, watchFinanceChanges, type BudgetCategory } from "../services/budgetCatalog";
+
 const STORAGE_KEY = "finance-budget-store";
 const UPCOMING_KEY = "finance-budget-upcoming";
 
@@ -81,6 +83,8 @@ function loadUpcoming(): ScheduledTransaction[] {
 }
 
 interface BudgetContextValue {
+  catalog: BudgetCategory[];
+  catalogStatus: string;
   years: number[];
   rowsByYear: Record<string, BudgetTableRow[]>;
   selectedYear: number;
@@ -112,7 +116,29 @@ interface BudgetContextValue {
 const BudgetContext = createContext<BudgetContextValue | null>(null);
 
 export function BudgetProvider({ children }: { children: ReactNode }) {
-  const [store, setStore] = useState<BudgetStore>(loadStore);
+  const [rawStore, setStore] = useState<BudgetStore>(loadStore);
+  const [catalog, setCatalog] = useState<BudgetCategory[]>([]);
+  const [catalogStatus, setCatalogStatus] = useState("Загрузка категорий…");
+  useEffect(() => {
+    let current: AbortController;
+    async function refresh() {
+      current?.abort();
+      const request = current = new AbortController();
+      try {
+        const response = await fetch(catalogEndpoint, { signal: request.signal, cache: "no-store" });
+        if (!response.ok) throw Error();
+        const data = await response.json();
+        if (!request.signal.aborted) { setCatalog(data.categories); setCatalogStatus(""); }
+      } catch { if (!request.signal.aborted) setCatalogStatus("Не удалось загрузить категории."); }
+    }
+    void refresh();
+    const unsubscribe = watchFinanceChanges(refresh);
+    return () => { current?.abort(); unsubscribe(); };
+  }, []);
+  const store = useMemo(() => ({
+    ...rawStore, rowsByYear: Object.fromEntries(Object.entries(rawStore.rowsByYear).map(([year, rows]) =>
+      [year, applyCatalog(rows, catalog)])),
+  }), [rawStore, catalog]);
   const [selectedYear, setSelectedYear] = useState(() => {
     const now = new Date();
     const fiscal = now.getMonth() === 0 ? now.getFullYear() - 1 : now.getFullYear();
@@ -146,12 +172,12 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(rawStore));
       markUserDataInitialized();
     } catch {
       /* ignore */
     }
-  }, [store]);
+  }, [rawStore]);
 
   useEffect(() => {
     try {
@@ -197,7 +223,7 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
       setStore((prev) => {
         const yearKey = String(fiscalYear);
         const raw =
-          prev.rowsByYear[yearKey] ?? cloneRows(getBudgetRowsForYear(fiscalYear));
+          applyCatalog(prev.rowsByYear[yearKey] ?? cloneRows(getBudgetRowsForYear(fiscalYear)), catalog);
         const next = recalculateBudgetRollups(
           raw.map((r) => {
             if (r.id !== rowId) return r;
@@ -213,7 +239,7 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
         };
       });
     },
-    [],
+    [catalog],
   );
 
   const updateNote = useCallback(
@@ -330,6 +356,7 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo(
     () => ({
+      catalog, catalogStatus,
       years: store.years,
       rowsByYear: store.rowsByYear,
       selectedYear,
@@ -353,7 +380,7 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
       removeUpcoming,
     }),
     [
-      store.years,
+      catalog, catalogStatus, store.years,
       store.rowsByYear,
       selectedYear,
       selectedMonthIndex,

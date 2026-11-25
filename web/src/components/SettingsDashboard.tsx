@@ -11,6 +11,7 @@ import {
 import { BankAccountSettings } from "./assets/BankBalances";
 import { SmsConnection } from "./SmsConnection";
 import { TInvestSettings } from "./TInvestConnection";
+import { BudgetCategorySettings } from "./settings/BudgetCategorySettings";
 import { BankCategoryMappingsPanel } from "./settings/BankCategoryMappingsPanel";
 import { YearFinancialParamsTable } from "./settings/YearFinancialParamsTable";
 import { BackupSettingsPanel } from "./settings/BackupSettingsPanel";
@@ -179,6 +180,7 @@ export function SettingsDashboard() {
         </section>
       )}
 
+      {tab === "finance" && <BudgetCategorySettings />}
       {tab === "finance" && (
         <section className="glass-card mt-6 p-6 shadow-glow-sm md:p-8">
           <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-400">

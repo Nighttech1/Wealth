@@ -7,6 +7,7 @@ export interface AssetItem {
   name: string;
   valueRub: number;
   metric: string;
+  assetKind?: string;
   icon: LucideIcon;
 }
 

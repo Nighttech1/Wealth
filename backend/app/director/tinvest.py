@@ -220,9 +220,12 @@ def overview(offset: Offset = 0, q: Search = "", account: str = "", kind: str = 
 def balances():
     owner = get_or_create_default_user_id()
     with db_connection() as conn, conn.cursor(row_factory=dict_row) as cur:
-        items = cur.execute("""WITH latest AS (
-              SELECT DISTINCT ON (bank,card_suffix) bank,card_suffix,balance_kopecks,received_at FROM sms_events
+        items = cur.execute("""WITH normalized AS (
+              SELECT bank, CASE WHEN bank='vtb' AND card_suffix='1646' THEN '2674' ELSE card_suffix END AS card_suffix,
+                     balance_kopecks,received_at,event_id FROM sms_events
               WHERE user_id=%s AND balance_kopecks IS NOT NULL AND card_suffix IS NOT NULL
+            ), latest AS (
+              SELECT DISTINCT ON (bank,card_suffix) bank,card_suffix,balance_kopecks,received_at FROM normalized
               ORDER BY bank,card_suffix,received_at DESC,event_id DESC
             ), sources AS (
               SELECT 'broker:'||account_id AS id,name,total AS amount,synced_at AS observed_at,

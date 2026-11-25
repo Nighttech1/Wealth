@@ -8,9 +8,9 @@ from psycopg import Connection
 from psycopg.rows import dict_row
 from pydantic import BaseModel, Field
 
-from app.bank_constants import BANK_KEY_VTB, UNMAPPED_CATEGORY
+from app.bank_constants import BANK_KEY_VTB
 from app.bank_category_mapping import ensure_unmapped_row, get_mapping
-from app.budget_categories_catalog import get_budget_category_title, get_catalog_entry
+from app.budget_categories_catalog import owner_budget_categories
 from app.budget_month import date_to_budget_cell
 from app.models import TransactionModel
 from app.services.bank_parser_settings import get_bank_parser_enabled
@@ -86,18 +86,20 @@ def _resolve_line_id(
     bank_key: str,
     raw_category: str,
     amount: float,
+    catalog: dict[str, dict[str, str]],
 ) -> tuple[str | None, str]:
     raw = (raw_category or "").strip()
     if raw:
         mapping = get_mapping(conn, user_id, bank_key, raw)
         if mapping and mapping.internal_budget_line_id:
-            title = get_budget_category_title(mapping.internal_budget_line_id)
-            return mapping.internal_budget_line_id, title or UNMAPPED_CATEGORY
-        ensure_unmapped_row(conn, user_id, bank_key, raw)
+            entry = catalog.get(mapping.internal_budget_line_id)
+            if entry and (entry["flow"] == "income") == (amount > 0):
+                return entry["id"], entry["title"]
+        if not mapping:
+            ensure_unmapped_row(conn, user_id, bank_key, raw)
 
     line_id = _default_budget_line_id(amount)
-    title = get_budget_category_title(line_id) or UNMAPPED_CATEGORY
-    return line_id, title
+    return line_id, catalog[line_id]["title"]
 
 
 def _budget_delta(amount: float) -> float:
@@ -132,6 +134,7 @@ def _build_cell_changes(items: list[dict[str, Any]]) -> list[BudgetCellChangeOut
                 "delta": 0.0,
                 "count": 0,
                 "month_name": item.get("budget_month_name") or "",
+                "title": item.get("mapped_category") or line_id,
             },
         )
         bucket["delta"] += _budget_delta(float(item["amount"]))
@@ -139,11 +142,10 @@ def _build_cell_changes(items: list[dict[str, Any]]) -> list[BudgetCellChangeOut
 
     out: list[BudgetCellChangeOut] = []
     for (line_id, fy, mi), data in sorted(buckets.items(), key=lambda x: (x[0][1], x[0][2], x[0][0])):
-        cat = get_catalog_entry(line_id)
         out.append(
             BudgetCellChangeOut(
                 budget_line_id=line_id,
-                budget_line_label=cat["title"] if cat else line_id,
+                budget_line_label=data["title"],
                 fiscal_year=fy,
                 month_index=mi,
                 month_name=data["month_name"],
@@ -179,13 +181,14 @@ def create_request_from_transactions(
     request_id = request_row[0]
 
     raw_by_id = {str(r.get("id") or ""): r for r in raw_items if isinstance(r, dict)}
+    catalog = owner_budget_categories(conn, user_id)
 
     for tx in transactions:
         counts["total"] += 1
         raw_item = raw_by_id.get(tx.external_id.replace("vtb-", "", 1), {})
         merchant = str(raw_item.get("merchant") or raw_item.get("description") or "").strip()
         line_id, mapped_title = _resolve_line_id(
-            conn, user_id, bank_key, tx.category or "", tx.amount
+            conn, user_id, bank_key, tx.category or "", tx.amount, catalog
         )
 
         cell = date_to_budget_cell(tx.occurred_at)
@@ -348,6 +351,11 @@ def get_request_detail(
         )
         items = cur.fetchall()
 
+    catalog = owner_budget_categories(conn, user_id)
+    for item in items:
+        entry = catalog.get(item["mapped_budget_line_id"])
+        if entry:
+            item["mapped_category"] = entry["title"]
     cell_changes = _build_cell_changes(items)
     summary_raw = req.get("summary") or {}
     return ParsingRequestOut(

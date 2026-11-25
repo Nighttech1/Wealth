@@ -1,6 +1,7 @@
 import { resolveBalances, useBalances } from "./assets/BankBalances";
 import { CapitalBreakdown } from "./assets/CapitalBreakdown";
 import { AccountsOverview } from "./assets/AccountsOverview";
+import { allocationByAssetType } from "./assets/allocationByAssetType";
 import { automaticCategories } from "./assets/AutomaticCategories";
 import { useMemo, useState } from "react";
 import { usePortfolio } from "../context/PortfolioContext";
@@ -37,6 +38,7 @@ export function AssetsDashboard({ showEmpty = false }: AssetsDashboardProps) {
   const {valued,linked,total,separate,pending}=useMemo(()=>resolveBalances(bank.items,portfolio.categories,bank.confirmed),[bank.items,portfolio.categories,bank.confirmed]);
   const automatic = useMemo(() => automaticCategories(separate), [separate]);
   const allocation = useMemo(() => [...valued, ...automatic], [valued, automatic]);
+  const assetTypes = useMemo(() => allocationByAssetType(valued, linked, separate), [valued, linked, separate]);
   const accounts=<AccountsOverview sources={bank.items} status={bank.status} />;
   const isEmpty =
     showEmpty || (portfolio.netWorthRub <= 0 && portfolio.categories.length === 0 && !bank.items.length);
@@ -104,7 +106,7 @@ export function AssetsDashboard({ showEmpty = false }: AssetsDashboardProps) {
                 className={`min-h-0 ${gridClass}`}
               >
                 <AssetAllocationCard
-                  categories={allocation}
+                  categories={assetTypes}
                   netWorthRub={total}
                   widgetId={widgetId}
                 />

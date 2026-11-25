@@ -3,13 +3,14 @@ from datetime import date
 
 import hashlib
 import secrets
+import unicodedata
 from typing import Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Header, HTTPException, Query
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
 
-from app.budget_categories_catalog import get_catalog_entry, list_budget_categories
+from app.budget_categories_catalog import BudgetFlow, owner_budget_categories
 from app.director.history import Direction, Offset, Search, Sort, history_window, order_by, where
 from app.db import db_connection
 from app.user_context import get_or_create_default_user_id
@@ -108,13 +109,74 @@ class CategoryChoice(BaseModel):
     line_id: str = Field(min_length=1, max_length=64)
 
 
-@router.put("/events/{event_id}/category")
-def choose_category(event_id: UUID, choice: CategoryChoice):
-    entry = get_catalog_entry(choice.line_id)
-    if entry is None and choice.line_id != "own-transfer":
-        raise HTTPException(422, "Неизвестная статья бюджета")
+class CategoryTitle(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    title: str = Field(min_length=1, max_length=100)
+
+    @field_validator("title")
+    @classmethod
+    def readable_title(cls, value: str) -> str:
+        if any(unicodedata.category(char).startswith("C") for char in value):
+            raise ValueError("Название содержит управляющие символы")
+        return unicodedata.normalize("NFC", " ".join(value.split()))
+
+
+class CategoryCreate(CategoryTitle):
+    flow: BudgetFlow
+    id: str | None = Field(default=None, max_length=64, pattern=r"^[a-z0-9][a-z0-9_-]*$")
+
+
+@router.get("/categories")
+def categories():
     owner = get_or_create_default_user_id()
     with db_connection() as conn:
+        return {"categories": list(owner_budget_categories(conn, owner).values())}
+
+
+def save_category(line_id: str, title: str, new_flow: BudgetFlow | None):
+    owner = get_or_create_default_user_id()
+    with db_connection() as conn:
+        # Serialize catalog changes per owner, including collisions with built-in labels.
+        conn.execute("SELECT id FROM public.users WHERE id=%s FOR UPDATE", (owner,))
+        catalog = owner_budget_categories(conn, owner)
+        if new_flow is None:
+            if line_id not in catalog:
+                raise HTTPException(404, "Статья не найдена")
+            flow = catalog[line_id]["flow"]
+        else:
+            if line_id in catalog:
+                raise HTTPException(409, "Такой идентификатор уже используется")
+            if line_id in {"income", "expenses", "own-transfer", "uncategorized", "rent", "environment"} or line_id.endswith("-gr") or line_id.startswith("group-"):
+                raise HTTPException(422, "Этот идентификатор зарезервирован")
+            flow = new_flow
+        if any(row["id"] != line_id and row["flow"] == flow and
+               row["title"].casefold() == title.casefold() for row in catalog.values()):
+            raise HTTPException(409, "Статья с таким названием уже существует")
+        conn.execute(
+            """INSERT INTO public.owner_budget_categories(user_id,line_id,title,flow)
+               VALUES (%s,%s,%s,%s) ON CONFLICT (user_id,line_id)
+               DO UPDATE SET title=EXCLUDED.title""", (owner, line_id, title, flow),
+        )
+    return {"id": line_id, "title": title, "flow": flow}
+
+
+@router.post("/categories", status_code=201)
+def create_category(body: CategoryCreate):
+    return save_category(body.id or f"line-{uuid4().hex}", body.title, body.flow)
+
+
+@router.put("/categories/{line_id}")
+def rename_category(line_id: str, body: CategoryTitle):
+    return save_category(line_id, body.title, None)
+
+
+@router.put("/events/{event_id}/category")
+def choose_category(event_id: UUID, choice: CategoryChoice):
+    owner = get_or_create_default_user_id()
+    with db_connection() as conn:
+        entry = owner_budget_categories(conn, owner).get(choice.line_id)
+        if entry is None and choice.line_id != "own-transfer":
+            raise HTTPException(422, "Неизвестная статья бюджета")
         updated = conn.execute("""UPDATE sms_events SET budget_line_id=%s
             WHERE user_id=%s AND event_id=%s AND (%s OR (kopecks > 0)=%s) RETURNING event_id""",
             (choice.line_id, owner, event_id, choice.line_id == "own-transfer", (entry or {}).get("flow") == "income")).fetchone()
@@ -127,26 +189,32 @@ def choose_category(event_id: UUID, choice: CategoryChoice):
 def recent(offset: Offset = 0, q: Search = "", bank: Literal["vtb", "tbank", ""] = "",
            category: str = "", direction: Direction = "", since: date | None = None,
            until: date | None = None, sort: Sort = "newest"):
-    catalog = list_budget_categories() + [{"id":"own-transfer","title":"Между своими счетами","flow":"transfer"}]
+    owner = get_or_create_default_user_id()
     clauses, values = history_window("received_at", "kopecks", direction, since, until)
     if bank:
         clauses.append("bank=%s")
         values.append(bank)
     if category == "uncategorized":
         clauses.append("budget_line_id IS NULL")
+    elif category in {"inc-unmapped", "exp-unmapped"}:
+        clauses.append("(budget_line_id=%s OR (budget_line_id IS NULL AND (kopecks > 0)=%s))")
+        values.extend([category, category == "inc-unmapped"])
     elif category:
         clauses.append("budget_line_id=%s")
         values.append(category)
     term = q.strip().casefold()
-    if term:
-        banks = [key for key, label in {"vtb":"втб vtb", "tbank":"т-банк тбанк тинькофф tinkoff tbank"}.items() if term in label]
-        lines = [c["id"] for c in catalog if term in c["title"].casefold()]
-        clauses.append("""(bank=ANY(%s) OR budget_line_id=ANY(%s) OR (budget_line_id IS NULL AND %s)
-            OR strpos((kopecks::numeric / 100)::numeric(20,2)::text,%s)>0)""")
-        values.extend([banks, lines, term in "без категории", term.replace(",", ".").replace(" ", "")])
     order = order_by(sort, "received_at", "kopecks", "event_id DESC")
-    owner = get_or_create_default_user_id()
     with db_connection() as conn:
+        catalog = list(owner_budget_categories(conn, owner).values())
+        catalog.append({"id":"own-transfer","title":"Между своими счетами","flow":"transfer"})
+        if term:
+            banks = [key for key, label in {"vtb":"втб vtb", "tbank":"т-банк тбанк тинькофф tinkoff tbank"}.items() if term in label]
+            lines = [c["id"] for c in catalog if term in c["title"].casefold()]
+            clauses.append("""(bank=ANY(%s) OR budget_line_id=ANY(%s) OR
+                (budget_line_id IS NULL AND (%s OR (kopecks > 0 AND %s) OR (kopecks < 0 AND %s)))
+                OR strpos((kopecks::numeric / 100)::numeric(20,2)::text,%s)>0)""")
+            values.extend([banks, lines, term in "без категории", "inc-unmapped" in lines,
+                           "exp-unmapped" in lines, term.replace(",", ".").replace(" ", "")])
         batch = conn.execute("""SELECT bank,received_at,kopecks,event_id,budget_line_id FROM sms_events
             WHERE user_id=%s""" + where(clauses) + f" ORDER BY {order} LIMIT 51 OFFSET %s",
             [owner, *values, offset]).fetchall()
@@ -164,11 +232,13 @@ def budget_fact(month: str = Query(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")):
         start = datetime.strptime(month, "%Y-%m").date()
     except ValueError:
         raise HTTPException(422, "Некорректный месяц") from None
+    owner = get_or_create_default_user_id()
     with db_connection() as conn:
+        catalog = owner_budget_categories(conn, owner)
         rows = conn.execute("""SELECT budget_line_id,kopecks>0 AS incoming,count(*),sum(abs(kopecks))
             FROM sms_events WHERE user_id=%s AND received_at >= (%s::date::timestamp AT TIME ZONE 'Europe/Moscow')
             AND received_at < ((%s::date + interval '1 month') AT TIME ZONE 'Europe/Moscow')
             AND budget_line_id IS DISTINCT FROM 'own-transfer' GROUP BY budget_line_id,incoming ORDER BY incoming DESC,4 DESC""",
-            (get_or_create_default_user_id(),start,start)).fetchall()
-    return {"month":month,"items":[{"category":line, "name":(get_catalog_entry(line) or {}).get("title","Без категории"),
+            (owner,start,start)).fetchall()
+    return {"month":month,"items":[{"category":line, "name":catalog.get(line or ("inc-unmapped" if positive else "exp-unmapped"), {}).get("title","Без категории"),
             "incoming":positive,"count":count,"kopecks":int(amount)} for line,positive,count,amount in rows]}

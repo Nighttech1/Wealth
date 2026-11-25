@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 
+import { announceFinanceChange, watchFinanceChanges } from "../services/budgetCatalog";
 import { HistoryFilters, HistoryPages, useHistoryQuery } from "./HistoryFilters";
 
 type SmsItem = { id: string; bank: string; received_at: string; kopecks: number; line_id: string | null };
@@ -44,6 +45,8 @@ export function TransactionsPage() {
     return () => abort.abort();
   }, [version, history.suffix]);
 
+  useEffect(() => watchFinanceChanges(() => setVersion(v => v + 1)), []);
+
   async function choose(id: string, line_id: string) {
     setSaving(id);
     setEditError("");
@@ -52,7 +55,7 @@ export function TransactionsPage() {
         method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({line_id})
       });
       if (!res.ok) throw new Error();
-      setVersion(v => v + 1);
+      announceFinanceChange();
     } catch {
       setEditError("Не удалось сохранить статью бюджета. Повторите выбор.");
     } finally {

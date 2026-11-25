@@ -146,6 +146,7 @@ interface PortfolioContextValue {
   widgetLayouts: Record<string, WidgetLayoutConfig>;
   getWidgetLayout: (widgetId: string) => WidgetLayoutConfig;
   setWidgetLayout: (widgetId: string, layout: WidgetLayoutConfig) => void;
+  setAssetKind: (categoryId: string, itemId: string, kind: string) => void;
   addAsset: (categoryId: string, item: AssetItem) => void;
   deleteAsset: (categoryId: string, assetId: string) => void;
   updateAssetValues: (values: Record<string, number>) => void;
@@ -363,6 +364,17 @@ export function PortfolioProvider({ children }: { children: ReactNode }) {
     [persistPortfolio],
   );
 
+  const setAssetKind = useCallback((categoryId: string, itemId: string, kind: string) => {
+    setPortfolio(prev => {
+      const categories = prev.categories.map(c => c.id !== categoryId ? c : { ...c,
+        items: c.items.map(item => item.id === itemId ? { ...item, assetKind: kind || undefined } : item),
+      });
+      const next = { ...prev, categories };
+      persistPortfolio(next);
+      return next;
+    });
+  }, [persistPortfolio]);
+
   const addAsset = useCallback(
     (categoryId: string, item: AssetItem) => {
       setPortfolio((prev) => {
@@ -471,6 +483,7 @@ export function PortfolioProvider({ children }: { children: ReactNode }) {
       widgetLayouts,
       getWidgetLayout,
       setWidgetLayout,
+      setAssetKind,
       addAsset,
       deleteAsset,
       updateAssetValues,
@@ -498,6 +511,7 @@ export function PortfolioProvider({ children }: { children: ReactNode }) {
       widgetLayouts,
       getWidgetLayout,
       setWidgetLayout,
+      setAssetKind,
       addAsset,
       deleteAsset,
       updateAssetValues,
