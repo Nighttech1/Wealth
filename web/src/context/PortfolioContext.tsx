@@ -380,7 +380,7 @@ export function PortfolioProvider({ children }: { children: ReactNode }) {
       setPortfolio((prev) => {
         const categories = prev.categories.map((c) => {
           if (c.id !== categoryId) return c;
-          const items = [...c.items, item];
+          const items = [...c.items, { ...item, enteredByOwner: true }];
           const totalRub = items.reduce((s, i) => s + i.valueRub, 0);
           return { ...c, items, totalRub };
         });

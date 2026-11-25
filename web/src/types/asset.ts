@@ -8,6 +8,8 @@ export interface AssetItem {
   valueRub: number;
   metric: string;
   assetKind?: string;
+  enteredByOwner?: boolean;
+  unpriced?: boolean;
   icon: LucideIcon;
 }
 

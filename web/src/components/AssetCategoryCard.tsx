@@ -20,7 +20,7 @@ export function AssetCategoryCard({category}: {category:BookPortfolio}) {
           {["Позиция","Цена за шт.","Стоимость","Доля"].map((s,i)=><th key={s} scope="col" className={i===0?"w-[38%] text-left":i===3?"w-[13%] text-right":"text-right"}>{s}</th>)}
         </tr></thead>
         <tbody>{rows.map(i=><tr key={i.id} className="h-11 border-t border-slate-800 [overflow-wrap:anywhere]">
-          <th scope="row" className="pr-1 text-left font-medium">{i.name}<small className="block text-slate-400">{i.assetKind}{i.quantity ? " · "+number.format(Number(i.quantity))+" шт." : ""}</small></th>
+          <th scope="row" className="pr-1 text-left font-medium">{i.name}<small className="block text-slate-400">{i.assetKind}{i.quantity ? " · "+number.format(Number(i.quantity))+(i.assetKind === "Деньги" ? "" : " шт.") : ""}</small></th>
           <td className="text-right">{i.price!=null && i.currency ? number.format(Number(i.price))+" "+i.currency.toUpperCase() : "—"}</td>
           <td className="text-right">{i.unpriced ? "—" : formatRub(i.valueRub)}</td>
           <td className="text-right">{category.totalRub && !i.unpriced ? (100*i.valueRub/category.totalRub).toLocaleString("ru-RU",{maximumFractionDigits:1})+"%" : "—"}</td>

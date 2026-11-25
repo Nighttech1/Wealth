@@ -99,10 +99,78 @@ def operations(api, account_id, start, end):
         params["cursor"] = cursor
 
 
+def read_holdings(api, portfolio, limits, catalog):
+    """Use the broker's instrument identity and keep freely available cash separate."""
+    holdings = []
+    rates = {"rub": Decimal(1)}
+    currency_quantities = {}
+    for security in portfolio.get("positions", []):
+        if not security.get("quantity") or not money(security["quantity"]):
+            continue
+        uid, figi = security.get("instrumentUid"), security.get("figi")
+        key = uid or figi
+        kind = security.get("instrumentType", "").lower()
+        details = catalog.get(key, {})
+        if key and not details:
+            method = "CurrencyBy" if kind == "currency" else "GetInstrumentBy"
+            try:
+                info = call(api, "InstrumentsService/" + method, {
+                    "idType": "INSTRUMENT_ID_TYPE_UID" if uid else "INSTRUMENT_ID_TYPE_FIGI",
+                    "id": key,
+                }).get("instrument", {})
+            except BrokerError:
+                info = {}
+            details = {"name": info.get("name"), "ticker": info.get("ticker"),
+                       "denomination": (info.get("nominal") or {}).get("currency")}
+            catalog[key] = details
+        price = security.get("currentPrice") or {}
+        currency = price.get("currency", "").lower()
+        quantity = money(security["quantity"])
+        if kind == "currency":
+            unit = (details.get("denomination") or "").lower()
+            if unit and currency == "rub" and money(price) > 0:
+                rates[unit] = money(price)
+                currency_quantities[unit] = quantity
+            continue
+        ticker = details.get("ticker") or security.get("ticker")
+        holding = {**details, "ticker": ticker, "instrument": ticker or figi or uid,
+                   "uid": uid, "figi": figi, "kind": kind, "quantity": str(quantity),
+                   "price": str(money(price)) if currency else None, "currency": currency or None}
+        coupon = security.get("currentNkd") or {}
+        if kind == "bond" and coupon.get("currency", "").lower() == currency:
+            holding["accrued"] = str(money(coupon))
+        holdings.append(holding)
+    for holding in holdings:
+        rate = rates.get(holding["currency"])
+        if rate is not None and holding["price"] is not None:
+            holding["valueRub"] = str(Decimal(holding["quantity"]) * rate *
+                                      (Decimal(holding["price"]) + Decimal(holding.get("accrued", 0))))
+    if not limits.get("limitsLoadingInProgress"):
+        blocked = {v["currency"].lower(): money(v) for v in limits.get("blocked", [])}
+        for balance in limits.get("money", []):
+            unit = balance["currency"].lower()
+            free = money(balance)
+            if blocked.get(unit, 0) > 0:
+                gross = currency_quantities.get(unit, free)
+                free = min(free, max(Decimal(0), gross - blocked[unit]))
+            if not free:
+                continue
+            rate = rates.get(unit)
+            holdings.append({"kind": "available_cash", "instrument": unit.upper(),
+                             "quantity": str(free), "price": str(rate) if rate else None,
+                             "currency": "rub" if rate else None})
+    return holdings
+
+
 def sync(conn, owner, api, previous):
     end = datetime.now(timezone.utc)
     available = accounts(api)
     conn.execute("UPDATE tinvest_accounts SET active=false WHERE user_id=%s", (owner,))
+    catalog = {}
+    for (saved,) in conn.execute("SELECT positions FROM tinvest_accounts WHERE user_id=%s", (owner,)):
+        for row in saved:
+            if row.get("name") and row.get("ticker"):
+                catalog[row.get("uid") or row.get("figi")] = {"name": row["name"], "ticker": row["ticker"]}
     for account in available:
         aid = account["id"]
         portfolio = call(api, "OperationsService/GetPortfolio", {"accountId": aid, "currency": "RUB"})
@@ -110,17 +178,8 @@ def sync(conn, owner, api, previous):
         existing = conn.execute("SELECT synced_at FROM tinvest_accounts WHERE user_id=%s AND account_id=%s",
                                 (owner, aid)).fetchone()
         start = min(previous, existing[0]) - timedelta(days=7) if previous and existing else end - timedelta(days=90)
-        positions=[]
-        for security in portfolio.get("positions", []):
-            if security.get("quantity") is None:
-                continue
-            price=security.get("currentPrice") or {}
-            positions.append({
-                "instrument":security.get("ticker") or security.get("figi") or security.get("instrumentUid"),
-                "figi":security.get("figi"), "uid":security.get("instrumentUid"),
-                "kind":security.get("instrumentType",""), "quantity":str(money(security["quantity"])),
-                "price":str(money(price)) if price.get("currency") else None, "currency":price.get("currency"),
-            })
+        limits = call(api, "OperationsService/GetPositions", {"accountId": aid})
+        positions = read_holdings(api, portfolio, limits, catalog)
         conn.execute("""INSERT INTO tinvest_accounts(user_id,account_id,name,total,currency,synced_at,account_type,positions,asset_classes)
             VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(user_id,account_id) DO UPDATE SET
             name=excluded.name,total=excluded.total,currency=excluded.currency,active=true,synced_at=excluded.synced_at,account_type=excluded.account_type,positions=excluded.positions,asset_classes=excluded.asset_classes""",

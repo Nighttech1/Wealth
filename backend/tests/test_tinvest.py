@@ -27,6 +27,8 @@ def test_sync_replays_and_recovers(monkeypatch):
             res = {"accounts":[{"id":"test","accessLevel":bank.READ_ONLY,"name":"ИИС"}]}
         elif req.url.path.endswith("/GetPortfolio"):
             res = {"totalAmountPortfolio":{"currency":"rub","units":"760","nano":550000000}}
+        elif req.url.path.endswith("/GetPositions"):
+            res = {"money": [{"currency": "rub", "units": "760", "nano": 550000000}]}
         else:
             assert req.url.path.endswith("/GetOperationsByCursor")
             if not datetime.fromisoformat(body["from"]) <= datetime.fromisoformat(sample) <= datetime.fromisoformat(body["to"]):
@@ -120,3 +122,21 @@ def test_sms_filters_precede_pagination_and_use_moscow_dates():
     finally:
         with db_connection() as conn:
             conn.execute("DELETE FROM sms_events WHERE user_id=%s AND event_id=ANY(%s)", (owner, ids))
+
+def test_cash_and_securities_use_different_sources():
+    def upstream(request):
+        key = json.loads(request.content)["id"]
+        return httpx.Response(200, json={"instrument": {
+            "name": "Тестовый выпуск" if key == "bond" else "Юань",
+            "ticker": "BOND123456" if key == "bond" else "CNYRUB",
+            "nominal": {"currency": "cny"},
+        }})
+    def holding(uid, kind, quantity, price, currency):
+        return {"instrumentUid": uid, "instrumentType": kind, "quantity": {"units": quantity},
+                "currentPrice": {"currency": currency, "units": price}}
+    portfolio = {"positions": [holding("bond","bond",2,5,"cny"), holding("cny","currency",10,12,"rub")]}
+    limits = {"money": [{"currency":"cny","units":10}],"blocked":[{"currency":"cny","units":3}]}
+    with httpx.Client(transport=httpx.MockTransport(upstream)) as api:
+        bond, cash = bank.read_holdings(api, portfolio, limits, {})
+    assert (bond["name"], bond["ticker"], bond["kind"], bond["valueRub"]) == ("Тестовый выпуск","BOND123456","bond","120")
+    assert (cash["kind"], cash["instrument"], cash["quantity"], cash["price"]) == ("available_cash","CNY","7","12")

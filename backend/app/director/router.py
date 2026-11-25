@@ -1,4 +1,5 @@
 from csv import Error as csv_error
+import json
 import os
 import re
 from datetime import date, datetime, time
@@ -16,6 +17,8 @@ from app.config import settings
 from app.db import db_connection
 from app.director.approval import confirm, preview
 from app.director.sms import recent as recent_sms
+from app.director.tinvest import balances
+from app.services.user_app_state_service import get_user_app_state
 from app.forecast.router import analyst_command
 from app.director.dates import move_manual_request
 from app.director.statement import MOSCOW, parse_statement
@@ -25,7 +28,7 @@ from app.services.bank_parser_settings import get_bank_parser_enabled
 from app.user_context import get_or_create_default_user_id
 
 router = APIRouter(prefix="/api/v1/director", tags=["director"])
-HELP = ("Сводка · СМС (предварительные операции) · Заявки · Расход 350 кофе · Доход 5000 аванс. "
+HELP = ("Сводка · Сверка активов · СМС (предварительные операции) · Заявки · Расход 350 кофе · Доход 5000 аванс. "
         "Перенос UUID ГГГГ-ММ-ДД меняет дату ручной заявки. Можно указать дату: Расход 350 2026-11-22 кофе. Отмена UUID отменяет ожидающую заявку. "
         "Просмотр UUID показывает ручную заявку и команду подтверждения. Банковские заявки подтверждаются в «Парсинге».")
 POLICY = ("Ты финансовый директор владельца Wealth. Отвечай по-русски. У тебя только сводка "
@@ -63,6 +66,26 @@ def summary():
     return "Учтённые операции за текущий месяц (Москва). " + ("\n".join(lines) or "Записей пока нет.")
 
 
+def reconcile_assets():
+    sources = [s for s in balances()["items"] if s["asset_id"] != "@skip"]
+    lines = ["Остатки подключённых счетов"]
+    for source in sources:
+        lines.append(f"{source['name']} · {source['amount']:,.2f} ₽ · {source['observed_at']:%d.%m.%Y %H:%M %Z}")
+    total = sum((s["amount"] for s in sources), Decimal(0))
+    lines.append(f"Итого по счетам {total:,.2f} ₽")
+    state = get_user_app_state(get_or_create_default_user_id())
+    raw = (state or {}).get("keys", {}).get("finance-portfolio")
+    if raw:
+        try:
+            categories = json.loads(raw)["categories"]
+            saved = [f"{c['title']} · {Decimal(str(c['totalRub'])):,.2f} ₽" for c in categories]
+        except (ValueError, KeyError, TypeError, ArithmeticError):
+            saved = []
+        if saved:
+            lines.extend(["Сохранённые оценки портфелей до сверки", *saved])
+    return "\n".join(lines)
+
+
 @router.get("", response_class=HTMLResponse)
 def page():
     return Path(__file__).with_name("page.html").read_text()
@@ -96,6 +119,8 @@ def message(body: Message):
         return {"reply": HELP}
     if cmd in {"смс", "sms"}:
         return recent_sms()
+    if cmd == "сверка активов":
+        return {"reply": reconcile_assets()}
     if cmd in {"/summary", "сводка"}:
         return {"reply": summary()}
     user = get_or_create_default_user_id()

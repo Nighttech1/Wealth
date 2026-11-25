@@ -21,7 +21,7 @@ describe("capital from bank balances and manual valuations", () => {
     expect(result.separate.map(s=>s.id)).toEqual(["B"]);
   });
   it("adds a distinct manual position and replaces the linked one", () => {
-    const manual = {...example, items: example.items.slice(0,2)};
+    const manual = {...example, items: example.items.slice(0,2).map(i=>({...i,enteredByOwner:true}))};
     const result = resolveBalances([account("A",120,manual.items[0]!.id),account("B",30)],[manual]);
     expect(result.pending).toHaveLength(0);
     expect(result.total).toBe(manual.items[1]!.valueRub + 150);
@@ -34,7 +34,7 @@ it("combines cash across brokers and banks and breaks down linked portfolios onc
   const [base] = mockPortfolio.categories;
   const item = base!.items[0]!;
   const manual = { ...base!, title: "Семейный портфель", items: [
-    { ...item, name: "ИИС", id: "iis" }, { ...item, name: "Яхта", id: "boat", valueRub: 300 },
+    { ...item, name: "ИИС", id: "iis" }, { ...item, name: "Яхта", id: "boat", valueRub: 300, enteredByOwner:true },
   ] };
   const broker = {...account("A", 100, "iis"), asset_classes: { bonds: "80", currency: "20" }};
   const result = resolveBalances([broker, {...account("B", 30), origin:"vtb"}], [manual]);
@@ -58,4 +58,29 @@ it("counts a saved copy of a connected portfolio once in the total, tables and a
   expect(resolved.total).toBe(40000);
   expect(book.map(p=>[p.title,p.totalRub])).toEqual([["На машину",40000]]);
   expect(bookAllocation(book).map(c=>[c.title,c.totalRub])).toEqual([["Облигации",30000],["Акции",10000]]);
+});
+
+it("counts only the bank balances when historical valuations have no owner confirmation", () => {
+  const [template] = mockPortfolio.categories;
+  const old = {...template!, id:"migrated", title:"Деньги", totalRub:900000,
+    items:[{...template!.items[0]!, name:"Альфа облигации", valueRub:900000}]};
+  const result = resolveBalances([account("A",8400)], [old]);
+  expect(result.total).toBe(8400);
+  expect(result.valued[0]!.items).toEqual([]);
+});
+
+it("keeps security and cash rows distinct and reconciles without inventing positions", () => {
+  const portfolio = {...account("A", 1000), asset_classes:{bonds:"480",shares:"400",currency:"120"},
+    positions:[
+      {kind:"bond", instrument:"RU000TEST1234", name:"ОФЗ", ticker:"SU1234567890", quantity:"1", price:"470",currency:"rub"},
+      {kind:"share", instrument:"TEST", name:"Эмитент", ticker:"TEST", quantity:"2", price:"200",currency:"rub"},
+      {kind:"available_cash", instrument:"RUB", quantity:"90",price:"1",currency:"rub"},
+      {kind:"currency", instrument:"RUB", quantity:"120",price:"1",currency:"rub"},
+    ]};
+  const book = portfolioBook([], new Map(), [portfolio]);
+  const groups = bookAllocation(book);
+  expect(book[0]!.items.map(i=>i.name)).toEqual(["ОФЗ · 7890","Эмитент · TEST","RUB · A"]);
+  expect(groups.find(g=>g.title==="Деньги")!.items.map(i=>i.valueRub)).toEqual([90]);
+  expect(groups.find(g=>g.title==="Без разбивки брокера")).toMatchObject({totalRub:30,items:[]});
+  expect(groups.reduce((sum,g)=>sum+g.totalRub,0)).toBe(1000);
 });

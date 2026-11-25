@@ -31,8 +31,8 @@ def verify_asset_tables(page, width):
         tab.evaluate("""() => localStorage.setItem("finance-portfolio", JSON.stringify({
           netWorthRub: 900, changePercent: 0, currency: "RUB", categories: [{ id: "qa-table", title: "Тестовый портфель",
             color: "#22d3ee", totalRub: 900, items: [
-              { id: "qa-first", name: "Первый актив", valueRub: 300, metric: "" },
-              { id: "qa-second", name: "Второй актив", valueRub: 600, metric: "" }
+              { id: "qa-first", name: "Первый актив", enteredByOwner: true, valueRub: 300, metric: "" },
+              { id: "qa-second", name: "Второй актив", enteredByOwner: true, valueRub: 600, metric: "" }
             ] }]
         }))""")
 
@@ -43,8 +43,8 @@ def verify_asset_tables(page, width):
         }""")
         account = next(i for i in data["items"] if i["id"] == "broker:qa-car")
         account["positions"] = [
-            {"instrument": "QA-B", "kind": "bond", "quantity": "3", "price": "10000", "currency": "rub"},
-            {"instrument": "QA-A", "kind": "share", "quantity": "10", "price": "1000", "currency": "rub"},
+            {"instrument": "QA-B", "name":"Тестовая облигация", "ticker":"BOND-QA-B", "kind": "bond", "quantity": "3", "price": "10000", "currency": "rub"},
+            {"instrument": "QA-A", "name":"Тестовая акция", "ticker":"SHARE-QA-A", "kind": "share", "quantity": "10", "price": "1000", "currency": "rub"},
         ]
         account["positions"].extend({"instrument": f"QA-{n:02}", "kind": "share", "quantity": "1",
                                      "price": "100", "currency": "rub"} for n in range(12))
@@ -77,7 +77,7 @@ def verify_asset_tables(page, width):
         account.get_by_role("button").click()
         group = dynamics.get_by_role("row").filter(has_text="Облигации")
         group.get_by_role("button").click()
-        expect(dynamics.get_by_text("QA-B",exact=True)).to_be_visible()
+        expect(dynamics.get_by_text("Тестовая облигация · QA-B",exact=True)).to_be_visible()
 
 
 def select_budget_month(page, month):
@@ -213,6 +213,17 @@ def verify(context, width):
     expect(page.get_by_role("heading",name="Активы и пассивы")).to_be_visible()
     expect(page.get_by_role("button",name="Добавить портфель",exact=True)).to_be_visible()
     if LIVE:
+        reconciliation = page.evaluate("""async () => {
+            const {items, confirmed_categories} = await (await fetch('/api/v1/director/tinvest/balances')).json();
+            const categories = JSON.parse(localStorage.getItem('finance-portfolio') || '{}').categories || [];
+            const independent = categories.some(c => confirmed_categories.includes(c.id) || c.items.some(i => i.enteredByOwner));
+            const total = items.filter(s => s.asset_id !== '@skip').reduce((n,s)=>n+Number(s.amount),0);
+            return {independent, expected: new Intl.NumberFormat('ru-RU', {style:'currency',currency:'RUB',
+                    maximumFractionDigits:0}).format(total)};
+        }""")
+        if not reconciliation["independent"]:
+            assert page.get_by_test_id("portfolio-total").inner_text().strip() == reconciliation["expected"]
+            print("Live assets agree with the included account balances")
         print("T-Bank SMS present:", page.evaluate("""async()=>{const r=await fetch('/api/v1/director/sms/recent?bank=tbank');
             if(!r.ok) throw Error('SMS history unavailable');return (await r.json()).items.length>0}"""))
     if not LIVE:
@@ -220,7 +231,7 @@ def verify(context, width):
         bonds = allocation.locator("details").filter(has=page.locator("summary", has_text="Облигации"))
         expect(bonds.locator("summary")).to_contain_text(re.compile(r"30\s*000"))
         bonds.locator("summary").click()
-        expect(bonds.get_by_text("На машину", exact=True)).to_be_visible()
+        expect(bonds.get_by_text("Брокер передал только общую оценку.", exact=True)).to_be_visible()
         bank.screenshot(path=f"ui-evidence/accounts-{width}.png")
     dynamics = page.get_by_role("region",name="Динамика активов",exact=True)
     goals = page.get_by_role("region", name="Финансовые цели", exact=True)

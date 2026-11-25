@@ -2,10 +2,9 @@ import { useEffect, useState } from "react";
 import { usePortfolio } from "../../context/PortfolioContext";
 import type { AssetCategory } from "../../types/asset";
 import { formatRub } from "../../utils/format";
-import { matchesUnverifiedTemplate } from "../../utils/copyMarketCategoriesToAssets";
 import { useAssetList } from "./AssetListTools";
 
-type Position={figi?:string;uid?:string;instrument:string|null;kind:string;quantity:string;price:string|null;currency:string|null};
+export type Position={name?:string|null;ticker?:string|null;valueRub?:string;figi?:string;uid?:string;instrument:string|null;kind:string;quantity:string;price:string|null;currency:string|null};
 export type Balance = { asset_classes?:Record<string,string>; purpose?:"mortgage"|"car"|null; positions?:Position[]; id:string; name:string; amount:number|string; origin:string; observed_at:string; asset_id:string|null; account_type:string|null };
 const endpoint = "/api/v1/director/tinvest/";
 export function useBalances() {
@@ -49,24 +48,19 @@ export function resolveBalances(items:Balance[], categories:AssetCategory[], con
     if(id && manual.some(i=>i.id===id)) { linked.set(id,source); used.add(id); }
     else separate.push(source);
   }
-  const pending=categories.filter(c=>!confirmed.includes(c.id) && (matchesUnverifiedTemplate(c) ||
-    (["акции","облигации","фондовый_рынок_прочее"].includes(c.id) && c.items.length>0 &&
-     c.items.every(i=>i.id.startsWith(c.id+"_")) && items.some(s=>s.origin==="broker" && s.asset_id!=="@skip"))));
-  const valued=categories.map(c=>{
-    // The bank owns this account's aggregate and its holdings. A previously saved
-    // portfolio with that account's identity is a second view of the same money.
-    const mirrorsAccount = !confirmed.includes(c.id) && items.some(s => s.asset_id !== "@skip" && s.asset_id !== "@separate" &&
-      (c.id === s.id || normalize(c.title) === normalize(s.name)));
-    const entries=c.items.filter(i => linked.has(i.id) || !mirrorsAccount).map(i=>linked.has(i.id)?{...i,valueRub:Number(linked.get(i.id)!.amount)}:i);
-    if (mirrorsAccount) return {...c, items:entries, totalRub:entries.reduce((sum,i)=>sum+i.valueRub,0)};
-    if(pending.some(v=>v.id===c.id)) {
-      const verified=entries.filter(i=>linked.has(i.id));
-      return {...c,items:verified,totalRub:verified.reduce((sum,i)=>sum+i.valueRub,0)};
-    }
-    return {...c,items:entries,totalRub:entries.length?entries.reduce((sum,i)=>sum+i.valueRub,0):c.totalRub};
+  const pending = categories.filter(c => !confirmed.includes(c.id) &&
+    (c.items.some(i => !i.enteredByOwner && !linked.has(i.id)) || (!c.items.length && c.totalRub !== 0)));
+  const valued = categories.map(c => {
+    const accepted = confirmed.includes(c.id);
+    const entries = c.items.filter(i => linked.has(i.id) || accepted || i.enteredByOwner)
+      .map(i => linked.has(i.id) ? {...i, valueRub:Number(linked.get(i.id)!.amount)} : i);
+    const totalRub = c.items.length ? entries.reduce((sum,i)=>sum+i.valueRub,0) : accepted ? c.totalRub : 0;
+    return {...c, items:entries, totalRub};
   });
-  const bankTotal=separate.reduce((sum,s)=>sum+Number(s.amount),0);
-  return {pending,linked,separate,valued,bankTotal,total:valued.reduce((sum,c)=>sum+c.totalRub,bankTotal)};
+  const bankTotal = items.filter(s => s.asset_id !== "@skip").reduce((sum,s)=>sum+Number(s.amount),0);
+  const independent = valued.reduce((sum,c) => sum + (c.items.length
+    ? c.items.reduce((v,i)=>v+(linked.has(i.id) ? 0 : i.valueRub),0) : c.totalRub),0);
+  return {pending,linked,separate,valued,bankTotal,total:bankTotal+independent};
 }
 export function goalPurpose(title:string) {
   return /ипотек/i.test(title)?"mortgage":/машин|автомобил/i.test(title)?"car":null;

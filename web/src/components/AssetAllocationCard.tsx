@@ -105,7 +105,8 @@ export function AssetAllocationCard({
                 </span>
                 <span className="mt-1 block text-xs text-slate-400">{slice.percent}% · состав ({slice.items.length})</span>
               </summary>
-              <ul className="mt-1 pl-4 text-sm text-slate-300">{slice.items.map(item=><li key={item.id} className="flex justify-between gap-2 py-1"><span>{item.name}</span><span>{formatRub(item.valueRub)}</span></li>)}</ul>
+              {!slice.items.length && <p className="mt-1 text-sm text-slate-400">Брокер передал только общую оценку.</p>}
+              <ul className="mt-1 pl-4 text-sm text-slate-300">{slice.items.map(item=><li key={item.id} className="flex justify-between gap-2 py-1"><span>{item.name}</span><span>{item.unpriced ? "—" : formatRub(item.valueRub)}</span></li>)}</ul>
             </details>)}
           </div>
         </div>
