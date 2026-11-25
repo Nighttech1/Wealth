@@ -21,14 +21,15 @@ function row(
 }
 
 describe("convertPortfolioValueRows", () => {
+  const beforeSecondHalf = new Date(2026, 5, 15);
   it("Q3=130k и Q4=30k сохраняются при переключении полгода без правок", () => {
     const monthNames = [
       "Янв", "Фев", "Мар", "Апр", "Май", "Июн",
       "Июл", "Авг", "Сен", "Окт", "Ноя", "Дек",
     ];
     let canonical = monthNames.map((m, i) => row(`${m} 2026`, "month", 1_000 + i * 100, 0));
-    canonical = applyPortfolioContributionEdit(canonical, "Q3 2026", "quarter", 130_000);
-    canonical = applyPortfolioContributionEdit(canonical, "Q4 2026", "quarter", 30_000);
+    canonical = applyPortfolioContributionEdit(canonical, "Q3 2026", "quarter", 130_000, beforeSecondHalf);
+    canonical = applyPortfolioContributionEdit(canonical, "Q4 2026", "quarter", 30_000, beforeSecondHalf);
 
     const quartersBefore = convertPortfolioValueRows(canonical, "month", "quarter");
     expect(quartersBefore.find((r) => r.period === "Q3 2026")!.contributionPlan).toBe(130_000);
@@ -48,10 +49,10 @@ describe("convertPortfolioValueRows", () => {
       "Июл", "Авг", "Сен", "Окт", "Ноя", "Дек",
     ];
     let canonical = monthNames.map((m, i) => row(`${m} 2026`, "month", 1_000 + i * 100, 0));
-    canonical = applyPortfolioContributionEdit(canonical, "Q3 2026", "quarter", 130_000);
-    canonical = applyPortfolioContributionEdit(canonical, "Q4 2026", "quarter", 30_000);
+    canonical = applyPortfolioContributionEdit(canonical, "Q3 2026", "quarter", 130_000, beforeSecondHalf);
+    canonical = applyPortfolioContributionEdit(canonical, "Q4 2026", "quarter", 30_000, beforeSecondHalf);
 
-    canonical = applyPortfolioContributionEdit(canonical, "H2 2026", "half_year", 160_000);
+    canonical = applyPortfolioContributionEdit(canonical, "H2 2026", "half_year", 160_000, beforeSecondHalf);
     const quarters = convertPortfolioValueRows(canonical, "month", "quarter");
     const q3 = quarters.find((r) => r.period === "Q3 2026")!.contributionPlan;
     const q4 = quarters.find((r) => r.period === "Q4 2026")!.contributionPlan;

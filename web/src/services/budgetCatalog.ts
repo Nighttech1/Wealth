@@ -47,6 +47,23 @@ export function applyCatalog(rows: BudgetTableRow[], catalog: BudgetCategory[]):
     if (!entry.customized && original && original.label !== row.label) return row;
     return { ...row, label: entry.title };
   });
+  // Already-saved layouts can include the old top-level projection and the
+  // original child. Coalesce only blank projections with one unambiguous child.
+  for (const entry of catalog) {
+    const projected = result.findIndex(r=>r.id===entry.id);
+    const top=result[projected];
+    if (!top || top.kind!=="line" || top.indent!==1 || top.note || top.months.some(n=>n!=null && n!==0)) continue;
+    const root=result.findIndex(r=>r.id===(entry.flow==="income" ? "income" : "expenses"));
+    if (root<0) continue;
+    let end=root+1;
+    while (end<result.length && result[end]!.indent>0) end++;
+    const candidates=result.slice(root+1,end).filter(r=>r.kind==="line" && r.indent>1 &&
+      !entries.has(r.id) && r.label.trim().toLowerCase()===entry.title.trim().toLowerCase());
+    if (candidates.length===1) {
+      result[result.indexOf(candidates[0]!)]={...candidates[0]!,id:entry.id};
+      result.splice(projected,1);
+    }
+  }
   const missing = catalog.filter(entry=>!ids.has(entry.id));
   function insert(entry: BudgetCategory, path = new Set<string>()) {
     if (ids.has(entry.id) || path.has(entry.id)) return;

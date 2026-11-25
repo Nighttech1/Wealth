@@ -42,3 +42,20 @@ it("combines cash across brokers and banks and breaks down linked portfolios onc
   expect(Object.fromEntries(groups.map(g => [g.title, g.totalRub]))).toEqual({ Яхты:300, Облигации:80, Деньги:50 });
   expect(groups.reduce((sum, g) => sum + g.totalRub, 0)).toBe(result.total);
 });
+
+import { portfolioBook, bookAllocation } from "./portfolioBook";
+
+it("counts a saved copy of a connected portfolio once in the total, tables and allocation", () => {
+  const template = mockPortfolio.categories[0]!;
+  const mirror = {...template,id:"qa-mirror",title:"На машину"};
+  const bank = {...account("broker:car",40000),name:mirror.title,
+    asset_classes:{bonds:"30000",shares:"10000"},positions:[
+      {instrument:"QA-B",kind:"bond",quantity:"3",price:"10000",currency:"rub"},
+      {instrument:"QA-A",kind:"share",quantity:"10",price:"1000",currency:"rub"},
+    ]};
+  const resolved = resolveBalances([bank],[mirror]);
+  const book=portfolioBook(resolved.valued,resolved.linked,resolved.separate);
+  expect(resolved.total).toBe(40000);
+  expect(book.map(p=>[p.title,p.totalRub])).toEqual([["На машину",40000]]);
+  expect(bookAllocation(book).map(c=>[c.title,c.totalRub])).toEqual([["Облигации",30000],["Акции",10000]]);
+});

@@ -67,11 +67,9 @@ export function distributeContributionPreservingClosedMonths(
   for (const ci of indices) {
     const row = next[ci]!;
     if (isPeriodClosedForFact(row.period, "month", now)) {
-      const enriched = enrichPortfolioValueRows(
-        [{ ...row, granularity: "month" }],
-        now,
-      )[0]!;
-      fixedSum = roundMoney(fixedSum + enriched.contributionFact);
+      // Keep the saved contribution plan fixed until an observed value exists.
+      const hasFact = Boolean(row.fact || row.growthFact || row.contributionFact);
+      fixedSum = roundMoney(fixedSum + (hasFact ? row.contributionFact : row.contributionPlan));
     } else {
       openIndices.push(ci);
     }

@@ -17,7 +17,7 @@ LIVE = sys.argv[1] == "live"
 
 def verify_asset_tables(page, width):
     context = page.context
-    # Synthetic local portfolio and two positions, isolated from the main preview fixture.
+    # Synthetic holdings and a simulated broker refresh, isolated from the main preview fixture.
     with context.browser.new_context(storage_state={"cookies": context.cookies(), "origins": []},
                                      viewport={"width": width, "height": 844 if width < 768 else 900},
                                      ignore_https_errors=True) as isolated:
@@ -46,6 +46,11 @@ def verify_asset_tables(page, width):
             {"instrument": "QA-B", "kind": "bond", "quantity": "3", "price": "10000", "currency": "rub"},
             {"instrument": "QA-A", "kind": "share", "quantity": "10", "price": "1000", "currency": "rub"},
         ]
+        account["positions"].extend({"instrument": f"QA-{n:02}", "kind": "share", "quantity": "1",
+                                     "price": "100", "currency": "rub"} for n in range(12))
+        account["amount"] = 41200
+        account["asset_classes"]["shares"] = "11200"
+        tab.clock.install()
         tab.route("**/api/v1/director/tinvest/balances", lambda route: route.fulfill(json=data))
         tab.reload(wait_until="domcontentloaded")
         category = tab.get_by_role("table", name="Позиции портфеля Тестовый портфель")
@@ -59,6 +64,14 @@ def verify_asset_tables(page, width):
         expect(holdings).to_contain_text("QA-A")
         expect(holdings).to_contain_text("QA-B")
         assert holdings.evaluate("t=>t.parentElement.scrollWidth <= t.parentElement.clientWidth + 1")
+        expect(holdings.locator("tbody tr")).to_have_count(14)
+        assert holdings.evaluate("t=>t.parentElement.scrollHeight > t.parentElement.clientHeight && t.parentElement.clientHeight <= t.tBodies[0].rows[0].offsetHeight * 10 + 2")
+        account["positions"][1]["price"] = "1100"
+        account["asset_classes"]["shares"] = "12200"
+        account["amount"] = 42200
+        with tab.expect_response(lambda r:r.url.endswith("/tinvest/balances")):
+            tab.clock.fast_forward(61000)
+        expect(holdings.get_by_role("row").filter(has_text="QA-A")).to_contain_text(re.compile(r"1\s*100"))
         dynamics = tab.get_by_role("table",name="Динамика по периодам")
         account = dynamics.get_by_role("row").filter(has_text="На машину")
         account.get_by_role("button").click()
