@@ -9,7 +9,10 @@ export function BudgetCategorySettings() {
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  const options = catalog.filter(item => item.flow === flow);
+  const localLabels = new Map(rows.map(row => [row.id, row.label]));
+  const options = catalog.filter(item => item.flow === flow).map(item => ({
+    ...item, title: localLabels.get(item.id) ?? item.title,
+  }));
   let section = "";
   for (const row of rows) {
     if (row.kind === "section") section = row.id;

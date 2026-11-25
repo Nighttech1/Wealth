@@ -15,7 +15,8 @@ SITE = "https://wealth.nighttech.ru"
 LIVE = sys.argv[1] == "live"
 
 
-def verify_asset_tables(context, width):
+def verify_asset_tables(page, width):
+    context = page.context
     # Synthetic local portfolio and two positions, isolated from the main preview fixture.
     with context.browser.new_context(storage_state={"cookies": context.cookies(), "origins": []},
                                      viewport={"width": width, "height": 844 if width < 768 else 900},
@@ -31,18 +32,17 @@ def verify_asset_tables(context, width):
         tab.route("**/api/v1/sync/state", lambda route: route.fulfill(json={"keys": {}, "updated_at": None})
                   if route.request.method == "GET" else route.abort())
 
-        def add_positions(route):
-            response = route.fetch()
-            assert response.ok
-            data = response.json()
-            account = next(i for i in data["items"] if i["id"] == "broker:qa-car")
-            account["positions"] = [
-                {"instrument": "QA-B", "kind": "bond", "quantity": "3", "price": "10000", "currency": "rub"},
-                {"instrument": "QA-A", "kind": "share", "quantity": "10", "price": "1000", "currency": "rub"},
-            ]
-            route.fulfill(response=response, json=data)
-
-        tab.route("**/api/v1/director/tinvest/balances", add_positions)
+        data = page.evaluate("""async () => {
+          const r = await fetch('/api/v1/director/tinvest/balances', {cache:'no-store'});
+          if (!r.ok) throw Error('Cannot read preview balances');
+          return r.json();
+        }""")
+        account = next(i for i in data["items"] if i["id"] == "broker:qa-car")
+        account["positions"] = [
+            {"instrument": "QA-B", "kind": "bond", "quantity": "3", "price": "10000", "currency": "rub"},
+            {"instrument": "QA-A", "kind": "share", "quantity": "10", "price": "1000", "currency": "rub"},
+        ]
+        tab.route("**/api/v1/director/tinvest/balances", lambda route: route.fulfill(json=data))
         tab.goto(SITE, wait_until="domcontentloaded")
         category = tab.get_by_role("table", name="Позиции категории Тестовый портфель")
         row = category.get_by_role("row").filter(has=tab.get_by_role("button", name="Первый актив", exact=True))
@@ -231,7 +231,7 @@ def verify(context, width):
     expect(dynamics.get_by_role("button",name="Показать рентабельность")).to_be_visible()
     if not LIVE:
         dynamics.screenshot(path=f"ui-evidence/dynamics-{width}.png")
-        verify_asset_tables(context, width)
+        verify_asset_tables(page, width)
     nav.get_by_role("link",name="Прогноз",exact=True).click()
     expect(page.get_by_role("heading",name="Прогноз",exact=True)).to_be_visible()
     preview = page.get_by_role("region", name="Когда покупать")
@@ -249,6 +249,52 @@ def verify(context, width):
     with page.expect_response(lambda r: "/sms/budget-fact?" in r.url) as paid:
         page.reload(wait_until="domcontentloaded")
     assert paid.value.ok
+    # Reconcile the selected month on the owner domain without writing or logging personal data.
+    selected_month = paid.value.url.split("month=", 1)[1][:7]
+    from calendar import monthrange
+    year, month_number = map(int, selected_month.split("-"))
+    last_day = monthrange(year, month_number)[1]
+    def reconcile_month():
+        from collections import Counter
+        operations = Counter()
+        counts = Counter()
+        offset = 0
+        while True:
+            batch = page.evaluate("""async params => {
+                const res = await fetch('/api/v1/director/sms/recent?' + new URLSearchParams(params), {cache:'no-store'});
+                if (!res.ok) throw Error('Cannot read monthly history');
+                return res.json();
+            }""", {"since":selected_month+"-01","until":f"{selected_month}-{last_day:02}","offset":str(offset)})
+            for item in batch["items"]:
+                if item["line_id"] == "own-transfer":
+                    continue
+                incoming = item["kopecks"] > 0
+                line = item["line_id"] or ("inc-unmapped" if incoming else "exp-unmapped")
+                operations[line] += abs(item["kopecks"])
+                counts[line] += 1
+            if not batch["has_more"]:
+                break
+            offset += len(batch["items"])
+        response = page.evaluate("""async url => {
+            const res = await fetch(url,{cache:'no-store'});
+            if (!res.ok) throw Error('Cannot read monthly budget fact');
+            return res.json();
+        }""", paid.value.url)
+        observed, observed_counts = Counter(), Counter()
+        for row in response["items"]:
+            line = row["category"] or ("inc-unmapped" if row["incoming"] else "exp-unmapped")
+            observed[line] += row["kopecks"]
+            observed_counts[line] += row["count"]
+        return operations, counts == observed_counts and operations == observed
+    operations, matches = reconcile_month()
+    if not matches:
+        operations, matches = reconcile_month()
+    assert matches, "Monthly category amounts or counts differ between SMS history and budget"
+    for line, kopecks in operations.items():
+        row = page.locator(f'tr[data-budget-row="{line}"]')
+        expect(row.locator("td").nth(1)).to_have_text(page.evaluate("(v)=>(v/100).toLocaleString('ru-RU')", kopecks))
+    print("Monthly SMS history and displayed budget categories reconciled", width)
+
     page.get_by_role("button", name="Месяц Октябрь", exact=True).click()
     expect(fact.get_by_role("heading")).to_contain_text("Октябрь")
     if not LIVE and "month=2026-" in paid.value.url:

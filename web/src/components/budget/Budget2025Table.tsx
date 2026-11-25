@@ -162,7 +162,7 @@ export function Budget2025Table() {
 
                 return (
                   <tr
-                    key={row.id}
+                    key={row.id} data-budget-row={row.id}
                     className={`border-b border-slate-800/40 ${
                       row.highlight ? "bg-cyan-500/5" : ""
                     }`}

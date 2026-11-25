@@ -130,7 +130,12 @@ class CategoryCreate(CategoryTitle):
 def categories():
     owner = get_or_create_default_user_id()
     with db_connection() as conn:
-        return {"categories": list(owner_budget_categories(conn, owner).values())}
+        return {
+            "categories": list(owner_budget_categories(conn, owner).values()),
+            "updated_ids": [row[0] for row in conn.execute(
+                "SELECT line_id FROM public.owner_budget_categories WHERE user_id=%s", (owner,)
+            ).fetchall()],
+        }
 
 
 def save_category(line_id: str, title: str, new_flow: BudgetFlow | None):

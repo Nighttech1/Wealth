@@ -1,6 +1,6 @@
-import { BUDGET_MONTHS, type BudgetTableRow } from "../data/budget2025";
+import { BUDGET_MONTHS, budget2025Rows, type BudgetTableRow } from "../data/budget2025";
 
-export type BudgetCategory = { id: string; title: string; flow: "income" | "expense" };
+export type BudgetCategory = { id: string; title: string; flow: "income" | "expense"; customized?: boolean };
 export const catalogEndpoint = "/api/v1/director/sms/categories";
 const changeKey = "wealth-operation-catalog-revision";
 
@@ -37,9 +37,15 @@ export async function saveBudgetCategory(title: string, flow: BudgetCategory["fl
 
 export function applyCatalog(rows: BudgetTableRow[], catalog: BudgetCategory[]): BudgetTableRow[] {
   if (!catalog.length) return rows;
-  const labels = new Map(catalog.map(entry => [entry.id, entry.title]));
+  const entries = new Map(catalog.map(entry => [entry.id, entry]));
   const ids = new Set(rows.map(row => row.id));
-  const result = rows.map(row => labels.has(row.id) ? { ...row, label: labels.get(row.id)! } : row);
+  const result = rows.map(row => {
+    const entry = entries.get(row.id);
+    if (!entry || row.label === entry.title) return row;
+    const original = budget2025Rows.find(template => template.id === row.id);
+    if (!entry.customized && original && original.label !== row.label) return row;
+    return { ...row, label: entry.title };
+  });
   for (const [section, flow] of [["income", "income"], ["expenses", "expense"]] as const) {
     const root = result.findIndex(row => row.id === section);
     if (root < 0) continue;

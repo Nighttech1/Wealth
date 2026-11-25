@@ -128,7 +128,11 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
         const response = await fetch(catalogEndpoint, { signal: request.signal, cache: "no-store" });
         if (!response.ok) throw Error();
         const data = await response.json();
-        if (!request.signal.aborted) { setCatalog(data.categories); setCatalogStatus(""); }
+        if (!request.signal.aborted) {
+          const overrides = new Set<string>(data.updated_ids);
+          setCatalog((data.categories as BudgetCategory[]).map(entry => ({ ...entry, customized: overrides.has(entry.id) })));
+          setCatalogStatus("");
+        }
       } catch { if (!request.signal.aborted) setCatalogStatus("Не удалось загрузить категории."); }
     }
     void refresh();

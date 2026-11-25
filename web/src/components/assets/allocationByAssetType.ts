@@ -47,7 +47,7 @@ export function allocationByAssetType(valued: AssetCategory[], linked: Map<strin
     }] : [];
     for (const item of positions) {
       if (linked.has(item.id)) continue;
-      const kind = kinds.find(([name]) => name === item.assetKind) ?? kindOf(item.name) ?? categoryKind;
+      const kind = kinds.find(([name]) => name === item.assetKind) ?? (category.items.length ? kindOf(item.name) : undefined) ?? categoryKind;
       add(kind?.[0] ?? "Без указанного вида", kind?.[1] ?? "#94a3b8", { ...item, id: category.id + "/" + item.id });
     }
   }
