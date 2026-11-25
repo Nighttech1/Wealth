@@ -248,17 +248,20 @@ def verify(context, width):
     expect(page.get_by_role("heading",name="Прогноз",exact=True)).to_be_visible()
     workspace = page.get_by_role("region", name="Сценарии прогноза")
     expect(workspace.get_by_role("heading", name="Мои сценарии")).to_be_visible()
-    response = page.request.get(SITE+"/api/v1/director/forecasts")
-    assert response.ok and isinstance(response.json(), list)
+    assert page.evaluate("""async () => {
+        const r = await fetch('/api/v1/director/forecasts', {cache:'no-store'});
+        return r.ok && Array.isArray(await r.json());
+    }""")
     if not LIVE:
         from uuid import uuid4
         terms = dict(name=f"Ипотека QA {width}", kind="mortgage", event="2031-07-01",
                      amount=20000000, annual_rate=20, years=20, down=0)
         import json
         command = {"event_id":str(uuid4()), "text":"Прогноз "+json.dumps(terms,ensure_ascii=False)}
-        saved = page.request.post(SITE+"/api/v1/director/message", data=command)
-        assert saved.ok and saved.json()["end"] == "2041-07-01"
-        assert page.request.post(SITE+"/api/v1/director/message",data=command).json()["id"] == saved.json()["id"]
+        with httpx.Client(base_url="http://127.0.0.1:8081", headers={"Authorization":"Bearer "+os.environ["WEALTH_BOT_KEY"]}) as fixture:
+            saved = fixture.post("/api/v1/director/message", json=command)
+            assert saved.is_success and saved.json()["end"] == "2041-07-01"
+            assert fixture.post("/api/v1/director/message",json=command).json()["id"] == saved.json()["id"]
         page.goto(SITE+saved.json()["url"])
         expect(workspace.get_by_role("table",name="Активы",exact=True)).to_contain_text("01.07.2041")
         for scale in ["6","36","60","12"]:

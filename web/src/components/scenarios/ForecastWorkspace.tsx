@@ -12,7 +12,7 @@ const dateLabel = (s: string) => s.split("-").reverse().join(".");
 const kinds = { mortgage: "Ипотека", purchase: "Покупка за свои", income: "Регулярный доход", expense: "Регулярный расход" };
 type Kind = keyof typeof kinds;
 type Scenario = { id: string; terms: { name: string; event: string; kind: Kind; amount: Rub; down: Rub; years: number; annual_rate: Rub } };
-type Line = Record<"capital" | "change" | "property" | "debt" | "income" | "expense" | "principal" | "interest" | "payment" | "down" | "flow" | "extra_income" | "extra_expense", Rub> & {
+type Line = Record<"gross" | "capital" | "change" | "property" | "debt" | "income" | "expense" | "principal" | "interest" | "payment" | "down" | "flow" | "extra_income" | "extra_expense", Rub> & {
   date: string; detail: { income: Record<string, Rub>; expense: Record<string, Rub> };
 };
 type Variant = { id: string; name: string; rows: Line[] };
@@ -60,7 +60,7 @@ function CreateForecast({ onSave }: { onSave: (id: string) => void }) {
   </form>;
 }
 
-const assetMetrics = [["property","Купленный актив"],["change","Изменение денег"],["debt","Остаток долга"],["capital","Чистый капитал"]] as const;
+const assetMetrics = [["property","Купленный актив"],["change","Изменение денег"],["gross","Активы всего"],["debt","Остаток долга"],["capital","Чистый капитал"]] as const;
 const budgetMetrics = [["income","Доходы"],["expense","Текущие расходы"],["down","Взнос / покупка"],["interest","Проценты"],["principal","Погашение долга"],["payment","Платёж всего"],["flow","Свободный поток"]] as const;
 
 function Ledger({ report, selected, budget }: { report: Report; selected: Scenario[]; budget?: boolean }) {
@@ -76,6 +76,7 @@ function Ledger({ report, selected, budget }: { report: Report; selected: Scenar
   const indexes = rows.map((_,i)=>i).filter(i=>budget ? i>=first && i<first+12 :
     (i+1)%step===0 || i===rows.length-1 || changes.has(rows[i]!.date.slice(0,7)));
   const metrics = budget ? budgetMetrics : assetMetrics;
+  const positions = !budget && details ? report.assets : [];
   const title = budget ? "Месячный бюджет" : "Активы";
   const opening = report.assets.reduce((s,a)=>s+Number(a.value),0);
   function cell(v: Rub, ref: Rub, idx: number) {
@@ -96,17 +97,19 @@ function Ledger({ report, selected, budget }: { report: Report; selected: Scenar
       {report.variants.length>1 && <label><input type="checkbox" checked={difference} onChange={e=>setDifference(e.target.checked)} /> Разница с «{report.variants[0]!.name}»</label>}
     </div>
     <div className="max-w-full overflow-auto rounded-xl border border-slate-800"><table aria-label={title} className="w-full border-collapse whitespace-nowrap text-right text-sm tabular-nums">
-      <thead className="bg-slate-900 text-slate-300"><tr>{["Дата", ...(report.variants.length>1?["Сценарий"]:[]),...metrics.map(m=>m[1])].map(h=><th scope="col" className="px-3 py-3" key={h}>{h}</th>)}</tr></thead>
+      <thead className="bg-slate-900 text-slate-300"><tr>{["Дата", ...(report.variants.length>1?["Сценарий"]:[]),...metrics.map(m=>m[1]), ...positions.map(a=>a.name)].map((h,col)=><th scope="col" className="px-3 py-3" key={col}>{h}</th>)}</tr></thead>
       <tbody>{!budget && <tr className="border-b border-slate-700 text-slate-300"><th className="p-3">{dateLabel(report.start)} · старт</th>
-        {report.variants.length>1 && <td>Общий снимок</td>}<td>0</td><td>0</td><td>0</td><td className="p-3">{report.assets.length ? rub(opening) : "—"}</td></tr>}
+        {report.variants.length>1 && <td>Общий снимок</td>}<td>0</td><td>0</td><td>{report.assets.length ? rub(opening) : "—"}</td><td>0</td><td className="p-3">{report.assets.length ? rub(opening) : "—"}</td>
+        {positions.map((a,i)=><td className="px-3" key={i}>{rub(a.value)}</td>)}</tr>}
       {indexes.map(i=>report.variants.map((v,n)=>{
         const row = v.rows[i]!, ref = rows[i]!;
         return <tr key={v.id+row.date} className="border-b border-slate-800/70 hover:bg-slate-900/70">
           <th scope="row" className="px-3 py-2 font-normal text-slate-400">{dateLabel(row.date)}</th>
           {report.variants.length>1 && <td className="px-3 text-left">{v.name}</td>}
-          {metrics.map(([key])=><td key={key} className={key==="capital" || key==="flow" ? "px-3 font-semibold text-cyan-200" : "px-3"}>{cell(row[key],ref[key],n)}</td>)}</tr>;
+          {metrics.map(([key])=><td key={key} className={key==="capital" || key==="flow" ? "px-3 font-semibold text-cyan-200" : "px-3"}>{cell(row[key],ref[key],n)}</td>)}
+          {positions.map((a,i)=><td className="px-3" key={i}>{cell(a.value,a.value,n)}</td>)}</tr>;
       }))}</tbody></table></div>
-    {details && (!budget ? <ul className="mt-3 grid gap-1 text-sm sm:grid-cols-2">{report.assets.map((a,i)=><li key={i}>{a.name} · {rub(a.value)} ₽</li>)}</ul> :
+    {details && budget && (
       <div className="mt-3 space-y-2 text-sm">{indexes.map(i=><details key={i}><summary className="cursor-pointer">{dateLabel(rows[i]!.date)}</summary>
         {report.variants.map(v=><div key={v.id} className="my-2 rounded-lg bg-slate-900 p-3"><b>{v.name}</b>
           {(["income","expense"] as const).map(k=><div key={k}><span className="text-slate-400">{k==="income"?"Доходы":"Расходы"}</span>

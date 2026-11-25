@@ -99,7 +99,8 @@ def project(start, end, snapshot, terms=None):
         lines.append(dict(date=last.isoformat(), income=income, expense=expense, down=spent,
                           interest=interest, principal=principal, payment=interest+principal,
                           flow=flow, change=balance if complete else None, property=property_value,
-                          debt=debt, capital=opening+balance+property_value-debt if complete else None,
+                          debt=debt, gross=opening+balance+property_value if complete else None,
+                          capital=opening+balance+property_value-debt if complete else None,
                           detail=detail, extra_income=extra_in, extra_expense=extra_out))
         cursor = shift(cursor, 1)
     return lines
