@@ -246,6 +246,39 @@ def verify(context, width):
         verify_asset_tables(page, width)
     nav.get_by_role("link",name="Прогноз",exact=True).click()
     expect(page.get_by_role("heading",name="Прогноз",exact=True)).to_be_visible()
+    workspace = page.get_by_role("region", name="Сценарии прогноза")
+    expect(workspace.get_by_role("heading", name="Мои сценарии")).to_be_visible()
+    response = page.request.get(SITE+"/api/v1/director/forecasts")
+    assert response.ok and isinstance(response.json(), list)
+    if not LIVE:
+        from uuid import uuid4
+        terms = dict(name=f"Ипотека QA {width}", kind="mortgage", event="2031-07-01",
+                     amount=20000000, annual_rate=20, years=20, down=0)
+        import json
+        command = {"event_id":str(uuid4()), "text":"Прогноз "+json.dumps(terms,ensure_ascii=False)}
+        saved = page.request.post(SITE+"/api/v1/director/message", data=command)
+        assert saved.ok and saved.json()["end"] == "2041-07-01"
+        assert page.request.post(SITE+"/api/v1/director/message",data=command).json()["id"] == saved.json()["id"]
+        page.goto(SITE+saved.json()["url"])
+        expect(workspace.get_by_role("table",name="Активы",exact=True)).to_contain_text("01.07.2041")
+        for scale in ["6","36","60","12"]:
+            workspace.get_by_label("Шаг активов").select_option(scale)
+        workspace.get_by_label("Период бюджета").select_option(index=4)
+        expect(workspace.get_by_role("table",name="Месячный бюджет",exact=True)).to_contain_text("2031")
+        workspace.get_by_role("button",name="+ Новый сценарий",exact=True).click()
+        workspace.get_by_label("Название сценария").fill(f"Покупка QA {width}")
+        workspace.locator("select[name=kind]").select_option("purchase")
+        workspace.get_by_label("Дата изменения").fill("2032-07-01")
+        workspace.get_by_label("Цена покупки, ₽",exact=True).fill("20000000")
+        workspace.get_by_role("button",name="Сохранить сценарий").click()
+        expect(workspace.get_by_role("button", name=f"Покупка QA {width}",exact=True)).to_have_attribute("aria-pressed","true")
+        workspace.get_by_role("button",name="Сравнить сценарии",exact=True).click()
+        expect(workspace.get_by_role("table",name="Активы",exact=True)).to_contain_text(terms["name"])
+        expect(workspace.get_by_role("table",name="Месячный бюджет",exact=True)).to_contain_text(f"Покупка QA {width}")
+        workspace.get_by_role("region",name="Активы",exact=True).get_by_role("checkbox",name="Разница",exact=False).check()
+        workspace.get_by_role("button",name=terms["name"],exact=True).click()
+        page.reload()
+        expect(workspace.get_by_role("table",name="Активы",exact=True)).to_contain_text("01.07.2041")
     preview = page.get_by_role("region", name="Когда покупать")
     for label, value in [("Деньги на старте, ₽","100000"), ("Доходы минус расходы в месяц, ₽","0"),
                          ("Цена покупки, ₽","60000"), ("Содержание в месяц, ₽","1000"), ("Отложить на месяцев","6")]:

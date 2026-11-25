@@ -1,5 +1,6 @@
 import { useMemo, useState, useEffect } from "react";
 import { GitCompare, Plus, Trash2 } from "lucide-react";
+import { ForecastWorkspace } from "./ForecastWorkspace";
 import { PurchasePreview } from "./PurchasePreview";
 import { Link } from "react-router-dom";
 import { useAppRestore } from "../../context/AppRestoreContext";
@@ -59,12 +60,12 @@ export function ScenariosCompareDashboard() {
               Прогноз
             </h1>
             <p className="mt-2 max-w-2xl text-sm text-slate-400">
-              Создайте отдельное сравнение с собственным именем. Внутри — варианты вклада, квартиры или
-              авто с таблицами вводных и выходных показателей и общим графиком.
+              Выбери сценарий, чтобы увидеть, как изменятся твой капитал и месячный бюджет.
             </p>
           </div>
         </div>
       </header>
+      <ForecastWorkspace />
       <PurchasePreview />
 
       <section className="glass-card mt-6 border border-slate-800/80 p-5 shadow-glow-sm">

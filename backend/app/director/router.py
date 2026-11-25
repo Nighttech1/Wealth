@@ -16,6 +16,7 @@ from app.config import settings
 from app.db import db_connection
 from app.director.approval import confirm, preview
 from app.director.sms import recent as recent_sms
+from app.forecast.router import analyst_command
 from app.director.dates import move_manual_request
 from app.director.statement import MOSCOW, parse_statement
 from app.models import TransactionModel
@@ -98,6 +99,8 @@ def message(body: Message):
     if cmd in {"/summary", "сводка"}:
         return {"reply": summary()}
     user = get_or_create_default_user_id()
+    if cmd.startswith("прогноз "):
+        return analyst_command(user, body.event_id, text.split(maxsplit=1)[1])
     if cmd == "заявки":
         with db_connection() as conn:
             rows = list_requests(conn, user)

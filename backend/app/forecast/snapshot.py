@@ -1,0 +1,106 @@
+import json
+import re
+from datetime import date
+from pathlib import Path
+
+from app.director.tinvest import balances
+from app.services.user_app_state_service import get_user_app_state
+from .model import money, shift
+
+TEMPLATES = json.loads(Path(__file__).with_name("legacy_templates.json").read_text())
+IIS = re.compile(r"(?:^|[^а-я])иис(?:$|[^а-я])", re.I)
+
+
+def signature(item):
+    return item["id"], item["name"], money(item["valueRub"])
+
+
+def template(category):
+    return any(s["id"] == category["id"] and s["title"] == category["title"]
+               and money(s["totalRub"]) == money(category["totalRub"])
+               and sorted(map(signature, s["items"])) == sorted(map(signature, category["items"]))
+               for s in TEMPLATES)
+
+
+def normalize(name):
+    return re.sub(r"[^а-яa-z0-9]", "", name.lower().replace("ё", "е"))
+
+
+def is_iis(source):
+    return source["origin"] == "broker" and (source["account_type"] == "ACCOUNT_TYPE_TINKOFF_IIS"
+                                               or IIS.search(source["name"]))
+
+
+def asset_rows(categories, bank):
+    sources = bank["items"]
+    manual = {i["id"]: i for c in categories for i in c["items"]}
+    used = {s["asset_id"] for s in sources if s["asset_id"] in manual}
+    single_iis = sum(bool(is_iis(s)) for s in sources) == 1
+    result = []
+    for source in sources:
+        link = source["asset_id"]
+        if link == "@skip":
+            continue
+        if not link:
+            name = normalize(source["name"])
+            matches = [i["id"] for i in manual.values() if i["id"] not in used and
+                       (normalize(i["name"]) == name or single_iis and is_iis(source) and IIS.search(i["name"]))]
+            if len(matches) == 1 and sum(normalize(s["name"]) == name for s in sources) == 1:
+                used.add(matches[0])
+        result.append(dict(name=source["name"], value=str(money(source["amount"])), origin=source["origin"]))
+    for c in categories:
+        if c["id"] not in bank["confirmed_categories"] and template(c):
+            continue
+        for i in c["items"]:
+            if i["id"] not in used:
+                result.append(dict(name=i["name"], value=str(money(i["valueRub"])), origin="manual"))
+        if not c["items"] and c["totalRub"]:
+            result.append(dict(name=c["title"], value=str(money(c["totalRub"])), origin="manual"))
+    return result
+
+
+def budget_plans(years, snapshots, start):
+    plans = {}
+    for year, rows in years.items():
+        for idx in range(12):
+            month = shift(date(int(year), 2, 1), idx).isoformat()[:7]
+            if month < start.isoformat()[:7]:
+                continue
+            saved = snapshots.get(f"{year}:{idx}", {})
+            plan, flow = {}, None
+            for row in rows:
+                if row["kind"] == "section":
+                    flow = {"income":"income", "expenses":"expense"}.get(row["id"])
+                elif flow and row["kind"] == "line":
+                    cells = row["months"]
+                    if len(cells) == 11:
+                        cells = [None, *cells]
+                    value = saved.get(row["id"], cells[idx] if idx < len(cells) else None)
+                    if value is not None:
+                        values = plan.setdefault(flow, {})
+                        label = row.get("label") or row["id"]
+                        values[label] = str(money(value) + money(values.get(label, 0)))
+            if plan:
+                plans[month] = plan
+    return plans
+
+
+def capture(owner, day):
+    state = get_user_app_state(owner) or {}
+    keys = state.get("keys", {})
+    def read(key):
+        return json.loads(keys.get(key, "{}"))
+    bank = balances()
+    assets = asset_rows(read("finance-portfolio").get("categories", []), bank)
+    plans = budget_plans(read("finance-budget-store").get("rowsByYear", {}),
+                         read("finance-budget-plan-snapshots"), day)
+    warnings = []
+    if not assets:
+        warnings.append("Нет подтверждённых стартовых активов.")
+    if not any(r["origin"] in {"vtb", "tbank"} for r in assets):
+        warnings.append("В стартовых активах нет остатков банковских карт.")
+    current = plans.get(day.isoformat()[:7], {})
+    for key, title in [("income","доходов"), ("expense","расходов")]:
+        if key not in current:
+            warnings.append(f"Нет плана {title} на стартовый месяц. Полный денежный поток и капитал пока не рассчитаны.")
+    return dict(start=day.isoformat(), assets=assets, plans=plans, warnings=warnings, version=1)

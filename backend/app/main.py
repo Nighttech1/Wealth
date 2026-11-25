@@ -8,6 +8,7 @@ from app.director.tinvest import router as tinvest_router
 from app.director.sms import router as sms_router
 from app.director.sessions import router as sessions_router
 from app.director.access import owner_access
+from app.forecast.router import router as forecast_router
 from app.director.router import router as director_router
 from app.config import settings
 from app.routers.ai_router import router as ai_router
@@ -42,6 +43,7 @@ app.add_middleware(
 )
 app.middleware("http")(owner_access)
 app.include_router(director_router)
+app.include_router(forecast_router)
 app.include_router(sms_router)
 app.include_router(tinvest_router)
 app.include_router(sessions_router)
