@@ -76,6 +76,7 @@ jobs:
           if ! command -v nginx >/dev/null; then sudo apt-get update -qq && sudo apt-get install -y nginx; fi
           bash scripts/wave1-preview.sh
       - uses: actions/upload-artifact@v4
+        continue-on-error: true # Optional copy. The release uses the files verified on this runner.
         with:
           name: wealth-browser-preview
           path: ui-evidence/*.png

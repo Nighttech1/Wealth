@@ -30,6 +30,7 @@ jobs:
           arch: x86_64
           script: bash android-sms/check-emulator.sh
       - uses: actions/upload-artifact@v4
+        continue-on-error: true # Optional copy. The release uses the files verified on this runner.
         with:
           name: wealth-sms-internal-test
           path: android-sms/build/outputs/apk/debug/*.apk
