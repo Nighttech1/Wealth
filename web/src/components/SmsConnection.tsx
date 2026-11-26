@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 type Connection = "loading" | "linked" | "unlinked" | "error";
 const linkStyle = "inline-flex min-h-11 items-center text-sm text-cyan-300 underline";
 
-export function SmsConnection({ showDownload = true }: { showDownload?: boolean } = {}) {
+export function SmsConnection({ showDownload = true, onUpdated }: { showDownload?: boolean; onUpdated?: (value: string | null) => void } = {}) {
   const [status, setStatus] = useState<Connection>("loading");
   const [retry, setRetry] = useState(0);
   useEffect(() => {
@@ -19,7 +19,10 @@ export function SmsConnection({ showDownload = true }: { showDownload?: boolean 
         if (!response.ok) throw new Error();
         const data = await response.json();
         if (typeof data.linked !== "boolean") throw new Error();
-        if (!request.signal.aborted) setStatus(data.linked ? "linked" : "unlinked");
+        if (!request.signal.aborted) {
+          onUpdated?.(data.updated_at ?? null);
+          setStatus(data.linked ? "linked" : "unlinked");
+        }
       } catch {
         if (!request.signal.aborted) setStatus("error");
       }
@@ -34,7 +37,7 @@ export function SmsConnection({ showDownload = true }: { showDownload?: boolean 
       window.removeEventListener("pageshow", check);
       document.removeEventListener("visibilitychange", check);
     };
-  }, [retry]);
+  }, [retry, onUpdated]);
 
   return <section aria-label="Банковские SMS" className="flex flex-wrap items-center gap-x-5 pt-3">
     {status === "loading" && <p className="text-sm text-slate-300">Проверяем привязку телефона…</p>}

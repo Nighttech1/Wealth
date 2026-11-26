@@ -31,6 +31,8 @@ class Event(BaseModel):
     event_id: UUID
     category: Literal["food", "restaurants", "medicine", "transport", "clothes", "pool", "gym", "tele2", "anticafe", "income-gip", "own-transfer"] | None = None
     bank: Literal["vtb", "tbank"]
+    bank_label: Literal["Дом и ремонт","Автоуслуги","Автомобили","АЗС","Топливо","Маркетплейсы","Электроника","Цветы","Книги","Развлечения","Красота","Здоровье","Образование","ЖКХ","Связь","Путешествия","Отели","Авиабилеты","Ж/д билеты","Кино","Такси","Спорт"] | None = None
+    mcc: str | None = Field(default=None, pattern=r"^[0-9]{4}$")
     balance_kopecks: int | None = Field(default=None, strict=True, ge=-10**14, le=10**14)
     card_suffix: str | None = Field(default=None, pattern=r"^[0-9]{4}$")
     received_at: AwareDatetime
@@ -44,7 +46,13 @@ def device_status():
         linked = conn.execute("""SELECT EXISTS (
             SELECT 1 FROM sms_devices WHERE user_id=%s AND token_hash IS NOT NULL
         )""", (owner,)).fetchone()[0]
-    return {"linked": linked}
+        updated = conn.execute("""SELECT greatest(
+            (SELECT max(updated_at) FROM user_app_state WHERE user_id=%s),
+            (SELECT max(synced_at) FROM tinvest_accounts WHERE user_id=%s AND active),
+            (SELECT max(last_seen) FROM sms_devices WHERE user_id=%s),
+            (SELECT max(received_at) FROM sms_events WHERE user_id=%s)
+        )""", (owner, owner, owner, owner)).fetchone()[0]
+    return {"linked": linked, "updated_at": updated}
 
 
 @router.post("/code")
@@ -76,6 +84,8 @@ def receive(body: Event, authorization: str = Header(default="")):
         raise HTTPException(422, "Остаток требует идентификатора карты")
     if body.category not in (None, "own-transfer") and (body.category == "income-gip") != (body.kopecks > 0):
         raise HTTPException(422, "Распознанная статья расхода требует списания")
+    if (body.mcc or body.bank_label) and (body.kopecks >= 0 or body.category or (body.mcc and body.bank_label)):
+        raise HTTPException(422, "Код MCC ожидается у расхода без распознанной категории")
     if not body.kopecks:
         raise HTTPException(422, "Нулевая сумма")
     if not authorization.startswith("Bearer "):
@@ -92,7 +102,7 @@ def receive(body: Event, authorization: str = Header(default="")):
         line = fallback
         if fallback != "own-transfer":
             label = get_budget_category_title(fallback) if fallback else None
-            raw = "SMS · " + (label or ("Прочие поступления" if body.kopecks > 0 else "Прочие списания"))
+            raw = "SMS · " + (label or (f"MCC {body.mcc}" if body.mcc else None) or body.bank_label or ("Прочие поступления" if body.kopecks > 0 else "Прочие списания"))
             rule = conn.execute("""INSERT INTO bank_category_mapping(user_id,bank_key,raw_bank_category,internal_budget_line_id)
                 VALUES (%s,%s,%s,%s) ON CONFLICT(user_id,bank_key,raw_bank_category) DO UPDATE
                 SET raw_bank_category=excluded.raw_bank_category RETURNING internal_budget_line_id""",
@@ -235,14 +245,14 @@ def recent(offset: Offset = 0, q: Search = "", bank: Literal["vtb", "tbank", ""]
                 OR strpos((kopecks::numeric / 100)::numeric(20,2)::text,%s)>0)""")
             values.extend([banks, lines, term in "без категории", "inc-unmapped" in lines,
                            "exp-unmapped" in lines, term.replace(",", ".").replace(" ", "")])
-        batch = conn.execute("""SELECT bank,received_at,kopecks,event_id,budget_line_id FROM sms_events
+        batch = conn.execute("""SELECT bank,received_at,kopecks,event_id,budget_line_id,parser_key FROM sms_events
             WHERE user_id=%s""" + where(clauses) + f" ORDER BY {order} LIMIT 51 OFFSET %s",
             [owner, *values, offset]).fetchall()
     rows = batch[:50]
-    return {"reply": "\n".join(f"{t:%d.%m %H:%M %z} · {bank} · {k/100:+.2f} ₽" for bank,t,k,_,_ in rows)
+    return {"reply": "\n".join(f"{t:%d.%m %H:%M %z} · {bank} · {k/100:+.2f} ₽" for bank,t,k,_,_,_ in rows)
             or "Событий пока нет",
-            "items": [{"bank": bank, "received_at": ts, "kopecks": amount, "id": event_id, "line_id": line_id}
-                      for bank, ts, amount, event_id, line_id in rows],
+            "items": [{"bank": bank, "received_at": ts, "kopecks": amount, "id": event_id, "line_id": line_id, "parser_key": parser_key}
+                      for bank, ts, amount, event_id, line_id, parser_key in rows],
             "categories": catalog, "has_more": len(batch) > 50}
 
 @router.get("/budget-fact")

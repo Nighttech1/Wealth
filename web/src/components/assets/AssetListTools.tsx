@@ -23,5 +23,5 @@ export function useAssetList() {
     <summary className="cursor-pointer py-1 text-cyan-300">Поиск и фильтры</summary>
     {fields}
   </details>;
-  return { rows, controls, fields };
+  return { rows, controls, fields, filtered: Boolean(query.trim() || sign) };
 }

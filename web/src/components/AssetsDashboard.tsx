@@ -65,10 +65,9 @@ export function AssetsDashboard({ showEmpty = false }: AssetsDashboardProps) {
         <h2 className="text-2xl font-semibold tracking-tight">Активы и пассивы</h2>
         <GreenFab variant="pill" label="Добавить портфель" onClick={() => setCategoryModalOpen(true)} />
       </div>
-      {bank.items.some(s=>s.origin==="broker") && <p className="mt-2 text-sm text-slate-400">Брокерские позиции обновляются раз в час. Страница проверяет обновления каждую минуту.</p>}
       <div className="mt-4 grid min-w-0 gap-4">
-        <AssetAllocationCard categories={assetTypes} netWorthRub={total} />
-        {allocation.map(p=><AssetCategoryCard key={p.id} category={p} />)}
+        <AssetAllocationCard portfolios={allocation} categories={assetTypes} netWorthRub={total} />
+        <div className="grid min-w-0 items-start gap-4 lg:grid-cols-2">{allocation.map(p=><AssetCategoryCard key={p.id} category={p} />)}</div>
       </div>
 
       <div className="mt-12">

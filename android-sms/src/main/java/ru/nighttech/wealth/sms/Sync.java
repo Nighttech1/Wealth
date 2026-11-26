@@ -23,10 +23,40 @@ public class Sync extends JobService {
         ComponentName service=new ComponentName(c,Sync.class);
         j.schedule(new JobInfo.Builder(41,service).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
                 .setPeriodic(15*60*1000L).setPersisted(true).build());
+        watchInbox(c);
         j.schedule(new JobInfo.Builder(42,service).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
                 .setMinimumLatency(0).build());
     }
+    static void watchInbox(Context context) {
+        JobInfo.TriggerContentUri inbox = new JobInfo.TriggerContentUri(
+                Telephony.Sms.CONTENT_URI, JobInfo.TriggerContentUri.FLAG_NOTIFY_FOR_DESCENDANTS);
+        context.getSystemService(JobScheduler.class).schedule(new JobInfo.Builder(43, new ComponentName(context, Sync.class))
+                .addTriggerContentUri(inbox).setTriggerContentUpdateDelay(1000)
+                .setTriggerContentMaxDelay(3000).build());
+    }
+    static void rescanToday(Context context) {
+        worker.execute(() -> {
+            if (!active(context)) return;
+            java.util.Calendar day = java.util.Calendar.getInstance();
+            day.set(java.util.Calendar.HOUR_OF_DAY, 0);
+            day.set(java.util.Calendar.MINUTE, 0);
+            day.set(java.util.Calendar.SECOND, 0);
+            day.set(java.util.Calendar.MILLISECOND, 0);
+            SharedPreferences p = prefs(context);
+            p.edit().putLong("since", Math.min(day.getTimeInMillis(), p.getLong("since", day.getTimeInMillis())))
+                    .remove("parser_cursor_v5").remove("parser_scan_v5").commit();
+            schedule(context);
+        });
+    }
     public boolean onStartJob(JobParameters job){
+        if (job.getJobId() == 43) {
+            if (active(this)) {
+                getSystemService(JobScheduler.class).schedule(new JobInfo.Builder(42, new ComponentName(this, Sync.class))
+                        .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setMinimumLatency(0).build());
+                watchInbox(this);
+            }
+            return false;
+        }
         jobs.put(job,worker.submit(()->{
             boolean retry=false;
             try{scan();}
@@ -52,8 +82,8 @@ public class Sync extends JobService {
         if(checkSelfPermission(Manifest.permission.READ_SMS)!=PackageManager.PERMISSION_GRANTED)
             throw new SecurityException();
         long deliveredThrough = p.getLong("cursor",0);
-        boolean upgrade = !p.getBoolean("parser_scan_v4",false);
-        long start = upgrade ? p.getLong("parser_cursor_v4",0) : deliveredThrough;
+        boolean upgrade = !p.getBoolean("parser_scan_v5",false);
+        long start = upgrade ? p.getLong("parser_cursor_v5",0) : deliveredThrough;
         String filter="_id>? AND date>=? AND address COLLATE NOCASE IN ("+
                 String.join(",",Collections.nCopies(Parser.SENDERS.length,"?"))+")";
         String[] args=new String[Parser.SENDERS.length+2];
@@ -78,6 +108,14 @@ public class Sync extends JobService {
                         .put("received_at",Instant.ofEpochMilli(date).toString()).put("kopecks",amount);
                     if(balance!=null)data.put("card_suffix",balance[0]).put("balance_kopecks",Long.parseLong(balance[1]));
                     if(category!=null)data.put("category",category);
+                    else if (amount < 0) {
+                        String mcc = Parser.unknownMcc(body);
+                        if (mcc != null) data.put("mcc",mcc);
+                        else {
+                            String label = Parser.bankLabel(body);
+                            if (label != null) data.put("bank_label", label);
+                        }
+                    }
                     if(!Wire.post("events",token,data).getBoolean("ok"))throw new java.io.IOException();
                     if(!historical)checkpoint.putInt("sent",p.getInt("sent",0)+1);
                 } else if(!historical)checkpoint.putInt("skipped",p.getInt("skipped",0)+1);
@@ -86,10 +124,10 @@ public class Sync extends JobService {
                     if (amount!=null) checkpoint.putLong("last_tbank_parsed",date);
                 }
                 if(!token.equals(p.getString("token",null)))return;
-                if(upgrade)checkpoint.putLong("parser_cursor_v4",id);
+                if(upgrade)checkpoint.putLong("parser_cursor_v5",id);
                 if(!checkpoint.putLong("cursor",Math.max(deliveredThrough,id)).commit())throw new java.io.IOException();
             }
         }
-        p.edit().putBoolean("parser_scan_v4",true).putString("status","Проверено: "+new java.util.Date()).apply();
+        p.edit().putBoolean("parser_scan_v5",true).putString("status","Проверено: "+new java.util.Date()).apply();
     }
 }

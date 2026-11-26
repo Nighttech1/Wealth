@@ -43,8 +43,8 @@ def verify_asset_tables(page, width):
         }""")
         account = next(i for i in data["items"] if i["id"] == "broker:qa-car")
         account["positions"] = [
-            {"instrument": "QA-B", "name":"Тестовая облигация", "ticker":"BOND-QA-B", "kind": "bond", "quantity": "3", "price": "10000", "currency": "rub"},
-            {"instrument": "QA-A", "name":"Тестовая акция", "ticker":"SHARE-QA-A", "kind": "share", "quantity": "10", "price": "1000", "currency": "rub"},
+            {"instrument": "QA-B", "name":"Тестовая облигация", "gainPercent":"-5", "priceGain":"-1500", "ticker":"BOND-QA-B", "kind": "bond", "quantity": "3", "price": "10000", "currency": "rub"},
+            {"instrument": "QA-A", "name":"Тестовая акция", "gainPercent":"25", "priceGain":"2000", "ticker":"SHARE-QA-A", "kind": "share", "quantity": "10", "price": "1000", "currency": "rub"},
         ]
         account["positions"].extend({"instrument": f"QA-{n:02}", "kind": "share", "quantity": "1",
                                      "price": "100", "currency": "rub"} for n in range(12))
@@ -54,18 +54,24 @@ def verify_asset_tables(page, width):
         tab.route("**/api/v1/director/tinvest/balances", lambda route: route.fulfill(json=data))
         tab.reload(wait_until="domcontentloaded")
         category = tab.get_by_role("table", name="Позиции портфеля Тестовый портфель")
+        category.get_by_role("button",name=re.compile("Вид не определён")).click()
         expect(category.get_by_role("rowheader", name=re.compile("Первый актив"))).to_be_visible()
         expect(category.get_by_role("textbox")).to_have_count(0)
         card = tab.get_by_role("article").filter(has=category)
         card.get_by_text("Поиск и фильтры", exact=True).click()
         card.get_by_role("searchbox").fill("Второй")
-        expect(category.locator("tbody tr")).to_have_count(1)
+        expect(category.locator("tr[data-position]")).to_have_count(1)
         holdings = tab.get_by_role("table", name="Позиции портфеля На машину", exact=True)
+        holdings.get_by_role("button", name=re.compile("Акции")).click()
+        holdings.get_by_role("button", name=re.compile("Облигации")).click()
+        expect(holdings.get_by_role("row").filter(has_text="QA-A")).to_contain_text("25%")
+        expect(holdings.get_by_role("row").filter(has_text="QA-B")).to_contain_text("-5%")
+        expect(tab.get_by_role("img", name="Распределение портфеля На машину",exact=True)).to_be_visible()
         expect(holdings).to_contain_text("QA-A")
         expect(holdings).to_contain_text("QA-B")
         assert holdings.evaluate("t=>t.parentElement.scrollWidth <= t.parentElement.clientWidth + 1")
-        expect(holdings.locator("tbody tr")).to_have_count(14)
-        assert holdings.evaluate("t=>t.parentElement.scrollHeight > t.parentElement.clientHeight && t.parentElement.clientHeight <= t.tBodies[0].rows[0].offsetHeight * 10 + 2")
+        expect(holdings.locator("tr[data-position]")).to_have_count(14)
+        assert holdings.evaluate("t=>t.parentElement.scrollHeight > t.parentElement.clientHeight && t.parentElement.clientHeight <= t.querySelector('tr[data-position]').offsetHeight * 10 + 2")
         account["positions"][1]["price"] = "1100"
         account["asset_classes"]["shares"] = "12200"
         account["amount"] = 42200
@@ -229,9 +235,10 @@ def verify(context, width):
     if not LIVE:
         allocation = page.get_by_role("region", name="Распределение активов")
         bonds = allocation.locator("details").filter(has=page.locator("summary", has_text="Облигации"))
-        expect(bonds.locator("summary")).to_contain_text(re.compile(r"30\s*000"))
-        bonds.locator("summary").click()
-        expect(bonds.get_by_text("Брокер передал только общую оценку.", exact=True)).to_be_visible()
+        expect(bonds.locator("summary").first).to_contain_text(re.compile(r"30\s*000"))
+        bonds.locator("summary").first.click()
+        bonds.locator("details summary").first.click()
+        expect(bonds.get_by_text("Брокер передал только общую оценку.", exact=True).first).to_be_visible()
         bank.screenshot(path=f"ui-evidence/accounts-{width}.png")
     dynamics = page.get_by_role("region",name="Динамика активов",exact=True)
     goals = page.get_by_role("region", name="Финансовые цели", exact=True)
@@ -367,8 +374,8 @@ def verify(context, width):
         october_amount.click()
         expect(page.get_by_label("Дата с")).to_have_value("2026-10-01")
         expect(page.get_by_label("Дата по")).to_have_value("2026-10-31")
-        october = page.get_by_role("list", name="Операции по SMS")
-        expect(october.get_by_role("listitem")).to_have_count(1)
+        october = page.get_by_role("table", name="Операции по SMS")
+        expect(october.locator("tbody tr")).to_have_count(1)
         expect(october.get_by_role("combobox")).to_have_value("medicine")
         nav.get_by_role("link",name="Бюджет",exact=True).click()
     select_budget_month(page, "Ноябрь")
@@ -380,7 +387,7 @@ def verify(context, width):
         row=fact.locator("a[href*='direction=out']").first
         expect(row).to_be_visible()
         row.click()
-        expect(page.get_by_role("list",name="Операции по SMS").get_by_role("listitem")).to_have_count(1)
+        expect(page.get_by_role("table",name="Операции по SMS").locator("tbody tr")).to_have_count(1)
         expect(page.get_by_label("Дата с")).to_have_value("2026-11-01")
     if not LIVE:
         page.route("**/downloads/wealth-sms.json", lambda route: route.fulfill(json={"version": "0.2"}))
@@ -439,14 +446,14 @@ def verify(context, width):
     expect(page.get_by_role("button",name="Обновить")).to_be_enabled()
     assert not page.get_by_role("alert").count()
     if LIVE:
-        history = page.get_by_role("list", name="Операции по SMS")
+        history = page.get_by_role("table", name="Операции по SMS")
         empty = page.get_by_text("Операций пока нет.", exact=False)
         expect(history.or_(empty)).to_be_visible(timeout=25000)
         print("Owner SMS history:", "has events" if history.is_visible() else "empty")
     else:
-        expect(page.get_by_role("list",name="Операции по SMS").get_by_role("listitem")).to_have_count(3)
-        expect(page.get_by_role("list",name="Операции по SMS").get_by_text("ВТБ",exact=True).first).to_be_visible()
-        expect(page.get_by_role("list",name="Операции по SMS").get_by_text("Т-Банк",exact=True)).to_be_visible()
+        expect(page.get_by_role("table",name="Операции по SMS").locator("tbody tr")).to_have_count(3)
+        expect(page.get_by_role("table",name="Операции по SMS").get_by_text("ВТБ",exact=True).first).to_be_visible()
+        expect(page.get_by_role("table",name="Операции по SMS").get_by_text("Т-Банк",exact=True)).to_be_visible()
         Path("ui-evidence").mkdir(exist_ok=True)
         page.screenshot(path=f"ui-evidence/operations-{width}.png")
     filters = page.get_by_role("search",name="Поиск и фильтры")
@@ -457,17 +464,17 @@ def verify(context, width):
         filters.get_by_role("searchbox").fill("350")
         filters.get_by_label("Сортировка").select_option("amount_asc")
         filters.get_by_role("button",name="Применить").click()
-        sms_list = page.get_by_role("list", name="Операции по SMS")
-        expect(sms_list.get_by_role("listitem")).to_have_count(1)
+        sms_list = page.get_by_role("table", name="Операции по SMS")
+        expect(sms_list.locator("tbody tr")).to_have_count(1)
         expect(sms_list).to_contain_text("ВТБ")
     filters.get_by_role("searchbox").fill("qa-no-match-87e16ab0")
     filters.get_by_role("button",name="Применить").click()
     expect(page.get_by_text("По этим условиям операций нет.")).to_be_visible()
     filters.get_by_role("button",name="Сбросить").click()
     print("SMS history filters verified", width)
-    category = page.get_by_role("list",name="Операции по SMS").get_by_role("combobox",name="Статья бюджета")
+    category = page.get_by_role("table",name="Операции по SMS").get_by_role("combobox",name="Статья бюджета")
     if not LIVE:
-        expense = page.get_by_role("listitem").filter(has=page.get_by_text("ВТБ", exact=True)).first.get_by_role("combobox")
+        expense = page.get_by_role("table",name="Операции по SMS").locator("tbody tr").filter(has=page.get_by_text("ВТБ", exact=True)).first.get_by_role("combobox")
         line = "food" if width < 768 else "restaurants"
         with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/category")) as saved:
             expense.select_option(line)
@@ -501,7 +508,7 @@ def verify(context, width):
             row.get_by_label("Название статьи").press("Enter")
         assert edited.value.ok
         nav.get_by_role("link",name="Операции").click()
-        op = page.get_by_role("listitem").filter(has=page.get_by_text("ВТБ",exact=True)).first.get_by_role("combobox")
+        op = page.get_by_role("table",name="Операции по SMS").locator("tbody tr").filter(has=page.get_by_text("ВТБ",exact=True)).first.get_by_role("combobox")
         with page.expect_response(lambda r: r.request.method=="PUT" and r.url.endswith("/category")) as moved:
             op.select_option(label=renamed)
         assert moved.value.ok
@@ -513,7 +520,7 @@ def verify(context, width):
         expect(amount).to_be_visible()
         expect(table.get_by_role("link",name="350",exact=True)).to_have_count(1)
         amount.click()
-        expect(page.get_by_role("list",name="Операции по SMS").get_by_role("listitem")).to_have_count(1)
+        expect(page.get_by_role("table",name="Операции по SMS").locator("tbody tr")).to_have_count(1)
         expect(op).to_have_value(line_id)
         with page.expect_response(lambda r: r.request.method=="PUT" and r.url.endswith("/category")) as restored:
             op.select_option("food")

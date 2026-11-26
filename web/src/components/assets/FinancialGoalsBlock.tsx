@@ -9,7 +9,7 @@ import { GreenFab } from "../ui/GreenFab";
 import { GoalEditorModal } from "./GoalEditorModal";
 import { GoalModal } from "./GoalModal";
 
-import { goalPurpose, goalSource, stamp, type Balance } from "./BankBalances";
+import { goalPurpose, goalSource, type Balance } from "./BankBalances";
 
 export function FinancialGoalsBlock({sources=[]}:{sources?:Balance[];refresh?:()=>void}) {
   const { goals, addGoal, updateGoal } = usePortfolio();
@@ -81,7 +81,7 @@ export function FinancialGoalsBlock({sources=[]}:{sources?:Balance[];refresh?:()
                   className="w-full cursor-pointer rounded-xl px-5 py-4 pt-9 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-500/60"
                 >
                   <p className="pr-16 text-sm font-medium text-slate-200">{goal.title}</p>
-                  {source && <p data-goal-source={source.id} className="mt-1 text-xs text-cyan-300">{source.name} · {stamp(source.observed_at)} МСК</p>}
+                  {source && <p data-goal-source={source.id} className="mt-1 text-xs text-cyan-300">{source.name}</p>}
                   {goal.description && (
                     <p className="mt-1 line-clamp-2 text-xs text-slate-500">{goal.description}</p>
                   )}

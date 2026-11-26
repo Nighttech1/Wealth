@@ -4,7 +4,7 @@ import { classes } from "./AutomaticCategories";
 import { kindOf } from "./allocationByAssetType";
 import type { Balance, Position } from "./BankBalances";
 
-export type Holding = AssetItem & { quantity?: string; price?: string | null; currency?: string | null; unpriced?: boolean };
+export type Holding = AssetItem & { priceGain?:string; gainPercent?:string; quantity?: string; price?: string | null; currency?: string | null; unpriced?: boolean };
 export type BookPortfolio = Omit<AssetCategory,"items"> & {
   items: Holding[];
   allocationTotals?: Map<string, number>;
@@ -49,7 +49,7 @@ function bankPortfolio(source: Balance): BookPortfolio {
     const id = position.uid || position.figi || position.instrument || String(index);
     const name = cash ? (position.instrument ?? "Валюта") + " · " + source.name : label(position,kind);
     items.push({...item,id:source.id+"/"+id,name,assetKind:kind,valueRub:priced ? cents(rub)/100 : 0,
-      unpriced:!priced,quantity:position.quantity,price:position.price,currency:position.currency});
+      priceGain:position.priceGain,gainPercent:position.gainPercent,unpriced:!priced,quantity:position.quantity,price:position.price,currency:position.currency});
     totals.set(kind, (totals.get(kind) ?? 0) + (priced ? cents(rub) : 0));
   }
   // Class valuations may include coupons, FX and blocked amounts. A valuation is not a holding.

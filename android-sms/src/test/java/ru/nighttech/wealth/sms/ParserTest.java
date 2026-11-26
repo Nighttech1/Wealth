@@ -18,6 +18,14 @@ public class ParserTest {
     assertEquals(Long.valueOf(50000),Parser.parse("Входящий перевод 500 RUB"));
     assertNull(Parser.parse("Код для подтверждения. Платёж 350 ₽"));
  }
+ @Test public void dayReplayAndSalaryExamples(){
+    assertEquals(Long.valueOf(-40000),Parser.parse("Оплата 400 ₽. Баланс 1 475 ₽"));
+    assertEquals("7999",Parser.unknownMcc("Оплата 400 ₽ MCC 7999"));
+    assertNull(Parser.unknownMcc("MCC 7999 MCC 5912"));
+    assertEquals(Long.valueOf(2500000),Parser.parse("Зарплата 25 000 ₽. Остаток 28 000 ₽"));
+    assertEquals("income-gip",Parser.category("Зарплата 25 000 ₽",2500000));
+    assertNull(Parser.parse("Ожидается зарплата 25 000 ₽"));
+ }
  @Test public void spend(){assertEquals(Long.valueOf(-123450),Parser.parse("Оплата 1 234,50 руб. Баланс 3000 руб."));}
  @Test public void income(){assertEquals(Long.valueOf(50000),Parser.parse("Карта *1234. Зачисление 500 ₽"));}
  @Test public void privateOrAmbiguous(){for(String s:new String[]{"Код 000000 для оплаты 100 ₽","Отказ. Покупка 10 ₽","Покупка 50 ₽ комиссия 5 ₽","Остаток 20 руб.","Оплата 20 USD"})assertNull(Parser.parse(s));}

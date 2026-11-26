@@ -11,8 +11,11 @@ import { WidgetMoveButton } from "./assets/WidgetMoveButton";
 
 import { useAssetList } from "./assets/AssetListTools";
 
+import { bookAllocation, type BookPortfolio } from "./assets/portfolioBook";
+
 interface AssetAllocationCardProps {
   categories: AssetCategory[];
+  portfolios?: BookPortfolio[];
   netWorthRub: number;
   widgetId?: string;
 }
@@ -29,6 +32,7 @@ interface ChartSlice {
 export function AssetAllocationCard({
   categories,
   netWorthRub,
+  portfolios,
   widgetId = "allocation",
 }: AssetAllocationCardProps) {
   const { getWidgetLayout, setWidgetLayout } = usePortfolio();
@@ -43,6 +47,7 @@ export function AssetAllocationCard({
     percent: percentOf(c.totalRub, netWorthRub),
   }));
 
+  const byPortfolio = portfolios?.map(p => ({p, groups: bookAllocation([p])}));
   return (
     <>
       <section
@@ -105,8 +110,16 @@ export function AssetAllocationCard({
                 </span>
                 <span className="mt-1 block text-xs text-slate-400">{slice.percent}% · состав ({slice.items.length})</span>
               </summary>
-              {!slice.items.length && <p className="mt-1 text-sm text-slate-400">Брокер передал только общую оценку.</p>}
-              <ul className="mt-1 pl-4 text-sm text-slate-300">{slice.items.map(item=><li key={item.id} className="flex justify-between gap-2 py-1"><span>{item.name}</span><span>{item.unpriced ? "—" : formatRub(item.valueRub)}</span></li>)}</ul>
+              {byPortfolio?.map(({p, groups}) => {
+                const group = groups.find(g => g.id === slice.id);
+                if (!group) return null;
+                return <details key={p.id} className="ml-3 border-l border-slate-700 py-1 pl-3 text-sm">
+                  <summary className="cursor-pointer py-2">{p.title} · {group.items.length} поз. · {formatRub(group.totalRub)}</summary>
+                  {group.items.length ? <ul className="max-h-80 overflow-y-auto">{group.items.map(i => <li key={i.id} className="flex justify-between gap-2 py-1"><span>{i.name}</span><span>{i.unpriced ? "—" : formatRub(i.valueRub)}</span></li>)}</ul> : <p>Брокер передал только общую оценку.</p>}
+                </details>;
+              })}
+              {!byPortfolio && !slice.items.length && <p className="mt-1 text-sm text-slate-400">Брокер передал только общую оценку.</p>}
+              {!byPortfolio && <ul className="mt-1 pl-4 text-sm text-slate-300">{slice.items.map(item=><li key={item.id} className="flex justify-between gap-2 py-1"><span>{item.name}</span><span>{item.unpriced ? "—" : formatRub(item.valueRub)}</span></li>)}</ul>}
             </details>)}
           </div>
         </div>

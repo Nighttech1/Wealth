@@ -46,12 +46,22 @@ public class Home extends Activity {
                 requestPermissions(new String[]{Manifest.permission.READ_SMS},2);
             else Sync.schedule(this);
         }refresh();});
+        Button today = new Button(this);
+        today.setText("Проверить SMS за сегодня");
+        box.addView(today);
+        today.setOnClickListener(v -> {
+            if (!Sync.active(this)) { status.setText("Сначала привяжите телефон."); return; }
+            if (checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED)
+                requestPermissions(new String[]{Manifest.permission.READ_SMS},3);
+            else Sync.rescanToday(this);
+        });
         Button stop=new Button(this);stop.setText("Остановить и отвязать здесь");box.addView(stop);
         stop.setOnClickListener(v->{getSystemService(JobScheduler.class).cancelAll();Sync.prefs(this).edit().clear().commit();refresh();});
         refresh();
     }
     public void onRequestPermissionsResult(int req,String[] perms,int[] result){
         super.onRequestPermissionsResult(req,perms,result);
+        if(req==3 && result.length>0 && result[0]==PackageManager.PERMISSION_GRANTED){Sync.rescanToday(this);return;}
         if(req==2 && result.length>0 && result[0]==PackageManager.PERMISSION_GRANTED){Sync.schedule(this);refresh();return;}
         if(req==1 && result.length>0 && result[0]==PackageManager.PERMISSION_GRANTED)bind();
         else status.setText("Доступ к SMS не выдан. Сбор выключен.");

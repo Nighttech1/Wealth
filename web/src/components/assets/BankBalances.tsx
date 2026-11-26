@@ -4,7 +4,7 @@ import type { AssetCategory } from "../../types/asset";
 import { formatRub } from "../../utils/format";
 import { useAssetList } from "./AssetListTools";
 
-export type Position={name?:string|null;ticker?:string|null;valueRub?:string;figi?:string;uid?:string;instrument:string|null;kind:string;quantity:string;price:string|null;currency:string|null};
+export type Position={priceGain?:string;gainPercent?:string;name?:string|null;ticker?:string|null;valueRub?:string;figi?:string;uid?:string;instrument:string|null;kind:string;quantity:string;price:string|null;currency:string|null};
 export type Balance = { asset_classes?:Record<string,string>; purpose?:"mortgage"|"car"|null; positions?:Position[]; id:string; name:string; amount:number|string; origin:string; observed_at:string; asset_id:string|null; account_type:string|null };
 const endpoint = "/api/v1/director/tinvest/";
 export function useBalances() {

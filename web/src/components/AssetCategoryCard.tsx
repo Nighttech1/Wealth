@@ -1,32 +1,49 @@
+import { useState } from "react";
+import { Cell, Pie, PieChart, ResponsiveContainer } from "recharts";
 import { formatRub } from "../utils/format";
 import { useAssetList } from "./assets/AssetListTools";
-import { stamp } from "./assets/BankBalances";
-import type { BookPortfolio, Holding } from "./assets/portfolioBook";
+import { bookAllocation, type BookPortfolio, type Holding } from "./assets/portfolioBook";
+import { AssetItemSideMetrics } from "./assets/AssetItemSideMetrics";
 
-const number = new Intl.NumberFormat("ru-RU", {maximumFractionDigits:6});
+const number = new Intl.NumberFormat("ru-RU", {maximumFractionDigits:2});
 export function AssetCategoryCard({category}: {category:BookPortfolio}) {
   const list = useAssetList();
-  const rows = list.rows<Holding>(category.items,i=>i.name,i=>i.valueRub);
+  const [expanded,setExpanded] = useState<string[]>([]);
+  const [byGain,setByGain] = useState(false);
+  const groups = bookAllocation([category]);
+  const slices = groups.filter(g=>g.totalRub>0);
+  const ordered = list.rows<Holding>(category.items,i=>i.name,i=>i.valueRub);
+  if (byGain) ordered.sort((a,b)=>Number(b.gainPercent ?? -Infinity)-Number(a.gainPercent ?? -Infinity));
   return <article className="glass-card min-w-0 p-4 md:p-6">
-    <div className="flex flex-wrap items-baseline justify-between gap-2">
-      <h3 className="break-words text-lg font-semibold">{category.title}</h3>
-      <strong className="tabular-nums text-cyan-300">{formatRub(category.totalRub)}</strong>
-    </div>
-    {category.observed && <p className="mt-1 text-xs text-slate-400">Данные на {stamp(category.observed)} МСК</p>}
+    <header className="flex items-center gap-4">
+      {slices.length>0 && <div role="img" aria-label={"Распределение портфеля "+category.title} className="h-20 w-20 shrink-0">
+        <ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={slices} dataKey="totalRub" nameKey="title" innerRadius="60%" outerRadius="95%" isAnimationActive={false}>
+          {slices.map(g=><Cell key={g.id} fill={g.color}/>)}</Pie></PieChart></ResponsiveContainer></div>}
+      <div><h3 className="text-lg font-semibold">{category.title}</h3><strong className="text-xl tabular-nums text-cyan-300">{formatRub(category.totalRub)}</strong></div>
+    </header>
     {list.controls}
     <div className="max-h-[27.5rem] overflow-y-auto">
-      <table className="w-full table-fixed border-collapse text-xs tabular-nums sm:text-sm" aria-label={"Позиции портфеля "+category.title}>
-        <thead className="sticky top-0 bg-slate-950 text-slate-400"><tr>
-          {["Позиция","Цена за шт.","Стоимость","Доля"].map((s,i)=><th key={s} scope="col" className={i===0?"w-[38%] text-left":i===3?"w-[13%] text-right":"text-right"}>{s}</th>)}
-        </tr></thead>
-        <tbody>{rows.map(i=><tr key={i.id} className="h-11 border-t border-slate-800 [overflow-wrap:anywhere]">
-          <th scope="row" className="pr-1 text-left font-medium">{i.name}<small className="block text-slate-400">{i.assetKind}{i.quantity ? " · "+number.format(Number(i.quantity))+(i.assetKind === "Деньги" ? "" : " шт.") : ""}</small></th>
-          <td className="text-right">{i.price!=null && i.currency ? number.format(Number(i.price))+" "+i.currency.toUpperCase() : "—"}</td>
-          <td className="text-right">{i.unpriced ? "—" : formatRub(i.valueRub)}</td>
-          <td className="text-right">{category.totalRub && !i.unpriced ? (100*i.valueRub/category.totalRub).toLocaleString("ru-RU",{maximumFractionDigits:1})+"%" : "—"}</td>
-        </tr>)}</tbody>
+      <table aria-label={"Позиции портфеля "+category.title} className="w-full table-fixed text-xs tabular-nums sm:text-sm">
+        <thead className="sticky top-0 z-10 bg-slate-950 text-slate-300"><tr><th className="w-[37%] py-2 text-left">Позиция</th><th>Цена</th><th>Стоимость</th>
+          <th><button type="button" aria-pressed={byGain} onClick={()=>setByGain(v=>!v)} title="Сортировать позиции по изменению цены относительно покупки">Прибыль % {byGain ? "↓" : "↕"}</button></th></tr></thead>
+        {groups.map(group=>{
+          const rows=ordered.filter(i=>i.assetKind===group.title);
+          if (group.items.length && !rows.length) return null;
+          const open=expanded.includes(group.id) || list.filtered;
+          return <tbody key={group.id}>
+            <tr><th colSpan={4} className="pt-1"><button type="button" aria-expanded={open} className="flex w-full items-center justify-between rounded-lg bg-slate-800/70 px-2 py-3 text-left" onClick={()=>setExpanded(ids=>ids.includes(group.id)?ids.filter(id=>id!==group.id):[...ids,group.id])}>
+              <span><span aria-hidden style={{color:group.color}}>{open?"▾":"▸"}</span> {group.title} · {group.items.length}</span><span>{formatRub(group.totalRub)}</span></button></th></tr>
+            {open && !rows.length && <tr><td colSpan={4}>Брокер передал только общую оценку.</td></tr>}
+            {open && rows.map(i=><tr key={i.id} data-position className="h-11 border-b border-slate-800 text-right [overflow-wrap:anywhere]">
+              <th scope="row" className="pr-1 text-left font-medium">{i.name}<small className="block text-slate-400">{i.quantity && number.format(Number(i.quantity))}</small></th>
+              <td>{i.price!=null && i.currency ? number.format(Number(i.price))+" "+i.currency.toUpperCase() : "—"}</td>
+              <td>{i.unpriced ? "—" : formatRub(i.valueRub)}</td>
+              <td>{i.gainPercent!=null ? <span className={Number(i.gainPercent)<0?"text-rose-300":"text-emerald-300"}>{number.format(Number(i.gainPercent))}%<small className="block">{number.format(Number(i.priceGain))} {i.currency?.toUpperCase()}</small></span> : <>{i.metric || "—"}<AssetItemSideMetrics item={i}/></>}</td>
+            </tr>)}
+          </tbody>;
+        })}
       </table>
-      {!rows.length && <p className="py-4 text-sm text-slate-400">{category.items.length ? "Нет совпадений" : "Нет позиций"}</p>}
     </div>
+    {!!ordered.length && <p className="mt-2 text-xs text-slate-400">Для бумаг показана прибыль от изменения цены с покупки, без выплат и комиссий.</p>}
   </article>;
 }

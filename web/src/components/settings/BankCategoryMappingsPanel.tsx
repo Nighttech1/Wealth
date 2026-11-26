@@ -65,7 +65,7 @@ export function BankCategoryMappingsPanel() {
   }
 
   return (
-    <section className="glass-card mt-6 p-6 shadow-glow-sm md:p-8">
+    <section id="category-rules" className="glass-card mt-6 p-6 shadow-glow-sm md:p-8">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-center gap-2">
           <Building2 className="h-5 w-5 text-cyan-400" aria-hidden />
@@ -74,7 +74,7 @@ export function BankCategoryMappingsPanel() {
               Сопоставление категорий банков
             </h2>
             <p className="mt-1 text-sm text-slate-500">
-              Выбери строку бюджета для категории из SMS или выписки. Правило применяется к следующим операциям.
+              Выбери строку бюджета для категории из SMS или выписки. Правило автоматически разносит следующие SMS и пересчитывает уже полученные операции с этой категорией. Индивидуальные исправления сохраняются.
             </p>
           </div>
         </div>

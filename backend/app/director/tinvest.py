@@ -137,6 +137,12 @@ def read_holdings(api, portfolio, limits, catalog):
         holding = {**details, "ticker": ticker, "instrument": ticker or figi or uid,
                    "uid": uid, "figi": figi, "kind": kind, "quantity": str(quantity),
                    "price": str(money(price)) if currency else None, "currency": currency or None}
+        average = security.get("averagePositionPrice") or {}
+        if (kind in {"share", "bond", "etf"} and quantity > 0 and currency
+                and average.get("currency", "").lower() == currency and money(average) > 0):
+            gain = money(price) - money(average)
+            holding["gainPercent"] = str(100 * gain / money(average))
+            holding["priceGain"] = str(quantity * gain)
         coupon = security.get("currentNkd") or {}
         if kind == "bond" and coupon.get("currency", "").lower() == currency:
             holding["accrued"] = str(money(coupon))

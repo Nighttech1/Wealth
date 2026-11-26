@@ -69,9 +69,10 @@ function WealthSmsDownload() {
 export function SettingsDashboard() {
   useEffect(() => {
     const id = window.location.hash.slice(1);
-    if (id === "account-mapping" || id === "phone") document.getElementById(id)?.scrollIntoView();
+    if (id === "account-mapping" || id === "phone" || id === "category-rules") document.getElementById(id)?.scrollIntoView();
   }, []);
-  const [tab, setTab] = useState<SettingsTab>("view");
+  const [updated, setUpdated] = useState<string | null>(null);
+  const [tab, setTab] = useState<SettingsTab>(window.location.hash === "#category-rules" ? "banks" : "view");
   const {
     comparisonPeriod,
     setComparisonPeriod,
@@ -98,7 +99,7 @@ export function SettingsDashboard() {
           <Settings className="h-8 w-8 text-cyan-400" aria-hidden />
           <div>
             <h1 className="text-3xl font-bold text-white">НАСТРОЙКИ</h1>
-            <p className="mt-1 text-slate-400">Параметры отображения и интеграций</p>
+            {updated && <p className="mt-1 text-slate-400">Последнее обновление данных Wealth · <time dateTime={updated}>{new Date(updated).toLocaleString("ru-RU", {timeZone:"Europe/Moscow"})} МСК</time></p>}
           </div>
         </div>
       </header>
@@ -107,7 +108,7 @@ export function SettingsDashboard() {
       <section id="phone" aria-labelledby="phone-title" className="glass-card mt-4 p-5 md:p-6">
         <h2 id="phone-title" className="text-xl font-semibold">Подключение телефона</h2>
         <p className="mt-1 text-sm text-slate-400">Операции ВТБ и Т-Банка из банковских SMS на Android.</p>
-        <SmsConnection showDownload={false} />
+        <SmsConnection onUpdated={setUpdated} showDownload={false} />
       </section>
 
       <section id="wallets" aria-labelledby="wallets-title" className="glass-card mt-4 space-y-5 p-5 text-slate-200 md:p-6">
