@@ -5,6 +5,7 @@ import { Cell, Pie, PieChart, ResponsiveContainer } from "recharts";
 import { formatRub } from "../utils/format";
 import { useAssetList } from "./assets/AssetListTools";
 import { bookAllocation, type BookPortfolio, type Holding } from "./assets/portfolioBook";
+import { AssetItemSideMetrics } from "./assets/AssetItemSideMetrics";
 import { holdingIncome } from "./assets/portfolioPerformance";
 import { DragScrollArea } from "./ui/DragScrollArea";
 import { PerformanceSummary } from "./assets/PerformanceSummary";
@@ -30,6 +31,9 @@ function money(amounts:Map<string,number>|null) {
   if (!amounts.size) return formatRub(0);
   return [...amounts].map(([currency,value])=>number.format(value)+" "+(currency==="rub"?"₽":currency.toUpperCase())).join(" / ");
 }
+function percent(n:number) {
+  return <span className={n<0?"text-rose-300":n>0?"text-emerald-300":undefined}>{number.format(n)}%</span>;
+}
 function aggregate(rows:Holding[], column:Column, portfolio:BookPortfolio) {
   if (column==="income") return money(holdingIncome(portfolio,rows));
   if (!rows.length) return unavailable;
@@ -40,7 +44,7 @@ function aggregate(rows:Holding[], column:Column, portfolio:BookPortfolio) {
     return number.format(rows.reduce((n,i)=>n+Number(i.quantity),0));
   }
   if (column==="gainPercent" && rows.length===1)
-    return rows[0].gainPercent==null ? unavailable : number.format(Number(rows[0].gainPercent))+"%";
+    return rows[0].gainPercent==null ? unavailable : percent(Number(rows[0].gainPercent));
   if (column==="gainPercent") {
     let cost=0, gain=0;
     for (const i of rows) {
@@ -49,7 +53,7 @@ function aggregate(rows:Holding[], column:Column, portfolio:BookPortfolio) {
       const basis=clean/(1+Number(i.gainPercent)/100);
       gain+=clean-basis; cost+=basis;
     }
-    return cost>0 ? number.format(100*gain/cost)+"%" : unavailable;
+    return cost>0 ? percent(100*gain/cost) : unavailable;
   }
   if (column!=="price" && column!=="averagePrice" && column!=="priceGain") return unavailable;
   const sums=new Map<string,number>(), units=new Map<string,number>();
@@ -67,7 +71,7 @@ function aggregate(rows:Holding[], column:Column, portfolio:BookPortfolio) {
   return money(sums);
 }
 function cell(i:Holding,c:Column,portfolio:BookPortfolio) {
-  if (c==="name") return i.name;
+  if (c==="name") return <>{i.name}{!portfolio.source && <><small className="block text-slate-400">{i.metric}</small><AssetItemSideMetrics item={i}/></>}</>;
   if (c==="valueRub") return i.unpriced?unavailable:formatRub(i.valueRub);
   return aggregate([i],c,portfolio);
 }

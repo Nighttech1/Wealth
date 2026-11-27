@@ -349,7 +349,6 @@ def verify(context, width):
         return r.ok && Array.isArray(await r.json());
     }""")
     if not LIVE:
-        from uuid import uuid4
         terms = dict(name=f"Ипотека QA {width}", kind="mortgage", event="2031-07-01",
                      amount=20000000, annual_rate=20, years=20, down=0)
         import json
