@@ -24,8 +24,8 @@ export function AssetCategoryCard({category}: {category:BookPortfolio}) {
     {list.controls}
     <div tabIndex={0} role="region" aria-label={"Прокрутка позиций "+category.title} className="max-h-[27.5rem] max-w-full overflow-auto rounded-xl border border-slate-800 focus-visible:outline-cyan-400">
       <table aria-label={"Позиции портфеля "+category.title} className="w-full min-w-[60rem] table-auto text-xs tabular-nums sm:text-sm">
-        <thead className="sticky top-0 z-10 bg-slate-950 text-slate-300"><tr><th className="min-w-48 px-3 py-2 text-left">Позиция</th><th>Цена покупки, средняя</th><th>Цена сейчас</th><th>Стоимость</th><th>Прирост с покупки</th>
-          <th><button type="button" aria-pressed={byGain} onClick={()=>setByGain(v=>!v)} title="Сортировать позиции по изменению цены относительно покупки">Прибыль % {byGain ? "↓" : "↕"}</button></th></tr></thead>
+        <thead className="sticky top-0 z-10 bg-slate-950 text-slate-300"><tr><th scope="col" className="min-w-48 px-3 py-2 text-left">Позиция</th><th scope="col">Цена покупки, средняя</th><th scope="col">Цена сейчас</th><th scope="col">Стоимость</th><th scope="col">Прирост с покупки</th>
+          <th scope="col"><button type="button" aria-pressed={byGain} onClick={()=>setByGain(v=>!v)} title="Сортировать позиции по изменению цены относительно покупки">Прибыль % {byGain ? "↓" : "↕"}</button></th></tr></thead>
         {groups.map(group=>{
           const rows=ordered.filter(i=>i.assetKind===group.title);
           if (group.items.length && !rows.length) return null;
