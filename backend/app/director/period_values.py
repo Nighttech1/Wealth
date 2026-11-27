@@ -37,6 +37,11 @@ def targets(conn, owner):
     for key in keys:
         if key in ("finance-portfolio", "finance-market-portfolio") or "purchase-plan" in key:
             collect(read(key, {}))
+    for account, name, positions in conn.execute("""SELECT account_id,name,positions FROM tinvest_accounts
+            WHERE user_id=%s AND active""", (owner,)):
+        for i, position in enumerate(positions or []):
+            instrument = position.get("uid") or position.get("figi") or position.get("instrument") or str(i)
+            assets[f"broker:{account}/{instrument}"] = f"{name} · {position.get('name') or instrument}"
     for asset in read("finance-asset-details", {}):
         assets.setdefault(asset, asset)
     goals.setdefault("linked-mortgage", "Ипотека")
