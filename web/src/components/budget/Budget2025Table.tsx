@@ -96,7 +96,7 @@ export function Budget2025Table() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <p className="text-xs text-slate-500">
-          Двойной клик по названию — переименовать. «+» у строки — подстрока; суммы родителя считаются
+          Суммы в рублях. Двойной клик по названию — переименовать. «+» у строки — подстрока; суммы родителя считаются
           автоматически. Нажмите месяц в шапке — справа донаты.
         </p>
         <label className="flex items-center gap-2 text-sm text-slate-300 lg:hidden">Месяц бюджета

@@ -1,7 +1,7 @@
 import type { CompareGlobalSettings, InvestmentScenario } from "../../../types/investmentScenario";
 import type { SimulationResult } from "../../../types/investmentScenario";
 import { COMPARE_OUTPUT_ROWS } from "../../../utils/comparisonTables";
-import { formatRub } from "../../../utils/format";
+import { useValuation } from "../../../context/ValuationContext";
 
 interface ComparisonOutputTableProps {
   scenarios: InvestmentScenario[];
@@ -18,11 +18,13 @@ export function ComparisonOutputTable({
   winnerIndex,
   loserIndex,
 }: ComparisonOutputTableProps) {
+  const { plain, currency } = useValuation();
   return (
     <section className="glass-card border border-slate-800/80 p-4 shadow-glow-sm overflow-x-auto">
       <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-400">
         Выходные финансовые показатели
       </h2>
+      <p className="mt-1 text-xs text-slate-400">Капитал в {currency}, IRR в процентах годовых.</p>
       <table className="mt-3 w-full min-w-[480px] border-collapse text-xs">
         <thead>
           <tr className="border-b border-slate-800">
@@ -54,9 +56,9 @@ export function ComparisonOutputTable({
                 const raw = row.getValue(result, global);
                 let display: string;
                 if (row.format === "money" && typeof raw === "number") {
-                  display = formatRub(raw);
+                  display = plain(raw);
                 } else if (row.format === "percent" && typeof raw === "number") {
-                  display = `${raw.toFixed(2)} %`;
+                  display = raw.toLocaleString("ru-RU", { maximumFractionDigits: 2 });
                 } else {
                   display = String(raw);
                 }

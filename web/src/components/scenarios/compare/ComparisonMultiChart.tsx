@@ -9,7 +9,8 @@ import {
 } from "recharts";
 import type { InvestmentScenario } from "../../../types/investmentScenario";
 import type { SimulationResult } from "../../../types/investmentScenario";
-import { formatCompact } from "../../../utils/format";
+import { useValuation } from "../../../context/ValuationContext";
+import { formatAxisTick } from "../../../utils/format";
 
 const SCENARIO_COLORS = ["#4ade80", "#a78bfa", "#22d3ee", "#fbbf24", "#f472b6", "#94a3b8"];
 
@@ -24,6 +25,7 @@ export function ComparisonMultiChart({
   results,
   horizonYears,
 }: ComparisonMultiChartProps) {
+  const fx = useValuation();
   const data = Array.from({ length: horizonYears }, (_, i) => {
     const point: Record<string, number | string> = { year: `Год ${i + 1}` };
     scenarios.forEach((s, si) => {
@@ -40,7 +42,7 @@ export function ComparisonMultiChart({
         Динамика чистого капитала
       </h2>
       <p className="mt-1 text-xs text-slate-500">
-        Все варианты на одном графике — удобно сравнивать траектории роста.
+        Капитал на конец каждого года в {fx.currency}.
       </p>
       <div className="mt-4 h-72 w-full">
         <ResponsiveContainer width="100%" height="100%">
@@ -48,7 +50,7 @@ export function ComparisonMultiChart({
             <XAxis dataKey="year" tick={{ fill: "#64748b", fontSize: 11 }} />
             <YAxis
               tick={{ fill: "#64748b", fontSize: 11 }}
-              tickFormatter={(v) => formatCompact(v)}
+              tickFormatter={(v) => formatAxisTick(fx.convert(v))}
             />
             <Tooltip
               contentStyle={{
@@ -59,7 +61,7 @@ export function ComparisonMultiChart({
               }}
               formatter={(v: number, name: string) => {
                 const scenario = scenarios.find((s) => s.id === name);
-                return [`${formatCompact(v)} ₽`, scenario?.name ?? name];
+                return [fx.money(v), scenario?.name ?? name];
               }}
             />
             <Legend

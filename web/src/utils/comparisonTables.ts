@@ -18,7 +18,7 @@ export interface InputTableRow {
     value: number,
   ) => Partial<ScenarioParams> | Partial<InvestmentScenario>;
   editable?: boolean;
-  isPercent?: boolean;
+  money?: boolean;
   percentToggle?: boolean;
 }
 
@@ -32,14 +32,15 @@ export interface OutputTableRow {
 export const COMPARE_INPUT_ROWS: InputTableRow[] = [
   {
     id: "depositRate",
-    label: "Ставка вклада / альтернатива, %",
+    label: "Ставка вклада / альтернатива",
     assetTypes: ["deposit"],
     getValue: (_s, g) => g.opportunityCostRate,
     editable: false,
   },
   {
     id: "propertyValue",
-    label: "Стоимость объекта, ₽",
+    label: "Стоимость объекта",
+    money: true,
     assetTypes: ["real_estate"],
     getValue: (s) => (s.params as RealEstateScenarioParams).propertyValue,
     setValue: (_s, v) => ({ propertyValue: v }),
@@ -61,7 +62,7 @@ export const COMPARE_INPUT_ROWS: InputTableRow[] = [
   },
   {
     id: "mortgageRate",
-    label: "Ставка ипотеки, %",
+    label: "Ставка ипотеки",
     assetTypes: ["real_estate"],
     getValue: (s) => (s.params as RealEstateScenarioParams).mortgageRate,
     setValue: (_s, v) => ({ mortgageRate: v }),
@@ -69,7 +70,7 @@ export const COMPARE_INPUT_ROWS: InputTableRow[] = [
   },
   {
     id: "priceGrowth",
-    label: "Рост цены, %/год",
+    label: "Рост цены",
     assetTypes: ["real_estate"],
     getValue: (s) => (s.params as RealEstateScenarioParams).priceGrowthRate,
     setValue: (_s, v) => ({ priceGrowthRate: v }),
@@ -77,7 +78,8 @@ export const COMPARE_INPUT_ROWS: InputTableRow[] = [
   },
   {
     id: "rental",
-    label: "Аренда, ₽/мес",
+    label: "Аренда за месяц",
+    money: true,
     assetTypes: ["real_estate"],
     getValue: (s) => (s.params as RealEstateScenarioParams).rentalIncomeMonthly,
     setValue: (_s, v) => ({ rentalIncomeMonthly: v }),
@@ -85,7 +87,8 @@ export const COMPARE_INPUT_ROWS: InputTableRow[] = [
   },
   {
     id: "reExpenses",
-    label: "Расходы, ₽/мес",
+    label: "Расходы за месяц",
+    money: true,
     assetTypes: ["real_estate"],
     getValue: (s) => (s.params as RealEstateScenarioParams).expensesMonthly,
     setValue: (_s, v) => ({ expensesMonthly: v }),
@@ -93,7 +96,8 @@ export const COMPARE_INPUT_ROWS: InputTableRow[] = [
   },
   {
     id: "vehiclePrice",
-    label: "Стоимость авто, ₽",
+    label: "Стоимость авто",
+    money: true,
     assetTypes: ["vehicle"],
     getValue: (s) => (s.params as VehicleScenarioParams).vehiclePrice,
     setValue: (_s, v) => ({ vehiclePrice: v }),
@@ -101,7 +105,7 @@ export const COMPARE_INPUT_ROWS: InputTableRow[] = [
   },
   {
     id: "loanRate",
-    label: "Ставка кредита, %",
+    label: "Ставка кредита",
     assetTypes: ["vehicle"],
     getValue: (s) => (s.params as VehicleScenarioParams).loanRate,
     setValue: (_s, v) => ({ loanRate: v }),
@@ -109,7 +113,7 @@ export const COMPARE_INPUT_ROWS: InputTableRow[] = [
   },
   {
     id: "depreciation",
-    label: "Амортизация, %/год",
+    label: "Амортизация",
     assetTypes: ["vehicle"],
     getValue: (s) => (s.params as VehicleScenarioParams).depreciationRate,
     setValue: (_s, v) => ({ depreciationRate: v }),
@@ -117,7 +121,8 @@ export const COMPARE_INPUT_ROWS: InputTableRow[] = [
   },
   {
     id: "ownershipCost",
-    label: "Содержание, ₽/мес",
+    label: "Содержание за месяц",
+    money: true,
     assetTypes: ["vehicle"],
     getValue: (s) => (s.params as VehicleScenarioParams).ownershipCostMonthly,
     setValue: (_s, v) => ({ ownershipCostMonthly: v }),
@@ -134,7 +139,7 @@ export const COMPARE_OUTPUT_ROWS: OutputTableRow[] = [
   },
   {
     id: "irr",
-    label: "IRR, % годовых",
+    label: "IRR",
     getValue: (r) => r.irrPercent,
     format: "percent",
   },

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 
+import { useValuation } from "../../context/ValuationContext";
+
 const api = "/api/v1/director/forecasts";
 const control = "rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm";
 const action = "rounded-lg border border-cyan-400/50 px-3 py-2 text-sm text-cyan-200";
@@ -64,6 +66,8 @@ const assetMetrics = [["property","Купленный актив"],["change","И
 const budgetMetrics = [["income","Доходы"],["expense","Текущие расходы"],["down","Взнос / покупка"],["interest","Проценты"],["principal","Погашение долга"],["payment","Платёж всего"],["flow","Свободный поток"]] as const;
 
 function Ledger({ report, selected, budget }: { report: Report; selected: Scenario[]; budget?: boolean }) {
+  const fx = useValuation();
+  const displayAmount = (value: Rub) => budget ? rub(value) : fx.plain(value == null ? null : Number(value));
   const [step,setStep] = useState(12);
   const [page,setPage] = useState(0);
   const [details,setDetails] = useState(false);
@@ -80,13 +84,14 @@ function Ledger({ report, selected, budget }: { report: Report; selected: Scenar
   const title = budget ? "Месячный бюджет" : "Активы";
   const opening = report.assets.reduce((s,a)=>s+Number(a.value),0);
   function cell(v: Rub, ref: Rub, idx: number) {
-    if (!difference || !idx) return rub(v);
+    if (!difference || !idx) return displayAmount(v);
     if (v == null || ref == null) return "—";
     const n = Number(v)-Number(ref);
-    return (n>0 ? "+" : "") + rub(n);
+    const amount = displayAmount(n);
+    return n > 0 && amount !== "—" ? "+" + amount : amount;
   }
   return <section aria-label={title} className="mt-7 min-w-0">
-    <div className="flex flex-wrap items-center justify-between gap-3"><h3 className="text-xl font-semibold">{title} <small className="text-sm font-normal text-slate-400">₽</small></h3>
+    <div className="flex flex-wrap items-center justify-between gap-3"><h3 className="text-xl font-semibold">{title} <small className="text-sm font-normal text-slate-400">{budget ? "RUB" : fx.currency}</small></h3>
       {budget ? <label className="text-sm">Период <select aria-label="Период бюджета" className={control} value={current} onChange={e=>setPage(Number(e.target.value))}>
         {Array.from({length:pageCount},(_,p)=><option key={p} value={p}>{dateLabel(rows[p*12]!.date).slice(3)} — {dateLabel(rows[Math.min(rows.length-1,p*12+11)]!.date).slice(3)}</option>)}</select></label> :
         <label className="text-sm">Шаг <select className={control} aria-label="Шаг активов" value={step} onChange={e=>setStep(Number(e.target.value))}>
@@ -99,8 +104,8 @@ function Ledger({ report, selected, budget }: { report: Report; selected: Scenar
     <div className="max-w-full overflow-auto rounded-xl border border-slate-800"><table aria-label={title} className="w-full border-collapse whitespace-nowrap text-right text-sm tabular-nums">
       <thead className="bg-slate-900 text-slate-300"><tr>{["Дата", ...(report.variants.length>1?["Сценарий"]:[]),...metrics.map(m=>m[1]), ...positions.map(a=>a.name)].map((h,col)=><th scope="col" className="px-3 py-3" key={col}>{h}</th>)}</tr></thead>
       <tbody>{!budget && <tr className="border-b border-slate-700 text-slate-300"><th className="p-3">{dateLabel(report.start)} · старт</th>
-        {report.variants.length>1 && <td>Общий снимок</td>}<td>0</td><td>0</td><td>{report.assets.length ? rub(opening) : "—"}</td><td>0</td><td className="p-3">{report.assets.length ? rub(opening) : "—"}</td>
-        {positions.map((a,i)=><td className="px-3" key={i}>{rub(a.value)}</td>)}</tr>}
+        {report.variants.length>1 && <td>Общий снимок</td>}<td>0</td><td>0</td><td>{report.assets.length ? displayAmount(opening) : "—"}</td><td>0</td><td className="p-3">{report.assets.length ? displayAmount(opening) : "—"}</td>
+        {positions.map((a,i)=><td className="px-3" key={i}>{displayAmount(a.value)}</td>)}</tr>}
       {indexes.map(i=>report.variants.map((v,n)=>{
         const row = v.rows[i]!, ref = rows[i]!;
         return <tr key={v.id+row.date} className="border-b border-slate-800/70 hover:bg-slate-900/70">
@@ -113,8 +118,8 @@ function Ledger({ report, selected, budget }: { report: Report; selected: Scenar
       <div className="mt-3 space-y-2 text-sm">{indexes.map(i=><details key={i}><summary className="cursor-pointer">{dateLabel(rows[i]!.date)}</summary>
         {report.variants.map(v=><div key={v.id} className="my-2 rounded-lg bg-slate-900 p-3"><b>{v.name}</b>
           {(["income","expense"] as const).map(k=><div key={k}><span className="text-slate-400">{k==="income"?"Доходы":"Расходы"}</span>
-            {Object.entries(v.rows[i]!.detail[k]).map(([label,value])=><p key={label}>{label} · {rub(value)} ₽</p>)}
-            {Number(v.rows[i]![k==="income"?"extra_income":"extra_expense"])>0 && <p>Изменение по сценарию · {rub(v.rows[i]![k==="income"?"extra_income":"extra_expense"])} ₽</p>}</div>)}</div>)}</details>)}</div>)}
+            {Object.entries(v.rows[i]!.detail[k]).map(([label,value])=><p key={label}>{label} · {rub(value)}</p>)}
+            {Number(v.rows[i]![k==="income"?"extra_income":"extra_expense"])>0 && <p>Изменение по сценарию · {rub(v.rows[i]![k==="income"?"extra_income":"extra_expense"])}</p>}</div>)}</div>)}</details>)}</div>)}
   </section>;
 }
 

@@ -41,7 +41,7 @@ export function YearFinancialParamsTable() {
         Инфляция и базовый IRR по годам
       </h3>
       <p className="mt-2 text-sm text-slate-500">
-        Эти значения используются во вкладке «Финансовые показатели» актива: NPV дисконтируется по
+        Укажите годовые ставки в процентах. Эти значения используются во вкладке «Финансовые показатели» актива: NPV дисконтируется по
         инфляции, плановый IRR берётся из базового IRR.
       </p>
       <div className="mt-4 overflow-x-auto rounded-xl border border-slate-800/80">
@@ -49,8 +49,8 @@ export function YearFinancialParamsTable() {
           <thead>
             <tr className="border-b border-slate-800 bg-slate-950/40 font-mono text-xs uppercase tracking-wider text-slate-500">
               <th className="px-4 py-3">Год</th>
-              <th className="px-4 py-3">Инфляция, %</th>
-              <th className="px-4 py-3">Базовый IRR, %</th>
+              <th className="px-4 py-3">Инфляция</th>
+              <th className="px-4 py-3">Базовый IRR</th>
             </tr>
           </thead>
           <tbody>

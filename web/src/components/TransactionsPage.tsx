@@ -8,7 +8,7 @@ type SmsItem = { id: string; bank: string; received_at: string; kopecks: number;
 
 type Category = { id: string; title: string; flow: string };
 
-const money = new Intl.NumberFormat("ru-RU", { style: "currency", currency: "RUB", signDisplay: "always" });
+const money = new Intl.NumberFormat("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: "always" });
 const date = new Intl.DateTimeFormat("ru-RU", { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Moscow" });
 
 export function TransactionsPage() {
@@ -80,7 +80,7 @@ export function TransactionsPage() {
         <button type="button" disabled={busy} onClick={() => setVersion(v => v + 1)}
           className="min-h-11 rounded-lg border border-slate-600 px-4 text-sm text-cyan-300">Обновить</button>
       </div>
-      <p className="text-sm text-slate-300">Операции из банковских SMS. Время московское. Суммы входят в факт бюджета за месяц операции. Переводы между своими счетами исключены.</p>
+      <p className="text-sm text-slate-300">Операции из банковских SMS. Время московское, суммы в рублях. Операции входят в факт бюджета за месяц операции. Переводы между своими счетами исключены.</p>
       <a href="/settings#category-rules" className="inline-block text-sm text-cyan-300 underline">Настроить правила категорий</a>
       <HistoryFilters apply={history.apply} searchHint="Банк, статья бюджета или сумма" filters={[
         {key:"bank",label:"Банк",choices:[{value:"vtb",label:"ВТБ"},{value:"tbank",label:"Т-Банк"}]},

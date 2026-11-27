@@ -8,7 +8,6 @@ import {
   isDownPaymentPercent,
   toggleDownPaymentPercent,
 } from "../../../utils/comparisonTables";
-import { formatRub } from "../../../utils/format";
 import { MoneyInput } from "../../ui/MoneyInput";
 
 interface ComparisonInputTableProps {
@@ -34,6 +33,7 @@ export function ComparisonInputTable({
       <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-400">
         Вводные параметры
       </h2>
+      <p className="mt-1 text-xs text-slate-400">Суммы в рублях. Ставки, рост цены и амортизация — в процентах за год.</p>
       <table className="mt-3 w-full min-w-[480px] border-collapse text-xs">
         <thead>
           <tr className="border-b border-slate-800">
@@ -79,11 +79,7 @@ export function ComparisonInputTable({
                 if (!row.editable) {
                   return (
                     <td key={scenario.id} className="px-2 py-1.5 text-center font-mono text-slate-300">
-                      {typeof raw === "number"
-                        ? row.isPercent || row.id.includes("Rate") || row.id.includes("Growth") || row.id.includes("depreciation")
-                          ? `${raw} %`
-                          : formatRub(raw)
-                        : raw}
+                      {typeof raw === "number" ? raw.toLocaleString("ru-RU") : raw}
                     </td>
                   );
                 }
@@ -94,6 +90,8 @@ export function ComparisonInputTable({
                       {row.percentToggle && (
                         <button
                           type="button"
+                          aria-label={`Первоначальный взнос · ${scenario.name} · ${isPercentRow ? "доля в процентах" : "сумма в рублях"}`}
+                          title="Переключить между суммой в рублях и долей в процентах"
                           onClick={() =>
                             onUpdateParams(scenario.id, toggleDownPaymentPercent(scenario))
                           }
@@ -103,10 +101,10 @@ export function ComparisonInputTable({
                               : "text-slate-500 hover:text-slate-300"
                           }`}
                         >
-                          {isPercentRow ? "%" : "₽"}
+                          {isPercentRow ? "Доля" : "Сумма"}
                         </button>
                       )}
-                      {row.id === "downPayment" || row.label.includes("₽") ? (
+                      {row.percentToggle || row.money ? (
                         <MoneyInput
                           value={typeof raw === "number" ? raw : 0}
                           onValueChange={(v) => {

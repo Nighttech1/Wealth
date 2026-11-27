@@ -341,6 +341,10 @@ def verify(context, width):
         advisor(f"Финплан {month} продажа 0 QA-{width}")
         plan.get_by_role("button",name="Обновить план").click()
         expect(rows).to_have_count(1)
+    page.get_by_role("button",name="Расчёт стоимости через год",exact=True).click()
+    expect(page.get_by_text("Сценарий для сравнения цены покупки", exact=False)).to_be_visible()
+    page.get_by_role("button",name="Покупки и продажи",exact=True).click()
+    expect(plan).to_be_visible()
     page.get_by_role("button",name="Закрыть финансовый план").click()
     if LIVE:
         reconciliation = page.evaluate("""async () => {
