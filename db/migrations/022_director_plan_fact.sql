@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS director_period_values (
     month date NOT NULL,
     metric text NOT NULL,
     amount numeric(16,2) NOT NULL,
+    confirmed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     PRIMARY KEY (user_id, scope, target, month, metric)
 );
 CREATE TABLE IF NOT EXISTS director_value_receipts (
@@ -13,3 +14,4 @@ CREATE TABLE IF NOT EXISTS director_value_receipts (
     command text NOT NULL,
     PRIMARY KEY (user_id, event_id)
 );
+ALTER TABLE director_period_values ADD COLUMN IF NOT EXISTS confirmed_at timestamptz NOT NULL DEFAULT clock_timestamp();

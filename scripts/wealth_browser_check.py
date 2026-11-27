@@ -585,10 +585,14 @@ def verify(context, width):
         # Run after the normal preview scenarios. These amounts exist only in its disposable DB.
         for metric, value in (("план","1234,56"),("факт","789,12")):
             payload = {"text":f"План-факт бюджет food 2026-11 {metric} {value}","event_id":str(uuid4())}
-            endpoint = SITE+"/api/v1/director/message"
-            assert context.request.post(endpoint, data=payload).ok
-            repeat = context.request.post(endpoint, data=payload)
-            assert repeat.ok and "Уже принято" in repeat.json()["reply"]
+            endpoint = "http://127.0.0.1:8081/api/v1/director/message"
+            headers = {"Authorization":"Bearer "+os.environ["WEALTH_BOT_KEY"]}
+            saved = httpx.post(endpoint, json=payload, headers=headers)
+            saved.raise_for_status()
+            repeat = httpx.post(endpoint, json=payload, headers=headers)
+            repeat.raise_for_status()
+            assert "Уже принято" in repeat.json()["reply"]
+        page.reload(wait_until="domcontentloaded")
         nav.get_by_role("link",name="Бюджет",exact=True).click()
         select_budget_month(page, "Ноябрь")
         table = page.get_by_role("table",name="Бюджет по статьям")

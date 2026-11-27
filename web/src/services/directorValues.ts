@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { goalCalendarRows } from "../utils/goalCalendarRows";
 import type { GoalHistoryRow } from "../data/mockFinancialGoals";
 
 export type DirectorValue = {
@@ -50,7 +51,9 @@ function periodKey(label: string) {
 }
 export function mergePeriods<T extends GoalHistoryRow>(source: T[], entries: DirectorValue[], blank: T): T[] {
   if (!entries.length) return source;
-  const byMonth = new Map(source.map(row => [periodKey(row.period),row]));
+  const normalized = entries[0]?.scope === "goal" || entries[0]?.scope === "profit"
+    ? goalCalendarRows(source, "month").map(row=>({...blank,...row})) : source;
+  const byMonth = new Map(normalized.map(row => [periodKey(row.period),row]));
   for (const entry of entries) {
     const period = months[Number(entry.month.slice(5))-1] + " " + entry.month.slice(0,4);
     const row = byMonth.get(entry.month) ?? {...blank, period};

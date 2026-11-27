@@ -1,6 +1,6 @@
 import { defaultPeriodLabel, type FinancialGoal, type GoalHistoryRow } from "../data/mockFinancialGoals";
 import { nextPeriodLabel } from "./periodSequence";
-import { rowsToMonthlySlots } from "./goalGranularity";
+import { goalCalendarRows } from "./goalCalendarRows";
 
 export type GoalTimeRange = "3m" | "6m" | "12m" | "all";
 export type GoalInputGranularity = "month" | "quarter" | "half_year" | "year";
@@ -21,16 +21,7 @@ function sliceHistory<T>(history: T[], range: GoalTimeRange): T[] {
 
 /** Для графика — единая помесячная шкала (кварталы/годы разворачиваются). */
 function historyAsMonthlyRows(history: GoalHistoryRow[]): GoalHistoryRow[] {
-  if (history.every((r) => r.granularity === "month")) {
-    return history.map((r) => ({ ...r, granularity: "month" as const }));
-  }
-  const slots = rowsToMonthlySlots(history);
-  return slots.map((s, i) => ({
-    period: defaultPeriodLabel("month", i),
-    granularity: "month" as const,
-    plan: s.plan,
-    fact: s.fact,
-  }));
+  return goalCalendarRows(history, "month");
 }
 
 /** Строит точки: факт + планируемые поступления до цели */

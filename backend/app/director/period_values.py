@@ -75,8 +75,8 @@ def command(owner, event_id, text):
         saved = conn.execute("""INSERT INTO director_value_receipts VALUES (%s,%s,%s)
             ON CONFLICT DO NOTHING RETURNING event_id""", (owner,event_id,text)).fetchone()
         if saved:
-            conn.execute("""INSERT INTO director_period_values VALUES (%s,%s,%s,%s,%s,%s)
-                ON CONFLICT (user_id,scope,target,month,metric) DO UPDATE SET amount=EXCLUDED.amount""",
+            conn.execute("""INSERT INTO director_period_values (user_id,scope,target,month,metric,amount) VALUES (%s,%s,%s,%s,%s,%s)
+                ON CONFLICT (user_id,scope,target,month,metric) DO UPDATE SET amount=EXCLUDED.amount, confirmed_at=clock_timestamp()""",
                 (owner,scope,target,date.fromisoformat(period+"-01"),metric,value))
         elif conn.execute("SELECT command FROM director_value_receipts WHERE user_id=%s AND event_id=%s",
                           (owner,event_id)).fetchone()[0] != text:

@@ -1,6 +1,6 @@
 import { Fragment, useMemo, useState } from "react";
 import type { GoalHistoryRow, GoalPeriodGranularity } from "../../data/mockFinancialGoals";
-import { convertGoalRows } from "../../utils/goalGranularity";
+import { goalCalendarRows } from "../../utils/goalCalendarRows";
 import { groupRowsByYear } from "../../utils/yearRowGroups";
 import { useTableColumnVisibility } from "../../hooks/useTableColumnVisibility";
 import { ColumnVisibilityToggle } from "../ui/ColumnVisibilityToggle";
@@ -37,7 +37,7 @@ export function PlanFactTable({
 }: PlanFactTableProps) {
   const [step, setGranularity] = useState<GoalPeriodGranularity | null>(null);
   const granularity = step ?? sourceStep;
-  const rows = useMemo(() => sourceRows.length ? convertGoalRows(sourceRows, sourceStep, granularity) : [], [sourceRows, sourceStep, granularity]);
+  const rows = useMemo(() => goalCalendarRows(sourceRows, granularity), [sourceRows, granularity]);
   const [columns, setColumn, resetColumns] = useTableColumnVisibility(
     "finance-plan-fact-columns",
     PLAN_FACT_COLUMN_DEFAULTS,
