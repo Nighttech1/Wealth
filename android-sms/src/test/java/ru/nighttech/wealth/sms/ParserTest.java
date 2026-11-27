@@ -26,6 +26,18 @@ public class ParserTest {
     assertEquals("income-gip",Parser.category("Зарплата 25 000 ₽",2500000));
     assertNull(Parser.parse("Ожидается зарплата 25 000 ₽"));
  }
+ @Test public void outgoingTransfersAndSafeDiagnostics() {
+    assertEquals("vtb",Parser.bank("ВТБ"));
+    assertNull(Parser.bank("ВТБ-поддержка"));
+    for(String s:new String[]{"Вы перевели 100 ₽ по СБП","Перевод клиенту 100 руб.",
+            "Перевод СБП: −100 RUB. Баланс 500 RUB"}) assertEquals(Long.valueOf(-10000),Parser.parse(s));
+    assertEquals(Long.valueOf(10000),Parser.parse("Перевод СБП: +100 RUB"));
+    assertNull(Parser.parse("Перевод СБП: 100 RUB"));
+    assertNull(Parser.parse("Перевод клиенту 100 RUB, комиссия 10 RUB"));
+    assertNull(Parser.parse("Код 123456. Перевод клиенту 100 RUB"));
+    assertEquals("не определено направление операции",Parser.inspect("Перевод СБП 100 ₽").status);
+    assertNull(Parser.parse("Вам перевели 100 ₽"));
+ }
  @Test public void spend(){assertEquals(Long.valueOf(-123450),Parser.parse("Оплата 1 234,50 руб. Баланс 3000 руб."));}
  @Test public void income(){assertEquals(Long.valueOf(50000),Parser.parse("Карта *1234. Зачисление 500 ₽"));}
  @Test public void privateOrAmbiguous(){for(String s:new String[]{"Код 000000 для оплаты 100 ₽","Отказ. Покупка 10 ₽","Покупка 50 ₽ комиссия 5 ₽","Остаток 20 руб.","Оплата 20 USD"})assertNull(Parser.parse(s));}

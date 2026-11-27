@@ -34,19 +34,12 @@ public class Sync extends JobService {
                 .addTriggerContentUri(inbox).setTriggerContentUpdateDelay(1000)
                 .setTriggerContentMaxDelay(3000).build());
     }
-    static void rescanToday(Context context) {
-        worker.execute(() -> {
-            if (!active(context)) return;
-            java.util.Calendar day = java.util.Calendar.getInstance();
-            day.set(java.util.Calendar.HOUR_OF_DAY, 0);
-            day.set(java.util.Calendar.MINUTE, 0);
-            day.set(java.util.Calendar.SECOND, 0);
-            day.set(java.util.Calendar.MILLISECOND, 0);
-            SharedPreferences p = prefs(context);
-            p.edit().putLong("since", Math.min(day.getTimeInMillis(), p.getLong("since", day.getTimeInMillis())))
-                    .remove("parser_cursor_v5").remove("parser_scan_v5").commit();
-            schedule(context);
-        });
+    static void requestDay(Context context, java.time.LocalDate day) {
+        SharedPreferences p = prefs(context);
+        if (!active(context)) return;
+        p.edit().putString("pending_day", day.toString())
+                .putString("day_report","Проверка за " + day + " ожидает сеть.").commit();
+        schedule(context);
     }
     public boolean onStartJob(JobParameters job){
         if (job.getJobId() == 43) {
@@ -62,6 +55,8 @@ public class Sync extends JobService {
             try{scan();}
             catch(Exception e){
                 prefs(this).edit().putString("status","Доставка приостановлена. Проверьте сеть, разрешение и привязку.").apply();
+                if(prefs(this).contains("pending_day")) prefs(this).edit()
+                    .putString("day_report","Проверка за "+prefs(this).getString("pending_day","")+" ожидает повторной доставки.").apply();
                 retry=true;
             }
             final boolean again=retry;
@@ -81,23 +76,45 @@ public class Sync extends JobService {
         if(token==null)return;
         if(checkSelfPermission(Manifest.permission.READ_SMS)!=PackageManager.PERMISSION_GRANTED)
             throw new SecurityException();
+        boolean upgrade = !p.getBoolean("parser_scan_v6",false);
+        long start = p.getLong(upgrade ? "parser_cursor_v6" : "cursor",0);
+        scanRange(p,token,start,p.getLong("since",System.currentTimeMillis()),Long.MAX_VALUE,upgrade,null);
+        if(!token.equals(p.getString("token",null)))return;
+        p.edit().putBoolean("parser_scan_v6",true).putString("status","Проверено: "+new java.util.Date()).apply();
+        String selected = p.getString("pending_day",null);
+        if (selected != null) {
+            java.time.LocalDate day = java.time.LocalDate.parse(selected);
+            java.time.ZoneId zone = java.time.ZoneId.systemDefault();
+            long from = day.atStartOfDay(zone).toInstant().toEpochMilli();
+            long until = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli();
+            StringBuilder report = new StringBuilder();
+            scanRange(p,token,0,from,until,false,report);
+            if (selected.equals(p.getString("pending_day",null)) && token.equals(p.getString("token",null))) {
+                p.edit().remove("pending_day").putString("day_report",day + " · проверка входящих от ВТБ и Т-Банка\n" +
+                    (report.length()==0 ? "SMS от поддерживаемых отправителей за эту дату не найдены." : report.toString())).commit();
+            }
+        }
+        if(token.equals(p.getString("token",null)))p.edit().remove("last_delivery_error").apply();
+    }
+
+    private void scanRange(SharedPreferences p,String token,long start,long from,long until,
+                           boolean upgrade,StringBuilder report) throws Exception {
         long deliveredThrough = p.getLong("cursor",0);
-        boolean upgrade = !p.getBoolean("parser_scan_v5",false);
-        long start = upgrade ? p.getLong("parser_cursor_v5",0) : deliveredThrough;
-        String filter="_id>? AND date>=? AND address COLLATE NOCASE IN ("+
+        String filter="_id>? AND date>=? AND date<? AND address COLLATE NOCASE IN ("+
                 String.join(",",Collections.nCopies(Parser.SENDERS.length,"?"))+")";
-        String[] args=new String[Parser.SENDERS.length+2];
-        args[0]=Long.toString(start);args[1]=Long.toString(p.getLong("since",System.currentTimeMillis()));
-        System.arraycopy(Parser.SENDERS,0,args,2,Parser.SENDERS.length);
+        String[] args=new String[Parser.SENDERS.length+3];
+        args[0]=Long.toString(start);args[1]=Long.toString(from);args[2]=Long.toString(until);
+        System.arraycopy(Parser.SENDERS,0,args,3,Parser.SENDERS.length);
         try(Cursor rows=getContentResolver().query(Telephony.Sms.Inbox.CONTENT_URI,
                 new String[]{"_id","address","date","body"},filter,args,"_id ASC")){
             if(rows==null)throw new java.io.IOException();
             while(rows.moveToNext()){
-                if(Thread.currentThread().isInterrupted() || !token.equals(p.getString("token",null)))return;
+                if(Thread.currentThread().isInterrupted() || !token.equals(p.getString("token",null)))throw new InterruptedException();
                 long id=rows.getLong(0),date=rows.getLong(2);
                 String bank=Parser.bank(rows.getString(1));
                 String body=rows.getString(3);
-                Long amount=Parser.parse(body);
+                Parser.Result result=Parser.inspect(body);
+                Long amount=result.amount;
                 String category=amount==null ? null : Parser.category(body,amount);
                 String[] balance=amount==null ? null : Parser.balance(body);
                 boolean historical=id<=deliveredThrough;
@@ -116,18 +133,36 @@ public class Sync extends JobService {
                             if (label != null) data.put("bank_label", label);
                         }
                     }
-                    if(!Wire.post("events",token,data).getBoolean("ok"))throw new java.io.IOException();
-                    if(!historical)checkpoint.putInt("sent",p.getInt("sent",0)+1);
-                } else if(!historical)checkpoint.putInt("skipped",p.getInt("skipped",0)+1);
+                    try {
+                        if(!Wire.post("events",token,data).getBoolean("ok")) throw new java.io.IOException();
+                    } catch(Exception error) {
+                        if (token.equals(p.getString("token",null))) p.edit().putString("last_delivery_error",
+                            ("vtb".equals(bank)?"ВТБ":"Т-Банк") + " · " + new java.util.Date(date) +
+                            " · распознано; сервер пока не подтвердил доставку").apply();
+                        throw error;
+                    }
+                    if(report==null && !historical)checkpoint.putInt("sent",p.getInt("sent",0)+1);
+                } else if(report==null && !historical)checkpoint.putInt("skipped",p.getInt("skipped",0)+1);
+                if (report != null) {
+                    if (report.length() < 24000) {
+                        String clock = new java.text.SimpleDateFormat("HH:mm",java.util.Locale.ROOT).format(new java.util.Date(date));
+                        report.append(clock).append(" · ").append("vtb".equals(bank)?"ВТБ":"Т-Банк").append(" · ")
+                                .append(amount==null ? result.status : "принято сервером").append('\n');
+                    } else if (report.charAt(report.length()-1)=='\n') report.append("Остальные строки проверены; список сокращён.");
+                    continue;
+                }
+                if (amount==null && !result.status.startsWith("служебное")) {
+                    checkpoint.putString("last_skip", ("vtb".equals(bank) ? "ВТБ" : "Т-Банк") + " · " +
+                            new java.util.Date(date) + " · " + result.status);
+                }
                 if ("tbank".equals(bank)) {
                     checkpoint.putLong("last_tbank_inbox",date);
                     if (amount!=null) checkpoint.putLong("last_tbank_parsed",date);
                 }
                 if(!token.equals(p.getString("token",null)))return;
-                if(upgrade)checkpoint.putLong("parser_cursor_v5",id);
+                if(upgrade)checkpoint.putLong("parser_cursor_v6",id);
                 if(!checkpoint.putLong("cursor",Math.max(deliveredThrough,id)).commit())throw new java.io.IOException();
             }
         }
-        p.edit().putBoolean("parser_scan_v5",true).putString("status","Проверено: "+new java.util.Date()).apply();
     }
 }

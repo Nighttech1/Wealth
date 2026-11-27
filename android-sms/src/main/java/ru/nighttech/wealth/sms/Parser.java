@@ -5,11 +5,19 @@ import java.math.BigDecimal;
 import java.util.regex.*;
 
 final class Parser {
-    static final String[] SENDERS={"VTB","VTB24","VTB-Bank","T-Bank","TBank","Tinkoff","TinkoffBank","T-BANK","Т-Банк","Т-БАНК","Т-банк","ТБанк","ТБАНК","Тинькофф","ТИНЬКОФФ","T‑Bank","Т‑Банк"};
+    private static final String[] VTB={"VTB","VTB24","VTB-Bank","ВТБ","ВТБ24","ВТБ-Банк","ВТБ-БАНК","Втб","втб"};
+    private static final String[] TBANK={"T-Bank","TBank","Tinkoff","TinkoffBank","T-BANK","Т-Банк","Т-БАНК","Т-банк","ТБанк","ТБАНК","Тинькофф","ТИНЬКОФФ","T‑Bank","Т‑Банк"};
+    static final String[] SENDERS = new String[VTB.length + TBANK.length];
+    static {
+        System.arraycopy(VTB,0,SENDERS,0,VTB.length);
+        System.arraycopy(TBANK,0,SENDERS,VTB.length,TBANK.length);
+    }
     private static final Pattern CREDIT=Pattern.compile("зарплата|заработная плата|пополнени[ея]|зачислен[оаие]|поступлени[ея]|поступил[оиа]|входящий перевод|перевод от|возврат");
     private static final Pattern DEBIT=Pattern.compile("покупка|оплата|списани[ея]|списано|снятие|плат[её]ж|исходящий перевод|перевод по сбп на|перевод на карту");
+    private static final Pattern SENT = Pattern.compile("(?iu)\\b(?:вы (?:успешно )?перевели|перевод (?:клиенту|получателю)|отправлен перевод|перевод отправлен)\\b");
+    private static final Pattern TRANSFER = Pattern.compile("(?iu)\\bперевод\\b");
     private static final Pattern MONEY=Pattern.compile("(?<![\\d.,])([0-9]{1,3}(?: [0-9]{3})+|[0-9]+)([.,][0-9]{2})?\\s*(?:₽|руб(?:лей|ля|ль)?\\.?|р\\.|р\\b|rub\\b|rur\\b)");
-    private static final Pattern IGNORE=Pattern.compile("код|пароль|подтверд|отказ|отклон|недостаточ|заявк|попытк|запрос|отмен|получател[ья] подтверд|запланирован|предстоит|ожидается|будет зачислен|будет выплачен|будет списан|не выполн|не провед|неуспеш|не прош|не соверш|otp|password|code");
+    private static final Pattern IGNORE=Pattern.compile("код|пароль|подтверд|отказ|отклон|недостаточ|заявк|попытк|запрос|отмен|получател[ья] подтверд|запланирован|предстоит|ожидается|будет зачислен|будет выплачен|будет списан|не выполн|не провед|неуспеш|не прош|не соверш|не отправлен|не перевед[её]н|будет отправлен|планируете|можете (?:совершить|сделать|отправить)|otp|password|code");
     private static final Pattern MCC = Pattern.compile("(?iu)\\b(?:mcc|мсс)(?:[-\\s]+код)?\\s*[:=#-]?\\s*(\\d{4})\\b");
     private static final Pattern[] LABELS = {
         Pattern.compile("(?iu)(?<![\\p{L}\\d])(?:супермаркеты?|продукты|продуктовые магазины|пят[её]рочка|pyaterochka|perekrestok|перекр[её]сток|вкусвилл|vkusvill)(?![\\p{L}\\d])"),
@@ -84,21 +92,34 @@ final class Parser {
         return new String[]{suffix,new BigDecimal(digits).movePointRight(2).toPlainString()};
     }
     static String bank(String sender) {
-        for(int i=0;i<SENDERS.length;i++) if(SENDERS[i].equalsIgnoreCase(sender)) return i<3?"vtb":"tbank";
+        for(int i=0;i<SENDERS.length;i++) if(SENDERS[i].equalsIgnoreCase(sender)) return i<VTB.length?"vtb":"tbank";
         return null;
     }
-    static Long parse(String body) {
-        if(body==null || body.length()>2048) return null;
+    static class Result {
+        final Long amount;
+        final String status;
+        Result(Long amount,String status) { this.amount=amount; this.status=status; }
+    }
+    static Long parse(String body) { return inspect(body).amount; }
+    static Result inspect(String body) {
+        if(body==null || body.length()>2048) return new Result(null,"формат текста не поддерживается");
         String s=body.toLowerCase(Locale.ROOT).replace('\u00a0',' ').replace('\u202f',' ');
-        if(IGNORE.matcher(MCC.matcher(s).replaceAll(" ")).find()) return null;
+        if(IGNORE.matcher(MCC.matcher(s).replaceAll(" ")).find()) return new Result(null,"служебное сообщение или операция не подтверждена");
         s=s.split("баланс|остаток|доступно|доступный лимит",2)[0];
         boolean credit=CREDIT.matcher(s).find(), debit=DEBIT.matcher(s).find();
-        if(credit==debit) return null;
+        if(!credit && !debit) debit=SENT.matcher(s).find();
+        if(credit && debit) return new Result(null,"противоречивое направление операции");
         Matcher m=MONEY.matcher(s);
-        if(!m.find()) return null;
+        if(!m.find()) return new Result(null,"не найдена сумма операции в рублях");
+        if(!credit && !debit) {
+            char sign=m.start()>0 ? s.charAt(m.start()-1) : ' ';
+            if(TRANSFER.matcher(s).find() && (sign=='-' || sign=='−' || sign=='+')) {
+                credit=sign=='+';
+            } else return new Result(null,"не определено направление операции");
+        }
         String amount=m.group(1).replace(" ","")+(m.group(2)==null?"":m.group(2).replace(',','.'));
-        if(m.find() || amount.length()>14) return null;
+        if(m.find() || amount.length()>14) return new Result(null,"нельзя однозначно определить сумму");
         long value=new BigDecimal(amount).movePointRight(2).longValueExact();
-        return value<=0 || value>100000000000000L ? null : (credit?value:-value);
+        return value<=0 || value>100000000000000L ? new Result(null,"сумма вне диапазона") : new Result(credit?value:-value,"распознано");
     }
 }

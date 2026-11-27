@@ -12,6 +12,28 @@ public class Home extends Activity {
     EditText code;
     TextView status;
     Button pair;
+    java.time.LocalDate selectedDay;
+    final android.content.SharedPreferences.OnSharedPreferenceChangeListener changed = (prefs,key) -> refresh();
+    @Override protected void onStart() {
+        super.onStart();
+        Sync.prefs(this).registerOnSharedPreferenceChangeListener(changed);
+        refresh();
+    }
+    @Override protected void onStop() {
+        Sync.prefs(this).unregisterOnSharedPreferenceChangeListener(changed);
+        super.onStop();
+    }
+    @Override public void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        if(selectedDay!=null) state.putString("selected_day",selectedDay.toString());
+    }
+    void checkDay(java.time.LocalDate day) {
+        if (!Sync.active(this)) { status.setText("Сначала привяжите телефон."); return; }
+        selectedDay=day;
+        if(checkSelfPermission(Manifest.permission.READ_SMS)!=PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[]{Manifest.permission.READ_SMS},3);
+        else Sync.requestDay(this,day);
+    }
     void refresh(){
         android.content.SharedPreferences p=Sync.prefs(this);
         boolean linked = Sync.active(this);
@@ -22,12 +44,16 @@ public class Home extends Activity {
                 : inbox>0 ? "SMS Т-Банка найдено. Денежная операция не распознана."
                 : "Входящих SMS Т-Банка после привязки пока не найдено. Проверьте обычные SMS, доступ к ним и уведомления банка.";
         status.setText((linked?"Телефон привязан":"Сбор выключен")+"\n"+
-                p.getString("status","")+"\nДоставлено: "+p.getInt("sent",0)+" · Пропущено: "+p.getInt("skipped",0)+"\n"+diagnostic);
+                p.getString("status","")+"\nДоставлено: "+p.getInt("sent",0)+" · Пропущено: "+p.getInt("skipped",0)+"\n"+diagnostic +
+                (p.contains("last_delivery_error") ? "\n"+p.getString("last_delivery_error","") : "") +
+                (p.contains("last_skip") ? "\nПоследний пропуск: "+p.getString("last_skip","") : "") +
+                (p.contains("day_report") ? "\n"+p.getString("day_report","") : ""));
     }
     public void onCreate(Bundle b){
         super.onCreate(b);
+        if(b!=null && b.containsKey("selected_day")) selectedDay=java.time.LocalDate.parse(b.getString("selected_day"));
         LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(32,64,32,32);setContentView(box);
+        box.setPadding(32,64,32,32);ScrollView scroll=new ScrollView(this);scroll.addView(box);setContentView(scroll);
         TextView about=new TextView(this);
         about.setText("Wealth · Банковские SMS\n\nС момента включения читаем входящие от ВТБ и Т-Банка. На wealth.nighttech.ru передаются банк, время, сумма, статья бюджета и, когда они указаны, остаток и последние четыре цифры карты. Коды и текст SMS остаются на телефоне.");
         box.addView(about);code=new EditText(this);code.setSingleLine(true);code.setHint("Одноразовый код из Wealth");box.addView(code);
@@ -49,11 +75,17 @@ public class Home extends Activity {
         Button today = new Button(this);
         today.setText("Проверить SMS за сегодня");
         box.addView(today);
-        today.setOnClickListener(v -> {
-            if (!Sync.active(this)) { status.setText("Сначала привяжите телефон."); return; }
-            if (checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED)
-                requestPermissions(new String[]{Manifest.permission.READ_SMS},3);
-            else Sync.rescanToday(this);
+        today.setOnClickListener(v->checkDay(java.time.LocalDate.now()));
+        Button history=new Button(this);
+        history.setText("Проверить SMS за дату");
+        box.addView(history);
+        history.setOnClickListener(v->{
+            java.time.LocalDate yesterday=java.time.LocalDate.now().minusDays(1);
+            android.app.DatePickerDialog picker=new android.app.DatePickerDialog(this,
+                (view,y,m,d)->checkDay(java.time.LocalDate.of(y,m+1,d)),
+                yesterday.getYear(),yesterday.getMonthValue()-1,yesterday.getDayOfMonth());
+            picker.getDatePicker().setMaxDate(System.currentTimeMillis());
+            picker.show();
         });
         Button stop=new Button(this);stop.setText("Остановить и отвязать здесь");box.addView(stop);
         stop.setOnClickListener(v->{getSystemService(JobScheduler.class).cancelAll();Sync.prefs(this).edit().clear().commit();refresh();});
@@ -61,7 +93,7 @@ public class Home extends Activity {
     }
     public void onRequestPermissionsResult(int req,String[] perms,int[] result){
         super.onRequestPermissionsResult(req,perms,result);
-        if(req==3 && result.length>0 && result[0]==PackageManager.PERMISSION_GRANTED){Sync.rescanToday(this);return;}
+        if(req==3 && result.length>0 && result[0]==PackageManager.PERMISSION_GRANTED){if(selectedDay!=null) Sync.requestDay(this,selectedDay);return;}
         if(req==2 && result.length>0 && result[0]==PackageManager.PERMISSION_GRANTED){Sync.schedule(this);refresh();return;}
         if(req==1 && result.length>0 && result[0]==PackageManager.PERMISSION_GRANTED)bind();
         else status.setText("Доступ к SMS не выдан. Сбор выключен.");
