@@ -1,4 +1,5 @@
 import { defaultPeriodLabel, type FinancialGoal, type GoalHistoryRow } from "../data/mockFinancialGoals";
+import { nextPeriodLabel } from "./periodSequence";
 import { rowsToMonthlySlots } from "./goalGranularity";
 
 export type GoalTimeRange = "3m" | "6m" | "12m" | "all";
@@ -12,7 +13,7 @@ export interface GoalChartPoint {
   isFuture: boolean;
 }
 
-function sliceHistory(history: GoalHistoryRow[], range: GoalTimeRange): GoalHistoryRow[] {
+function sliceHistory<T>(history: T[], range: GoalTimeRange): T[] {
   if (range === "all") return history;
   const n = range === "3m" ? 3 : range === "6m" ? 6 : 12;
   return history.slice(-n);
@@ -37,8 +38,7 @@ export function buildGoalChartData(
   goal: FinancialGoal,
   range: GoalTimeRange,
 ): GoalChartPoint[] {
-  const histRaw = sliceHistory(goal.history, range);
-  const hist = historyAsMonthlyRows(histRaw);
+  const hist = historyAsMonthlyRows(goal.history);
   const totalFact = hist.reduce((s, p) => s + p.fact, 0);
   const totalPlan = hist.reduce((s, p) => s + p.plan, 0);
   const avgMonthly =
@@ -78,20 +78,20 @@ export function buildGoalChartData(
       : Math.min(monthsToGoal, range === "3m" ? 3 : range === "6m" ? 6 : 12);
 
   let planCum = lastPlanned;
-  let factCum = lastCumulative;
   const futurePoints: GoalChartPoint[] = [];
 
-  const monthOffset = hist.length;
+  let nextMonth = hist.length ? nextPeriodLabel("month", hist[hist.length - 1]!.period) : defaultPeriodLabel("month", 0);
   for (let i = 0; i < futureCount && planCum < goal.target; i++) {
     const monthly = Math.min(avgMonthly, goal.target - planCum);
     planCum += monthly;
     futurePoints.push({
-      month: defaultPeriodLabel("month", monthOffset + i),
+      month: nextMonth,
       cumulativeActual: null,
       cumulativePlanned: Math.min(planCum, goal.target),
       plannedMonthly: monthly,
       isFuture: true,
     });
+    nextMonth = nextPeriodLabel("month", nextMonth);
   }
 
   if (actualPoints.length > 0 && futurePoints.length > 0) {
@@ -99,8 +99,7 @@ export function buildGoalChartData(
     last.cumulativePlanned = last.cumulativePlanned ?? last.cumulativeActual;
   }
 
-  void factCum;
-  return [...actualPoints, ...futurePoints];
+  return [...sliceHistory(actualPoints, range), ...futurePoints];
 }
 
 const TARGET_DATE_FMT = new Intl.DateTimeFormat("ru-RU", {

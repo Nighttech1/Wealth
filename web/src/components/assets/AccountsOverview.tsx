@@ -19,9 +19,9 @@ export function AccountsOverview({ sources, status }: { sources: Balance[]; stat
   const positive = included.reduce((sum, s) => sum + Math.max(0, Number(s.amount)), 0);
   const color = (s: Balance) => colors[sources.indexOf(s) % colors.length];
   let offset = 0;
-  return <section aria-label="Банковские счета" className="glass-card my-5 p-5 md:p-7">
+  return <section aria-label="Портфели" className="glass-card my-5 p-5 md:p-7">
     <div className="flex flex-wrap items-baseline justify-between gap-2">
-      <h2 className="text-2xl font-semibold tracking-tight">Банковские счета</h2>
+      <h2 className="text-2xl font-semibold tracking-tight">Портфели</h2>
       <Link className="text-sm text-cyan-300 underline" to="/settings#account-mapping">Настроить учёт</Link>
     </div>
     {status && <p role="status" className="mt-2 text-sm">{status}</p>}

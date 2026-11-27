@@ -1,3 +1,4 @@
+import { useDirectorValues } from "../../services/directorValues";
 import {
   useCallback,
   useEffect,
@@ -5,7 +6,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { ChevronDown, ChevronRight } from "lucide-react";
 import { usePortfolio } from "../../context/PortfolioContext";
 import { useSettings } from "../../context/SettingsContext";
 import { askDynamicsAi } from "../../services/aiAssistant";
@@ -71,6 +71,7 @@ export function AssetDynamicsTable({
   snapshotStorageKey,
 }: AssetDynamicsTableProps) {
   const { portfolio, portfolioRevision: assetsRevision } = usePortfolio();
+  const director = useDirectorValues();
   const list=useAssetList();
   const revision = portfolioRevision || assetsRevision;
   const { aiApiKey, aiApiBaseUrl, aiUpstreamUrl, aiModel, aiTablePrompt } = useSettings();
@@ -208,7 +209,7 @@ export function AssetDynamicsTable({
 
   const extrasGrid = useMemo(
     () => buildDynamicsExtrasGrid(categories, columns, rows),
-    [categories, columns, rows],
+    [categories, columns, rows, director],
   );
 
   const colsPerMonth =
@@ -441,11 +442,7 @@ export function AssetDynamicsTable({
                             aria-expanded={expanded}
                             aria-label={expanded ? "Свернуть категорию" : "Развернуть категорию"}
                           >
-                            {expanded ? (
-                              <ChevronDown className="h-4 w-4" />
-                            ) : (
-                              <ChevronRight className="h-4 w-4" />
-                            )}
+                            <span aria-hidden className="wealth-chevron" />
                           </button>
                         ) : isAsset ? (
                           <span className="inline-block w-5 shrink-0" aria-hidden />

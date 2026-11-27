@@ -20,6 +20,7 @@ from app.director.sms import recent as recent_sms
 from app.director.tinvest import balances
 from app.services.user_app_state_service import get_user_app_state
 from app.forecast.router import analyst_command
+from app.director import period_values
 from app.director.dates import move_manual_request
 from app.director.statement import MOSCOW, parse_statement
 from app.models import TransactionModel
@@ -111,6 +112,11 @@ async def statement(request: Request):
     return {"reply": f"Заявка {rid}. На сверку: {len(tx)}, пропущено по статусу: {skipped}. Откройте «Парсинг»."}
 
 
+@router.get("/period-values")
+def period_records():
+    return period_values.list_values(get_or_create_default_user_id())
+
+
 @router.post("/message")
 def message(body: Message):
     text = body.text.strip()
@@ -119,11 +125,25 @@ def message(body: Message):
         return {"reply": HELP}
     if cmd in {"смс", "sms"}:
         return recent_sms()
+    if cmd.startswith("сверка смс "):
+        try:
+            day, hour = cmd.split()[2:]
+            start = datetime.combine(date.fromisoformat(day), time(int(hour)), MOSCOW)
+        except (TypeError, ValueError):
+            raise HTTPException(422, "Сверка СМС ГГГГ-ММ-ДД ЧЧ") from None
+        with db_connection() as conn:
+            rows = conn.execute("""SELECT bank,count(*) FROM sms_events WHERE user_id=%s AND kopecks<0
+                AND received_at >= %s AND received_at < %s + interval '1 hour' GROUP BY bank""",
+                (get_or_create_default_user_id(),start,start)).fetchall()
+        return {"reply": f"{start:%d.%m.%Y %H}:00–{start:%H}:59 МСК · входящие SMS о списаниях: "
+                + (", ".join(f"{bank}: {count}" for bank,count in rows) or "0")}
     if cmd == "сверка активов":
         return {"reply": reconcile_assets()}
     if cmd in {"/summary", "сводка"}:
         return {"reply": summary()}
     user = get_or_create_default_user_id()
+    if cmd.startswith("план-факт "):
+        return period_values.command(user, body.event_id, text.split(maxsplit=1)[1])
     if cmd.startswith("прогноз "):
         return analyst_command(user, body.event_id, text.split(maxsplit=1)[1])
     if cmd == "заявки":

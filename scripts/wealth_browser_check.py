@@ -3,6 +3,7 @@ import hashlib
 import os
 import re
 import zipfile
+from uuid import uuid4
 from pathlib import Path
 import secrets
 import subprocess
@@ -25,7 +26,7 @@ def verify_asset_tables(page, width):
         tab.route("**/api/v1/sync/state", lambda route: route.fulfill(json={"keys": {}, "updated_at": None})
                   if route.request.method == "GET" else route.abort())
         tab.goto(SITE, wait_until="domcontentloaded")
-        expect(tab.get_by_role("region", name="Банковские счета", exact=True)).to_be_visible()
+        expect(tab.get_by_role("region", name="Портфели", exact=True)).to_be_visible()
         # Seed after the normal first-open migration has initialized this browser.
         tab.evaluate("""() => localStorage.setItem("finance-visible-categories", JSON.stringify(["qa-table"]))""")
         tab.evaluate("""() => localStorage.setItem("finance-portfolio", JSON.stringify({
@@ -69,7 +70,8 @@ def verify_asset_tables(page, width):
         expect(tab.get_by_role("img", name="Распределение портфеля На машину",exact=True)).to_be_visible()
         expect(holdings).to_contain_text("QA-A")
         expect(holdings).to_contain_text("QA-B")
-        assert holdings.evaluate("t=>t.parentElement.scrollWidth <= t.parentElement.clientWidth + 1")
+        assert holdings.evaluate("t=>{const scroller=t.parentElement; scroller.scrollLeft=120; return scroller.scrollLeft>0}")
+        expect(holdings.get_by_role("columnheader", name="Прирост с покупки")).to_be_visible()
         expect(holdings.locator("tr[data-position]")).to_have_count(14)
         assert holdings.evaluate("t=>t.parentElement.scrollHeight > t.parentElement.clientHeight && t.parentElement.clientHeight <= t.querySelector('tr[data-position]').offsetHeight * 10 + 2")
         account["positions"][1]["price"] = "1100"
@@ -170,7 +172,7 @@ def verify(context, width):
     nav.get_by_role("link",name="Активы",exact=True).click()
     expect(panel).to_have_count(0)
     expect(nav.get_by_role("link",name="Парсинг")).to_have_count(0)
-    bank = page.get_by_role("region",name="Банковские счета")
+    bank = page.get_by_role("region",name="Портфели")
     expect(bank).to_be_visible()
     bank.get_by_text("Поиск и фильтры").click()
     expect(bank.get_by_role("searchbox")).to_be_visible()
@@ -579,6 +581,23 @@ def verify(context, width):
             tab = reopened.new_page()
             tab.goto(SITE+"/transactions",wait_until="domcontentloaded")
             expect(tab.get_by_role("heading",name="История операций")).to_be_visible()
+    if not LIVE and width == 1440:
+        # Run after the normal preview scenarios. These amounts exist only in its disposable DB.
+        for metric, value in (("план","1234,56"),("факт","789,12")):
+            payload = {"text":f"План-факт бюджет food 2026-11 {metric} {value}","event_id":str(uuid4())}
+            endpoint = SITE+"/api/v1/director/message"
+            assert context.request.post(endpoint, data=payload).ok
+            repeat = context.request.post(endpoint, data=payload)
+            assert repeat.ok and "Уже принято" in repeat.json()["reply"]
+        nav.get_by_role("link",name="Бюджет",exact=True).click()
+        select_budget_month(page, "Ноябрь")
+        table = page.get_by_role("table",name="Бюджет по статьям")
+        target = table.locator('[data-budget-row="food"]')
+        expect(target).to_contain_text(re.compile(r"1\s?234,56"))
+        expect(target).to_contain_text("789,12")
+        expect(target.get_by_role("spinbutton")).to_have_count(0)
+        expect(page.get_by_text("Факт · сверено директором",exact=False).first).to_be_visible()
+        print("Director budget monthly plan, fact and retry verified")
     print(("Live" if LIVE else "Preview"),width,"dashboard, SMS history and pairing controls passed")
 
 

@@ -1,10 +1,9 @@
-import { useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, Plus, Trash2 } from "lucide-react";
+import { useDirectorValues } from "../../services/directorValues";
+import { useMemo, useState } from "react";
+import { Plus, Trash2 } from "lucide-react";
 import { BUDGET_MONTHS } from "../../data/budget2025";
 import { useBudget } from "../../context/BudgetContext";
 import { saveBudgetCategory } from "../../services/budgetCatalog";
-import { useSettings } from "../../context/SettingsContext";
-import { askBudgetAi } from "../../services/aiAssistant";
 import { getCurrentBudgetContext } from "../../utils/budgetMonth";
 import { isBudgetRowCollapsible, isBudgetRowVisible } from "../../utils/budgetGrouping";
 import {
@@ -12,17 +11,15 @@ import {
   toDonutSlices,
 } from "../../utils/budgetMonthDonuts";
 import { ensurePlanSnapshot, shouldShowFactDonut } from "../../utils/budgetPlanSnapshots";
-import { rowCanHaveSubLines, rowCanRename, rowHasEditableCells } from "../../utils/budgetRowOps";
-import { AiChatPanel } from "../ui/AiChatPanel";
+import { rowCanHaveSubLines, rowCanRename } from "../../utils/budgetRowOps";
 import { DragScrollArea } from "../ui/DragScrollArea";
-import { MoneyInput } from "../ui/MoneyInput";
 import { EditableBudgetLabel } from "./EditableBudgetLabel";
 import { PlanFactDonut } from "./PlanFactDonut";
 import { YearStepper } from "../ui/YearStepper";
 
 function formatCell(value: number | null): string {
   if (value === null) return "—";
-  return new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 0 }).format(value);
+  return new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(value);
 }
 
 import { bankFactLines, operationHistoryUrl } from "./bankFactLines";
@@ -36,33 +33,30 @@ export function Budget2025Table() {
     selectedMonthIndex,
     setSelectedMonthIndex,
     rows,
-    updateCell,
-    applyAiRows,
-    restoreRows,
 
     renameBudgetRow,
     removeBudgetRowById,
   } = useBudget();
-  const { aiApiKey, aiApiBaseUrl, aiModel, aiTablePrompt } = useSettings();
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
-  const undoSnapshot = useRef<typeof rows | null>(null);
   const [parent,setParent] = useState<string|null>(null);
   const [title,setTitle] = useState("");
   const [saving,setSaving] = useState(false);
   const [error,setError] = useState("");
   const sectionFor = (id:string) => rows.slice(0,rows.findIndex(r=>r.id===id)+1).reverse().find(r=>r.kind==="section")?.id;
-  const [canUndo, setCanUndo] = useState(false);
 
   const currentCtx = getCurrentBudgetContext();
   const isCurrentFiscalYear = currentCtx !== null && currentCtx.fiscalYear === selectedYear;
 
-  const monthDonuts = useMemo(
-    () => buildBudgetMonthDonutDataForContext(selectedYear, selectedMonthIndex, rows),
-    [selectedYear, selectedMonthIndex, rows],
-  );
   const monthKey=budgetMonthKey(selectedYear,selectedMonthIndex);
+  const hasDirectorPlan = useDirectorValues().some(v=>v.scope==="budget" && v.metric==="plan" && v.month===monthKey);
+  const monthDonuts = useMemo(
+    () => buildBudgetMonthDonutDataForContext(selectedYear, selectedMonthIndex, rows, hasDirectorPlan),
+    [selectedYear, selectedMonthIndex, rows, hasDirectorPlan],
+  );
   const fact=useOperationFact(monthKey);
-  const useBank=monthKey>="2026-11";
+  const adjusted = fact.rows?.some(r=>r.director);
+  const factTitle = adjusted ? "Факт со сверкой" : "Факт по банкам";
+  const useBank=monthKey>="2026-11" || !!adjusted;
   const hasFactColumn = useBank || Boolean(fact.rows?.length);
   const categoryFact = bankFactLines(rows, fact.rows ?? []);
   const bankSlices=(incoming:boolean)=>(fact.rows??[]).filter(r=>r.incoming===incoming).map((r,i)=>({name:r.name,value:r.kopecks/100,color:["#22d3ee","#4ade80","#a78bfa","#fbbf24","#fb7185"][i%5]!}));
@@ -142,8 +136,8 @@ export function Budget2025Table() {
                 <th className="lg:sticky lg:left-0 z-10 bg-slate-950 px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">
                   Статья
                 </th>
-                {hasFactColumn && <th scope="col" aria-label={`Факт по банкам · ${BUDGET_MONTHS[selectedMonthIndex]}`} className="min-w-28 px-2 text-right text-xs text-cyan-200">
-                  Факт по банкам · {BUDGET_MONTHS[selectedMonthIndex]}
+                {hasFactColumn && <th scope="col" aria-label={`${factTitle} · ${BUDGET_MONTHS[selectedMonthIndex]}`} className="min-w-28 px-2 text-right text-xs text-cyan-200">
+                  {factTitle} · {BUDGET_MONTHS[selectedMonthIndex]}
                 </th>}
                 {BUDGET_MONTHS.map((month, index) => {
                   const isCurrent =
@@ -205,13 +199,10 @@ export function Budget2025Table() {
                             type="button"
                             onClick={() => toggleCollapse(row.id)}
                             className="text-slate-500 hover:text-cyan-400"
+                            aria-expanded={!isCollapsed}
                             aria-label={isCollapsed ? "Развернуть" : "Свернуть"}
                           >
-                            {isCollapsed ? (
-                              <ChevronRight className="h-4 w-4" />
-                            ) : (
-                              <ChevronDown className="h-4 w-4" />
-                            )}
+                            <span aria-hidden className="wealth-chevron" />
                           </button>
                         ) : (
                           <span className="inline-block w-4" />
@@ -254,7 +245,7 @@ export function Budget2025Table() {
                       </span>
                     </td>
                     {hasFactColumn && <td className="px-2 py-1 text-right tabular-nums text-cyan-200">
-                      {directFact && categoryFact.totals.get(row.id) === directFact.kopecks ?
+                      {directFact && !directFact.director && categoryFact.totals.get(row.id) === directFact.kopecks ?
                         <a className="underline" href={operationHistoryUrl(monthKey, directFact.incoming, directFact.category)}>
                           {(directFact.kopecks / 100).toLocaleString("ru-RU")}</a> :
                         categoryFact.totals.has(row.id) ? (categoryFact.totals.get(row.id)! / 100).toLocaleString("ru-RU") : "—"}
@@ -262,24 +253,9 @@ export function Budget2025Table() {
                     {row.months.map((value, monthIndex) => (
                       <td
                         key={monthIndex}
-                        className={`px-1 py-1 text-right ${
-                          rowHasEditableCells(row) ? "bg-slate-900/20" : ""
-                        }`}
+                        className="px-2 py-1 text-right font-mono tabular-nums text-slate-300"
                       >
-                        {rowHasEditableCells(row) ? (
-                          <MoneyInput
-                            value={value === null ? "" : value}
-                            onValueChange={(n) =>
-                              updateCell(row.id, monthIndex, n === 0 ? null : n)
-                            }
-                            className="input-money w-full min-w-[4.75rem] rounded-md border border-slate-600/70 bg-slate-900/70 px-2 py-1 text-right text-sm text-slate-100 shadow-inner hover:border-cyan-500/40 focus:border-cyan-400 focus:bg-slate-950 focus:outline-none focus:ring-1 focus:ring-cyan-500/40"
-                            aria-label={`${row.label}, ${BUDGET_MONTHS[monthIndex]}`}
-                          />
-                        ) : (
-                          <span className="block px-1 py-0.5 font-mono tabular-nums text-slate-300">
-                            {formatCell(value)}
-                          </span>
-                        )}
+                        {formatCell(value)}
                       </td>
                     ))}
                   </tr>
@@ -303,7 +279,7 @@ export function Budget2025Table() {
           <PlanFactDonut
             title={`Доходы · ${BUDGET_MONTHS[selectedMonthIndex]}`}
             planLabel="План"
-            factLabel={useBank?"Факт · SMS":"Факт"}
+            factLabel={adjusted?"Факт · сверено директором":useBank?"Факт · SMS":"Факт"}
             planTotal={monthDonuts.income.planTotal}
             factTotal={useBank?fact.income:monthDonuts.income.factTotal}
             planSlices={toDonutSlices(monthDonuts.income.slices, "plan")}
@@ -315,7 +291,7 @@ export function Budget2025Table() {
           <PlanFactDonut
             title={`Расходы · ${BUDGET_MONTHS[selectedMonthIndex]}`}
             planLabel="План"
-            factLabel={useBank?"Факт · SMS":"Факт"}
+            factLabel={adjusted?"Факт · сверено директором":useBank?"Факт · SMS":"Факт"}
             planTotal={monthDonuts.expense.planTotal}
             factTotal={useBank?fact.expense:monthDonuts.expense.factTotal}
             planSlices={toDonutSlices(monthDonuts.expense.slices, "plan")}
@@ -327,39 +303,6 @@ export function Budget2025Table() {
         </div>
       </div>
 
-      <AiChatPanel
-        title="ИИ-помощник бюджета"
-        placeholder="Например: продукты 50000 май, зарплата гип 80000 июль"
-        onSend={async (messages, fileTexts) => {
-          undoSnapshot.current = rows.map((r) => ({ ...r, months: [...r.months] }));
-          setCanUndo(true);
-          const result = await askBudgetAi({
-            apiKey: aiApiKey,
-            apiBaseUrl: aiApiBaseUrl,
-            model: aiModel,
-            year: selectedYear,
-            messages,
-            rows,
-            fileTexts,
-            tablePromptBase: aiTablePrompt,
-          });
-          if (result.update?.rows?.length) {
-            applyAiRows(result.update.rows);
-          } else {
-            undoSnapshot.current = null;
-            setCanUndo(false);
-          }
-          return result.reply;
-        }}
-        onUndo={() => {
-          if (undoSnapshot.current) {
-            restoreRows(undoSnapshot.current);
-            undoSnapshot.current = null;
-            setCanUndo(false);
-          }
-        }}
-        canUndo={canUndo}
-      />
     </div>
   );
 }

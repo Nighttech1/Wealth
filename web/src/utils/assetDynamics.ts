@@ -309,7 +309,7 @@ export function computeAssetDynamicsExtras(
 
   return {
     profit: profitRows[idx]!.fact,
-    profitability: roiRows[idx]?.fact ?? null,
+    profitability: roiRows.find(row => row.period === period)?.fact ?? null,
   };
 }
 

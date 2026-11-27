@@ -1,3 +1,4 @@
+import { directorValues, mergePeriods } from "../services/directorValues";
 import type { GoalHistoryRow, GoalPeriodGranularity } from "../data/mockFinancialGoals";
 import type { PortfolioValueRow } from "../types/assetPortfolio";
 
@@ -33,10 +34,14 @@ function saveStore(store: Store): void {
 
 export function loadAssetDetail(assetId: string): AssetDetailData | null {
   const data = loadStore()[assetId];
-  if (!data?.valueRows?.length) return null;
+  const entries = directorValues().filter(v=>v.target===assetId);
+  if (!data && !entries.length) return null;
+  const blank = {period:"",granularity:"month" as const,plan:0,fact:0};
   return {
-    valueRows: data.valueRows.map((r) => ({ ...r })),
-    profitRows: (data.profitRows ?? []).map((r) => ({ ...r })),
+    valueRows: mergePeriods(data?.valueRows ?? [],entries.filter(v=>v.scope==="value"),
+      {...blank,contributionPlan:0,contributionFact:0,growthPlan:0,growthFact:0}),
+    profitRows: mergePeriods(data?.profitRows ?? [],entries.filter(v=>v.scope==="profit"),blank),
+    valueDisplayGranularity: data?.valueDisplayGranularity,
   };
 }
 

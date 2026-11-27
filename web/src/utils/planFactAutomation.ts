@@ -80,8 +80,7 @@ export function enrichPortfolioValueRows(
 }
 
 export function formatReadOnlyMoney(value: number): string {
-  if (!value) return "—";
-  return new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 0 }).format(value);
+  return new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(value);
 }
 
 /** Блокировка ввода: месяц завершён (факт заполнен) — для любого масштаба. */

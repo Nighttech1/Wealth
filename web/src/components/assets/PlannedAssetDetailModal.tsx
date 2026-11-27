@@ -1,3 +1,4 @@
+import { useDirectorValues } from "../../services/directorValues";
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
@@ -5,14 +6,9 @@ import type { GoalHistoryRow, GoalPeriodGranularity } from "../../data/mockFinan
 import type { AssetCategory } from "../../types/asset";
 import type { PortfolioValueRow } from "../../types/assetPortfolio";
 import type { PlannedPurchaseAsset } from "../../utils/purchasePlan";
-import {
-  applyWidgetValueToPortfolioRows,
-  valueRubFromPortfolioRows,
-} from "../../utils/portfolioSync";
 import { toggleYearInSet } from "../../utils/yearRowGroups";
-import { deleteAssetDetail, loadAssetDetail, saveAssetDetail } from "../../utils/assetDetailStore";
+import { deleteAssetDetail, loadAssetDetail } from "../../utils/assetDetailStore";
 import { normalizePortfolioRowsFromStorage } from "../../utils/portfolioGranularity";
-import { markUserDataInitialized } from "../../services/appBackup";
 import { DragScrollArea } from "../ui/DragScrollArea";
 import { PlanFactTable } from "./PlanFactTable";
 import { PortfolioValueTable } from "./PortfolioValueTable";
@@ -29,14 +25,13 @@ export function PlannedAssetDetailModal({
   asset,
   category,
   onClose,
-  onAssetChange,
-  onDetailsSaved,
 }: PlannedAssetDetailModalProps) {
   const [valueRows, setValueRows] = useState<PortfolioValueRow[]>([]);
   const [canonicalValueRows, setCanonicalValueRows] = useState<PortfolioValueRow[]>([]);
   const [profitRows, setProfitRows] = useState<GoalHistoryRow[]>([]);
   const [valueGran, setValueGran] = useState<GoalPeriodGranularity>("month");
   const [profitGran, setProfitGran] = useState<GoalPeriodGranularity>("month");
+  const director = useDirectorValues();
   const [expandedYears, setExpandedYears] = useState<Set<number>>(() => new Set());
 
   const toggleYear = (year: number) => {
@@ -49,9 +44,8 @@ export function PlannedAssetDetailModal({
     const baseValues = stored?.valueRows?.length ? stored.valueRows : [];
     const baseProfit = stored?.profitRows?.length ? stored.profitRows : [];
     if (baseValues.length) {
-      const widgetAdjusted = applyWidgetValueToPortfolioRows(baseValues, asset.costRub);
       const normalized = normalizePortfolioRowsFromStorage(
-        widgetAdjusted,
+        baseValues,
         stored?.valueDisplayGranularity,
       );
       setCanonicalValueRows(normalized.canonicalMonthlyRows);
@@ -65,36 +59,7 @@ export function PlannedAssetDetailModal({
     setProfitRows(baseProfit);
     setProfitGran("month");
     setExpandedYears(new Set());
-  }, [asset?.id]);
-
-  useEffect(() => {
-    if (!asset?.id) return;
-    if (valueRows.length === 0 && canonicalValueRows.length === 0 && profitRows.length === 0) {
-      return;
-    }
-    saveAssetDetail(asset.id, {
-      valueRows: canonicalValueRows.length > 0 ? canonicalValueRows : valueRows,
-      profitRows,
-      valueDisplayGranularity: valueGran,
-    });
-    markUserDataInitialized();
-    onDetailsSaved?.();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- onDetailsSaved стабилен по смыслу
-  }, [asset?.id, valueRows, canonicalValueRows, valueGran, profitRows]);
-
-  useEffect(() => {
-    if (!asset) return;
-    setCanonicalValueRows((prev) => applyWidgetValueToPortfolioRows(prev, asset.costRub));
-    setValueRows((prev) => applyWidgetValueToPortfolioRows(prev, asset.costRub));
-  }, [asset?.id, asset?.costRub]);
-
-  const syncWidgetValue = (rows: PortfolioValueRow[]) => {
-    if (!asset) return;
-    const valueRub = valueRubFromPortfolioRows(rows);
-    if (valueRub !== null && valueRub !== asset.costRub) {
-      onAssetChange({ ...asset, costRub: valueRub });
-    }
-  };
+  }, [asset?.id, director]);
 
   const assetName = useMemo(() => asset?.name.trim() || "Новый актив", [asset?.name]);
 
@@ -123,12 +88,6 @@ export function PlannedAssetDetailModal({
               rows={valueRows}
               granularity={valueGran}
               canonicalMonthlyRows={canonicalValueRows}
-              onRowsChange={(rows) => {
-                setValueRows(rows);
-                syncWidgetValue(rows);
-              }}
-              onCanonicalMonthlyRowsChange={setCanonicalValueRows}
-              onGranularityChange={setValueGran}
               expandedYears={expandedYears}
               onToggleYear={toggleYear}
             />
@@ -136,8 +95,6 @@ export function PlannedAssetDetailModal({
               title="Генерация прибыли"
               rows={profitRows}
               granularity={profitGran}
-              onRowsChange={setProfitRows}
-              onGranularityChange={setProfitGran}
               lockPeriod
               expandedYears={expandedYears}
               onToggleYear={toggleYear}

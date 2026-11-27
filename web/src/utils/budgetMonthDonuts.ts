@@ -153,6 +153,7 @@ export function buildBudgetMonthDonutData(
   currentFiscalYear: number,
   currentMonthIndex: number,
   monthName: string,
+  useCurrentPlan = false,
 ): BudgetMonthDonutData {
   const phase = getMonthPhase(fiscalYear, monthIndex, currentFiscalYear, currentMonthIndex);
 
@@ -172,6 +173,8 @@ export function buildBudgetMonthDonutData(
     planSnap = liveSnap;
     factSnap = liveSnap;
   }
+
+  if (useCurrentPlan) planSnap = liveSnap;
 
   let incomeSlices = buildSlicesFromColumn(rows, monthIndex, "income", planSnap, factSnap);
   let expenseSlices = buildSlicesFromColumn(rows, monthIndex, "expenses", planSnap, factSnap);
@@ -225,6 +228,7 @@ export function buildBudgetMonthDonutDataForContext(
   fiscalYear: number,
   monthIndex: number,
   rows: BudgetTableRow[],
+  useCurrentPlan = false,
 ): BudgetMonthDonutData {
   const ctx = getCurrentBudgetContext();
   return buildBudgetMonthDonutData(
@@ -234,6 +238,7 @@ export function buildBudgetMonthDonutDataForContext(
     ctx?.fiscalYear ?? fiscalYear,
     ctx?.monthIndex ?? monthIndex,
     BUDGET_MONTHS[monthIndex] ?? "—",
+    useCurrentPlan,
   );
 }
 

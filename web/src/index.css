@@ -56,3 +56,45 @@
     margin: 0;
   }
 }
+
+/* Expandable financial tables share the same keyboard focus and disclosure motion. */
+.wealth-chevron, .wealth-disclosure > summary::before {
+  display: inline-block;
+  width: .48rem;
+  height: .48rem;
+  margin: .2rem .35rem;
+  border: solid currentColor;
+  border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg);
+  transition: transform 200ms ease;
+}
+[aria-expanded="true"] .wealth-chevron, .wealth-disclosure[open] > summary::before {
+  transform: rotate(135deg);
+}
+.wealth-disclosure > summary {
+  display: grid;
+  grid-template-columns: 1.15rem 1fr;
+  align-items: center;
+  list-style: none;
+  border-radius: .5rem;
+  padding: .55rem;
+}
+.wealth-disclosure > summary::before { content: ""; grid-row: 1 / span 2; }
+.wealth-disclosure > summary:hover, table button[aria-expanded]:hover { background-color: rgb(34 211 238 / .08); }
+.wealth-disclosure > summary:focus-visible, table button[aria-expanded]:focus-visible { outline: 2px solid #22d3ee; }
+@supports (interpolate-size: allow-keywords) {
+  .wealth-disclosure { interpolate-size: allow-keywords; }
+  .wealth-disclosure::details-content {
+    block-size: 0;
+    opacity: 0;
+    overflow: clip;
+    transition: block-size .22s ease, opacity .2s, content-visibility .22s allow-discrete;
+  }
+  .wealth-disclosure[open]::details-content { block-size: auto; opacity: 1; }
+}
+@keyframes wealth-row-enter { from { opacity: 0; transform: translateY(-3px); } }
+.wealth-child, table tr:has(> td) { animation: wealth-row-enter .18s ease-out both; }
+@media (prefers-reduced-motion: reduce) {
+  .wealth-chevron, .wealth-disclosure > summary::before, .wealth-disclosure::details-content { transition: none; }
+  .wealth-child, table tr:has(> td) { animation: none; }
+}

@@ -1,3 +1,4 @@
+import { useDirectorValues, mergePeriods } from "../../services/directorValues";
 import { useState } from "react";
 import { Pencil, Target } from "lucide-react";
 import { usePortfolio } from "../../context/PortfolioContext";
@@ -22,7 +23,11 @@ export function FinancialGoalsBlock({sources=[]}:{sources?:Balance[];refresh?:()
     if(sources.some(s=>s.origin==="broker") && !displayed.some(g=>goalPurpose(g.title)===key))
       displayed.push({id:"linked-"+key,title,saved:0,target:0,history:[]});
   }
-  const valued=displayed.map(g=>{
+  const values = useDirectorValues();
+  const valued=displayed.map(base=>{
+    const entries = values.filter(v=>v.scope==="goal" && v.target===base.id);
+    const history = mergePeriods(base.history,entries,{granularity:"month",period:"",plan:0,fact:0});
+    const g = {...base, history, saved:entries.some(v=>v.metric==="fact") ? history.reduce((sum,r)=>sum+r.fact,0) : base.saved};
     const source=goalSource(g.title,sources);
     return source?{...g,saved:Number(source.amount)}:g;
   });
@@ -114,7 +119,7 @@ export function FinancialGoalsBlock({sources=[]}:{sources?:Balance[];refresh?:()
         </DragScrollArea>
       </section>
       <GoalModal
-        goal={selectedGoal}
+        goal={valued.find(g=>g.id===selectedGoal?.id) ?? selectedGoal}
         onClose={() => setSelectedGoal(null)}
         onEdit={(g) => {
           setSelectedGoal(null);

@@ -1,3 +1,4 @@
+import { useDirectorValues } from "../services/directorValues";
 import {
   createContext,
   useCallback,
@@ -139,10 +140,22 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
     const unsubscribe = watchFinanceChanges(refresh);
     return () => { current?.abort(); unsubscribe(); };
   }, []);
-  const store = useMemo(() => ({
-    ...rawStore, rowsByYear: Object.fromEntries(Object.entries(rawStore.rowsByYear).map(([year, rows]) =>
-      [year, applyCatalog(rows, catalog)])),
-  }), [rawStore, catalog]);
+  const director = useDirectorValues();
+  const store = useMemo(() => {
+    const plans = new Map(director.filter(v => v.scope === "budget" && v.metric === "plan")
+      .map(v => [v.target + "/" + v.month, v.amount]));
+    const rowsByYear = Object.fromEntries(Object.entries(rawStore.rowsByYear).map(([year, rows]) => {
+      const updated = applyCatalog(rows, catalog).map(row => ({
+        ...row,
+        months: row.months.map((amount, i) => {
+          const month = i === 11 ? (Number(year)+1) + "-01" : year + "-" + String(i+2).padStart(2,"0");
+          return plans.get(row.id + "/" + month) ?? amount;
+        }),
+      }));
+      return [year, recalculateBudgetRollups(updated)];
+    }));
+    return {...rawStore, rowsByYear};
+  }, [rawStore, catalog, director]);
   const [selectedYear, setSelectedYear] = useState(() => {
     const now = new Date();
     const fiscal = now.getMonth() === 0 ? now.getFullYear() - 1 : now.getFullYear();

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 
 import { watchFinanceChanges } from "../../services/budgetCatalog";
 
-export type FactRow={category:string|null;name:string;incoming:boolean;count:number;kopecks:number};
+export type FactRow={director?:boolean;category:string|null;name:string;incoming:boolean;count:number;kopecks:number};
 export const budgetMonthKey=(year:number,index:number)=>index===11?`${year+1}-01`:`${year}-${String(index+2).padStart(2,"0")}`;
 export function useOperationFact(month:string) {
   const [result,setResult]=useState<{month:string;rows:FactRow[]}|null>(null);

@@ -1,3 +1,4 @@
+import { useDirectorValues } from "../../services/directorValues";
 import { useEffect, useMemo, useState } from "react";
 import { usePortfolio } from "../../context/PortfolioContext";
 import { useSettings } from "../../context/SettingsContext";
@@ -14,10 +15,6 @@ import {
   type AssetMetricId,
 } from "../../utils/assetMetrics";
 import { formatRub } from "../../utils/format";
-import {
-  applyWidgetValueToPortfolioRows,
-  valueRubFromPortfolioRows,
-} from "../../utils/portfolioSync";
 import { enrichPortfolioValueRows } from "../../utils/planFactAutomation";
 import { filterRowsByYear } from "../../utils/periodYear";
 import { getYearsWithAssetData } from "../../utils/yearFinancialMetrics";
@@ -29,8 +26,7 @@ import { DragScrollArea } from "../ui/DragScrollArea";
 import { PlanFactTable } from "./PlanFactTable";
 import { PortfolioValueTable } from "./PortfolioValueTable";
 import { MetricHintTooltip } from "./MetricHintTooltip";
-import { loadAssetDetail, saveAssetDetail } from "../../utils/assetDetailStore";
-import { markUserDataInitialized } from "../../services/appBackup";
+import { loadAssetDetail } from "../../utils/assetDetailStore";
 import { normalizePortfolioRowsFromStorage } from "../../utils/portfolioGranularity";
 
 import { manualAssetKinds } from "./allocationByAssetType";
@@ -85,10 +81,8 @@ export function AssetDetailModal({
   editableKind = false,
   category,
   onClose,
-  updateAssetValues: updateAssetValuesProp,
 }: AssetDetailModalProps) {
-  const { updateAssetValues: updateAssetsPortfolio, setAssetKind, portfolio, touchAssetDetails } = usePortfolio();
-  const updateAssetValues = updateAssetValuesProp ?? updateAssetsPortfolio;
+  const { setAssetKind, portfolio } = usePortfolio();
   const { showMetricHints, getYearFinancialParams } = useSettings();
   const [tab, setTab] = useState<TabId>("data");
   const [valueRows, setValueRows] = useState<PortfolioValueRow[]>([]);
@@ -100,6 +94,7 @@ export function AssetDetailModal({
   const [metricYear, setMetricYear] = useState<number>(() => new Date().getFullYear());
   const [valueRange, setValueRange] = useState<GoalTimeRange>("all");
   const [profitRange, setProfitRange] = useState<GoalTimeRange>("all");
+  const director = useDirectorValues();
   const [expandedYears, setExpandedYears] = useState<Set<number>>(() => new Set());
 
   const toggleYear = (year: number) => {
@@ -113,9 +108,8 @@ export function AssetDetailModal({
     const baseValues = stored?.valueRows?.length ? stored.valueRows : [];
     const baseProfit = stored?.profitRows?.length ? stored.profitRows : [];
     if (baseValues.length) {
-      const widgetAdjusted = applyWidgetValueToPortfolioRows(baseValues, item.valueRub);
       const normalized = normalizePortfolioRowsFromStorage(
-        widgetAdjusted,
+        baseValues,
         stored?.valueDisplayGranularity,
       );
       setCanonicalValueRows(normalized.canonicalMonthlyRows);
@@ -131,19 +125,7 @@ export function AssetDetailModal({
     setMetricId("roi");
     setValueRange("all");
     setProfitRange("all");
-  }, [item?.id]);
-
-  useEffect(() => {
-    if (!item?.id || (valueRows.length === 0 && canonicalValueRows.length === 0)) return;
-    saveAssetDetail(item.id, {
-      valueRows: canonicalValueRows.length > 0 ? canonicalValueRows : valueRows,
-      profitRows,
-      valueDisplayGranularity: valueGran,
-    });
-    markUserDataInitialized();
-    touchAssetDetails();
-  }, [item?.id, valueRows, canonicalValueRows, valueGran, profitRows, touchAssetDetails]);
-
+  }, [item?.id, director]);
   const metricYears = useMemo(
     () => getYearsWithAssetData(valueRows, profitRows),
     [valueRows, profitRows],
@@ -165,13 +147,6 @@ export function AssetDetailModal({
     [profitRows, metricYear],
   );
   const yearParams = getYearFinancialParams(metricYear);
-
-  useEffect(() => {
-    if (!item) return;
-    setCanonicalValueRows((prev) => applyWidgetValueToPortfolioRows(prev, item.valueRub));
-    setValueRows((prev) => applyWidgetValueToPortfolioRows(prev, item.valueRub));
-  }, [item?.id, item?.valueRub]);
-
   const metricRowsById = useMemo(() => {
     const enrichedValues = enrichPortfolioValueRows(yearValueRows);
     const enrichedProfit = yearProfitRows;
@@ -188,19 +163,10 @@ export function AssetDetailModal({
     const last = activeMetricRows.at(-1);
     return { plan: last?.plan ?? 0, fact: last?.fact ?? 0 };
   }, [activeMetricRows]);
-
-  const syncWidgetValue = (rows: PortfolioValueRow[]) => {
-    if (!item) return;
-    const valueRub = valueRubFromPortfolioRows(rows);
-    if (valueRub !== null) {
-      updateAssetValues({ [item.id]: valueRub });
-    }
-  };
-
   if (!item || !category) return null;
 
   const tabs: { id: TabId; label: string }[] = [
-    { id: "data", label: "Ввод данных" },
+    { id: "data", label: "План и факт" },
     { id: "portfolio", label: "Стоимость в портфеле" },
     { id: "profit", label: "Генерация прибыли" },
     { id: "metrics", label: "Финансовые показатели" },
@@ -253,12 +219,6 @@ export function AssetDetailModal({
                 rows={valueRows}
                 granularity={valueGran}
                 canonicalMonthlyRows={canonicalValueRows}
-                onRowsChange={(rows) => {
-                  setValueRows(rows);
-                  syncWidgetValue(rows);
-                }}
-                onCanonicalMonthlyRowsChange={setCanonicalValueRows}
-                onGranularityChange={setValueGran}
                 expandedYears={expandedYears}
                 onToggleYear={toggleYear}
               />
@@ -266,8 +226,6 @@ export function AssetDetailModal({
                 title="Генерация прибыли"
                 rows={profitRows}
                 granularity={profitGran}
-                onRowsChange={setProfitRows}
-                onGranularityChange={setProfitGran}
                 lockPeriod
                 expandedYears={expandedYears}
                 onToggleYear={toggleYear}

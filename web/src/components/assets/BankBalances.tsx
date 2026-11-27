@@ -4,7 +4,7 @@ import type { AssetCategory } from "../../types/asset";
 import { formatRub } from "../../utils/format";
 import { useAssetList } from "./AssetListTools";
 
-export type Position={priceGain?:string;gainPercent?:string;name?:string|null;ticker?:string|null;valueRub?:string;figi?:string;uid?:string;instrument:string|null;kind:string;quantity:string;price:string|null;currency:string|null};
+export type Position={averagePrice?:string;accrued?:string;priceGain?:string;gainPercent?:string;name?:string|null;ticker?:string|null;valueRub?:string;figi?:string;uid?:string;instrument:string|null;kind:string;quantity:string;price:string|null;currency:string|null};
 export type Balance = { asset_classes?:Record<string,string>; purpose?:"mortgage"|"car"|null; positions?:Position[]; id:string; name:string; amount:number|string; origin:string; observed_at:string; asset_id:string|null; account_type:string|null };
 const endpoint = "/api/v1/director/tinvest/";
 export function useBalances() {
@@ -95,7 +95,7 @@ export function BankAccountSettings() {
   }
   return <section className="glass-card my-5 space-y-2 p-5" aria-label="Учёт счетов в активах" id="account-mapping">
     <h2 className="text-xl font-semibold">Учёт счетов в активах</h2>
-    <p className="text-sm text-slate-400">Если счёт уже есть в ручном портфеле, выбери его позицию. Для карт с общим остатком включи только одну.</p>
+    <p className="text-sm text-slate-400">Здесь можно убрать двойной учёт денег. Если счёт уже есть в твоём портфеле, свяжи его с этой позицией. Если две карты показывают один остаток, учитывай только одну. При отдельных счетах ничего настраивать не нужно.</p>
     {status && <p role="status">{status}</p>}{error && <p role="alert">{error}</p>}
     {!status && <p className="text-xs text-slate-400">{[["vtb","ВТБ"],["tbank","Т-Банк"]].filter(([bank])=>!sources.some(s=>s.origin===bank)).map(([,label])=>label+" · нет остатка в SMS").join(" / ")}</p>}
     {pendingCategories.length>0 && <section className="rounded-lg border border-amber-700/50 p-3">

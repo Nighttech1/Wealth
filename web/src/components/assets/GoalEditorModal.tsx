@@ -2,14 +2,12 @@ import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, X } from "lucide-react";
 import type { FinancialGoal, GoalHistoryRow, GoalPeriodGranularity } from "../../data/mockFinancialGoals";
-import { emptyHistoryRow } from "../../data/mockFinancialGoals";
-import { goalFromRows, previewGoalFromRows, type GoalTimeRange } from "../../utils/goalChart";
+import { previewGoalFromRows, type GoalTimeRange } from "../../utils/goalChart";
 import { GoalChart } from "../charts/GoalChart";
 import { DragScrollArea } from "../ui/DragScrollArea";
 import { MoneyInput } from "../ui/MoneyInput";
 import { PlanFactTable } from "./PlanFactTable";
 import { toggleYearInSet } from "../../utils/yearRowGroups";
-import { GoalAiAssistant } from "./GoalAiAssistant";
 
 interface GoalEditorModalProps {
   open: boolean;
@@ -26,7 +24,7 @@ const CHART_RANGES: { id: GoalTimeRange; label: string }[] = [
 ];
 
 function defaultRows(): GoalHistoryRow[] {
-  return [emptyHistoryRow("month", 0)];
+  return [];
 }
 
 export function GoalEditorModal({ open, onClose, onSave, initialGoal }: GoalEditorModalProps) {
@@ -67,8 +65,8 @@ export function GoalEditorModal({ open, onClose, onSave, initialGoal }: GoalEdit
   );
 
   const saveGoal = useMemo(
-    () => goalFromRows(title, target, description, rows, initialGoal?.id),
-    [title, target, description, rows, initialGoal?.id],
+    () => title.trim() && target > 0 ? { ...initialGoal, id: initialGoal?.id ?? crypto.randomUUID(), title: title.trim(), description: description.trim(), target, saved: initialGoal?.saved ?? 0, history: rows } : null,
+    [title, target, description, rows, initialGoal],
   );
 
   const resetForm = () => {
@@ -141,23 +139,10 @@ export function GoalEditorModal({ open, onClose, onSave, initialGoal }: GoalEdit
               className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
             />
           </label>
-
-          <GoalAiAssistant
-            goalTitle={title || "Новая цель"}
-            target={target}
-            rows={rows}
-            onRowsChange={setRows}
-            onTargetChange={setTarget}
-            onTitleChange={setTitle}
-            onDescriptionChange={setDescription}
-          />
-
           <PlanFactTable
             title="Накопления · план и факт"
             rows={rows}
             granularity={inputGranularity}
-            onRowsChange={setRows}
-            onGranularityChange={setInputGranularity}
             lockPeriod
             expandedYears={expandedYears}
             onToggleYear={(year) => setExpandedYears((prev) => toggleYearInSet(prev, year))}

@@ -270,5 +270,19 @@ def budget_fact(month: str = Query(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")):
             AND received_at < ((%s::date + interval '1 month') AT TIME ZONE 'Europe/Moscow')
             AND budget_line_id IS DISTINCT FROM 'own-transfer' GROUP BY budget_line_id,incoming ORDER BY incoming DESC,4 DESC""",
             (owner,start,start)).fetchall()
-    return {"month":month,"items":[{"category":line, "name":catalog.get(line or ("inc-unmapped" if positive else "exp-unmapped"), {}).get("title","Без категории"),
-            "incoming":positive,"count":count,"kopecks":int(amount)} for line,positive,count,amount in rows]}
+        overrides = conn.execute("""SELECT target,amount FROM director_period_values
+            WHERE user_id=%s AND scope='budget' AND metric='fact' AND month=%s""", (owner,start)).fetchall()
+    items = {}
+    for line, positive, count, amount in rows:
+        category = line or ("inc-unmapped" if positive else "exp-unmapped")
+        item = items.setdefault((category,positive), {"category":category,"name":catalog.get(category,{}).get("title","Без категории"),
+            "incoming":positive,"count":0,"kopecks":0})
+        item["count"] += count
+        item["kopecks"] += int(amount)
+    for target, amount in overrides:
+        category = catalog.get(target)
+        if category:
+            incoming = category["flow"] == "income"
+            items[(target,incoming)] = {"category":target,"name":category["title"],"incoming":incoming,
+                "count":0,"kopecks":int(amount*100),"director":True}
+    return {"month":month,"items":list(items.values())}
