@@ -84,6 +84,41 @@ export function holdingIncome(portfolio:BookPortfolio, items:Holding[], through=
   return totals;
 }
 
+export function holdingReceipts(portfolio:BookPortfolio, items:Holding[]) {
+  const source=portfolio.source;
+  const all=source?.positions??[];
+  const ids=new Set(items.map(i=>i.id));
+  const selected=all.filter(p=>ids.has(source?.id+"/"+key(p)));
+  const month=observedMonth(new Date());
+  return (source?.payouts??[]).filter(row=>row.month<=month && belongs(row,selected,all));
+}
+
+// An annual cash-flow estimate uses twelve complete months, excluding the current partial month.
+export function forecastIncome(portfolio:BookPortfolio,items:Holding[],today=new Date()): Amounts|null {
+  const current=observedMonth(today);
+  const [year,month]=current.split("-").map(Number);
+  const start=String(year-1)+current.slice(4);
+  const source=portfolio.source;
+  if (!items.length) return null;
+  if (source?.origin==="broker") {
+    if (!source.income_since || source.income_since>start+"-01" || observedMonth(source.observed_at)<current) return null;
+    const payouts=(source.payouts??[]).filter(p=>p.month>=start && p.month<current);
+    return holdingIncome({...portfolio,source:{...source,payouts}},items,current);
+  }
+  const end=String(year+1)+"-"+String(month).padStart(2,"0");
+  let total=0;
+  for (const item of items) {
+    const plans=(loadAssetDetail(item.id)?.profitRows??[]).filter(r=>{
+      const [label,y]=r.period.split(" ");
+      const period=y+"-"+String(months.indexOf(label)+1).padStart(2,"0");
+      return period>current && period<=end && Number.isFinite(r.plan) && r.plan!==0;
+    });
+    if (!plans.length) return null;
+    total+=plans.reduce((sum,r)=>sum+r.plan,0);
+  }
+  return new Map([["rub",total]]);
+}
+
 export function portfolioSummary(book:BookPortfolio[], now=new Date()) {
   const month=observedMonth(now), prev=previousMonth(month);
   const income=new Map<string,number>();
@@ -100,7 +135,7 @@ export function portfolioSummary(book:BookPortfolio[], now=new Date()) {
         for (const [c,n] of holdingIncome(p,p.items,month)??[]) {add(c,n);hasIncome=true;}
       }
       if (source.income_since || source.payouts?.length) hasIncome=true;
-      for (const pay of source.payouts??[]) if (pay.amount!=null && pay.currency) add(pay.currency,Number(pay.amount));
+      for (const pay of source.payouts??[]) if (pay.month<=month && pay.amount!=null && pay.currency) add(pay.currency,Number(pay.amount));
     } else {
       for (const i of p.items) {
         const detail=loadAssetDetail(i.id);
@@ -114,7 +149,7 @@ export function portfolioSummary(book:BookPortfolio[], now=new Date()) {
   return {income,hasIncome,change:complete && book.length ? delta : null};
 }
 
-export type BrokerMetrics = DynamicsExtras & { roiBasis?:string; payoutText?:string };
+export type BrokerMetrics = DynamicsExtras & { roiBasis?:string; payoutAmounts?: Map<string,number>; payoutText?:string };
 export function brokerMetrics(source:Balance, items:Holding[], col:DynamicsColumn, entire=false): BrokerMetrics {
   const ids=new Set(items.map(i=>i.id));
   const select=(all:Position[])=>all.filter(p=>ids.has(source.id+"/"+key(p)));
@@ -164,5 +199,5 @@ export function brokerMetrics(source:Balance, items:Holding[], col:DynamicsColum
   if (roi==null && profit===0 && selected.length>0 && latest && selected.every(p=>p.kind==="available_cash" && p.instrument==="RUB")) {
     return {profit,profitability:0,roiBasis:"рублёвый остаток"};
   }
-  return {profit,payoutText,profitability:roi,roiBasis:roi==null?undefined:"цена с покупки"};
+  return {profit,payoutText,payoutAmounts:payoutText && !unattributed && payouts.every(r=>r.currency && r.amount!=null)?currencies:undefined,profitability:roi,roiBasis:roi==null?undefined:"цена с покупки"};
 }

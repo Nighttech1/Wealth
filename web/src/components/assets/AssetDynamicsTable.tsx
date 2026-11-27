@@ -1,3 +1,4 @@
+import { useValuation } from "../../context/ValuationContext";
 import { useDirectorValues } from "../../services/directorValues";
 import {
   useCallback,
@@ -32,15 +33,9 @@ import { YearStepper } from "../ui/YearStepper";
 import { AiChatPanel } from "../ui/AiChatPanel";
 import { AssetDynamicsDonut } from "./AssetDynamicsDonut";
 
-function formatCell(value: number | null | undefined): string {
-  if (value === null || value === undefined) return "—";
-  if (value === 0) return "0";
-  return new Intl.NumberFormat("ru-RU").format(value);
-}
-
 function formatPercent(value: number | null | undefined): string {
   if (value === null || value === undefined) return "—";
-  return `${value.toFixed(1)}%`;
+  return value.toLocaleString("ru-RU",{maximumFractionDigits:1});
 }
 
 function rowClass(row: BuiltDynamicsRow): string {
@@ -73,6 +68,7 @@ export function AssetDynamicsTable({
   snapshotStorageKey,
 }: AssetDynamicsTableProps) {
   const { portfolio, portfolioRevision: assetsRevision } = usePortfolio();
+  const fx=useValuation();
   const director = useDirectorValues();
   const list=useAssetList();
   const revision = portfolioRevision || assetsRevision;
@@ -430,7 +426,7 @@ export function AssetDynamicsTable({
                         )}
                         {showProfitabilityColumn && (
                           <span className="min-w-[64px] flex-1 px-2 py-1.5 text-center text-xs font-medium text-violet-400/80">
-                            ROI
+                            ROI, %
                           </span>
                         )}
                       </div>
@@ -497,11 +493,11 @@ export function AssetDynamicsTable({
                                 highlighted ? "bg-cyan-500/10 text-cyan-100" : "text-slate-300"
                               } ${isCategory ? "font-semibold text-slate-200" : ""}`}
                             >
-                              {formatCell(row.months[col.id])}
+                              {fx.plain(row.months[col.id])}
                             </span>
                             {showProfitColumn && (
                               <span className="min-w-[72px] flex-1 whitespace-nowrap px-2 py-2.5 text-right font-mono text-xs text-emerald-300/90">
-                                {cellExtras?.payoutText ?? formatCell(cellExtras?.profit)}
+                                {cellExtras?.payoutAmounts ? fx.plain(fx.total(cellExtras.payoutAmounts),fx.currency) : fx.plain(cellExtras?.profit)}
                               </span>
                             )}
                             {showProfitabilityColumn && (

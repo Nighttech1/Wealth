@@ -1,3 +1,4 @@
+import { ValuationProvider } from "./context/ValuationContext";
 import { useEffect } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { TInvestPage } from "./components/TInvestPage";
@@ -41,7 +42,7 @@ export default function App() {
   return (
     <AppRestoreProvider>
     <CloudSyncProvider>
-    <SettingsProvider>
+    <SettingsProvider><ValuationProvider>
       <ScenarioProvider>
       <PortfolioProvider>
       <BudgetProvider>
@@ -65,7 +66,7 @@ export default function App() {
       </BudgetProvider>
       </PortfolioProvider>
       </ScenarioProvider>
-    </SettingsProvider>
+    </ValuationProvider></SettingsProvider>
     </CloudSyncProvider>
     </AppRestoreProvider>
   );

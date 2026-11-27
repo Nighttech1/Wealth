@@ -51,6 +51,10 @@ def verify_asset_tables(page, width):
                                      "price": "100", "currency": "rub"} for n in range(12))
         account["payouts"] = [{"month":"2026-01","instrument_key":None,"ticker":"SHARE-QA-A","currency":"rub","amount":75},
                               {"month":"2026-06","instrument_key":None,"ticker":"SHARE-QA-A","currency":"rub","amount":25}]
+        account["income_since"]="2020-01-01"
+        account["payouts"].extend([
+            {"month":"2026-06","day":"2026-06-17","kind":"OPERATION_TYPE_DIVIDEND_TAX","instrument_key":None,"ticker":"SHARE-QA-A","currency":"rub","amount":-13},
+            {"month":"2099-01","instrument_key":None,"ticker":"SHARE-QA-A","currency":"rub","amount":9999}])
         account["amount"] = 41200
         account["asset_classes"]["shares"] = "11200"
         tab.clock.install()
@@ -67,8 +71,8 @@ def verify_asset_tables(page, width):
         holdings = tab.get_by_role("table", name="Позиции портфеля На машину", exact=True)
         holdings.get_by_role("button", name=re.compile("Акции")).click()
         holdings.get_by_role("button", name=re.compile("Облигации")).click()
-        expect(holdings.get_by_role("row").filter(has_text="QA-A")).to_contain_text("25%")
-        expect(holdings.get_by_role("row").filter(has_text="QA-B")).to_contain_text("-5%")
+        expect(holdings.get_by_role("row").filter(has_text="QA-A").locator('[data-column="gainPercent"]')).to_have_text("25")
+        expect(holdings.get_by_role("row").filter(has_text="QA-B").locator('[data-column="gainPercent"]')).to_have_text("-5")
         expect(tab.get_by_role("img", name="Распределение портфеля На машину",exact=True)).to_be_visible()
         expect(holdings).to_contain_text("QA-A")
         expect(holdings).to_contain_text("QA-B")
@@ -76,10 +80,10 @@ def verify_asset_tables(page, width):
         expect(holdings.get_by_role("columnheader", name="Прирост с покупки")).to_be_visible()
         stock = holdings.locator("tr[data-position]").filter(has_text="QA-A")
         expect(stock.locator('[data-column="quantity"]')).to_have_text("10")
-        expect(stock.locator('[data-column="income"]')).to_have_text(re.compile(r"100\s*₽"))
+        expect(stock.locator('[data-column="income"] summary')).to_have_text(re.compile(r"^87$"))
         subtotal = holdings.locator("tr.wealth-subtotal").filter(has_text="Акции")
-        expect(subtotal.locator('[data-column="valueRub"]')).to_have_text(re.compile(r"11\s*200\s*₽"))
-        expect(subtotal.locator('[data-column="income"]')).to_have_text(re.compile(r"100\s*₽"))
+        expect(subtotal.locator('[data-column="valueRub"]')).to_have_text(re.compile(r"^11\s*200$"))
+        expect(subtotal.locator('[data-column="income"] summary')).to_have_text(re.compile(r"^87$"))
         scroller=holdings.locator("..")
         scroller.evaluate("el=>{el.scrollIntoView({block:'center'});el.scrollLeft=0;el.scrollTop=0}")
         box=scroller.bounding_box()
@@ -131,6 +135,27 @@ def verify_asset_tables(page, width):
         group = dynamics.get_by_role("row").filter(has_text="Облигации")
         group.get_by_role("button").click()
         expect(dynamics.get_by_text("Тестовая облигация · QA-B",exact=True)).to_be_visible()
+
+        # Exercise currency selection, persistence after navigation and conversion on both viewports.
+        fx={"currency":"RUB","rates":{"RUB":1,"USD":100},"date":"2026-11-27","stale":False}
+        tab.route("**/api/v1/director/valuation", lambda route: route.fulfill(json=fx))
+        def save_fx(route):
+            assert route.request.method=="PUT"
+            fx["currency"]="USD"
+            route.fulfill(json={"currency":"USD"})
+        tab.route("**/api/v1/director/valuation/USD", save_fx)
+        tab.goto(SITE+"/settings#valuation")
+        tab.get_by_label("Валюта портфеля").select_option("USD")
+        tab.wait_for_function("()=>document.querySelector('#valuation select').value==='USD'")
+        tab.goto(SITE)
+        holdings=tab.get_by_role("table",name="Позиции портфеля На машину",exact=True)
+        holdings.get_by_role("button",name=re.compile("Акции")).click()
+        stock=holdings.locator("tr[data-position]").filter(has_text="QA-A")
+        expect(stock.locator('[data-column="income"] summary')).to_have_text("0,87")
+        stock.locator('[data-column="income"] summary').click()
+        expect(stock.locator('[data-column="income"]')).to_contain_text("Налог · -0,13")
+        expect(stock.locator('[data-column="price"]')).to_have_text("11")
+        expect(holdings.get_by_role("columnheader",name="Прогноз прибыли")).to_be_visible()
 
 
 def select_budget_month(page, month):
@@ -298,8 +323,9 @@ def verify(context, width):
             const categories = JSON.parse(localStorage.getItem('finance-portfolio') || '{}').categories || [];
             const independent = categories.some(c => confirmed_categories.includes(c.id) || c.items.some(i => i.enteredByOwner));
             const total = items.filter(s => s.asset_id !== '@skip').reduce((n,s)=>n+Number(s.amount),0);
-            return {independent, expected: new Intl.NumberFormat('ru-RU', {style:'currency',currency:'RUB',
-                    maximumFractionDigits:0}).format(total)};
+            const fx=await (await fetch('/api/v1/director/valuation')).json();
+            return {independent, expected: new Intl.NumberFormat('ru-RU', {style:'currency',currency:fx.currency,
+                    maximumFractionDigits:fx.currency==='RUB'?0:2}).format(total/fx.rates[fx.currency])};
         }""")
         if not reconciliation["independent"]:
             assert page.get_by_test_id("portfolio-total").inner_text().strip() == reconciliation["expected"]
@@ -559,13 +585,13 @@ def verify(context, width):
         print("Newest SMS category:", "assigned" if category.first.input_value() else "pending")
     if LIVE:
         nav.get_by_role("link", name="Настройки", exact=True).click()
-        page.get_by_role("button", name="Финансы", exact=True).click()
-        expect(page.get_by_role("heading",name="Сопоставление категорий банков")).to_be_visible()
+        page.get_by_role("link", name="Категории", exact=True).click()
+        expect(page.get_by_role("heading",name="Категории",exact=True)).to_be_visible()
         nav.get_by_role("link", name="Операции").click()
     else:
         nav.get_by_role("link",name="Бюджет",exact=True).click()
         nav.get_by_role("link",name="Настройки",exact=True).click()
-        page.get_by_role("button",name="Финансы",exact=True).click()
+        page.get_by_role("link",name="Категории",exact=True).click()
         rules=page.locator("#category-rules")
         rule=rules.get_by_label("Статья для SMS · Покупки QA",exact=True)
         save=rules.get_by_role("button",name="Сохранить",exact=True)
@@ -576,7 +602,7 @@ def verify(context, width):
         expect(rules.get_by_role("status")).to_have_text("Правила сохранены")
         nav.get_by_role("link",name="Бюджет",exact=True).click()
         nav.get_by_role("link",name="Настройки",exact=True).click()
-        page.get_by_role("button",name="Финансы",exact=True).click()
+        page.get_by_role("link",name="Категории",exact=True).click()
         expect(rule).to_have_value(line)
         nav.get_by_role("link",name="Бюджет",exact=True).click()
         category_name = f"Поездки QA {width}"

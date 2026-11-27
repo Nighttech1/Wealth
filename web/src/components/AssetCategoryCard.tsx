@@ -2,15 +2,15 @@ import { useRef, useState, type PointerEvent } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { ArrowDownWideNarrow } from "lucide-react";
 import { Cell, Pie, PieChart, ResponsiveContainer } from "recharts";
-import { formatRub } from "../utils/format";
+import { useValuation } from "../context/ValuationContext";
 import { useAssetList } from "./assets/AssetListTools";
 import { bookAllocation, type BookPortfolio, type Holding } from "./assets/portfolioBook";
 import { AssetItemSideMetrics } from "./assets/AssetItemSideMetrics";
-import { holdingIncome } from "./assets/portfolioPerformance";
+import { forecastIncome, holdingIncome, holdingReceipts } from "./assets/portfolioPerformance";
 import { DragScrollArea } from "./ui/DragScrollArea";
 import { PerformanceSummary } from "./assets/PerformanceSummary";
 
-const labels={name:"Позиция",quantity:"Кол-во",averagePrice:"Средняя покупка",price:"Цена сейчас",valueRub:"Стоимость",priceGain:"Прирост с покупки",gainPercent:"Прирост, %",income:"Прибыль"};
+const labels={name:"Позиция",quantity:"Кол-во",averagePrice:"Средняя покупка",price:"Цена сейчас",valueRub:"Стоимость",priceGain:"Прирост с покупки",gainPercent:"Прирост, %",income:"Прибыль",forecast:"Прогноз прибыли"};
 type Column=keyof typeof labels;
 const columns=Object.keys(labels) as Column[];
 const number=new Intl.NumberFormat("ru-RU",{maximumFractionDigits:2});
@@ -26,16 +26,22 @@ function loadOrder(key:string):Column[] {
   return columns;
 }
 const unavailable=<span title="Недостаточно данных для расчёта">—</span>;
-function money(amounts:Map<string,number>|null) {
-  if (!amounts) return unavailable;
-  if (!amounts.size) return formatRub(0);
-  return [...amounts].map(([currency,value])=>number.format(value)+" "+(currency==="rub"?"₽":currency.toUpperCase())).join(" / ");
+type Valuation=ReturnType<typeof useValuation>;
+function incomeCell(rows:Holding[],portfolio:BookPortfolio,fx:Valuation,forecast:boolean) {
+  const total=fx.total(forecast?forecastIncome(portfolio,rows):holdingIncome(portfolio,rows));
+  if(total==null) return unavailable;
+  const display=number.format(total);
+  if(forecast) return display;
+  const receipts=holdingReceipts(portfolio,rows);
+  if(!receipts.length) return display;
+  return <details className="wealth-receipts"><summary aria-label={"Расшифровка прибыли "+display}>{display}</summary>
+    <ul>{receipts.map((r,index)=><li key={index}>{r.day??r.month} · {r.kind?.includes("TAX")?"Налог":r.kind?.includes("COUPON")?"Купон":r.kind?.includes("DIV")?"Дивиденды":"Выплата"} · {fx.plain(Number(r.amount),r.currency??"")}</li>)}</ul></details>;
 }
 function percent(n:number) {
-  return <span className={n<0?"text-rose-300":n>0?"text-emerald-300":undefined}>{number.format(n)}%</span>;
+  return <span className={n<0?"text-rose-300":n>0?"text-emerald-300":undefined}>{number.format(n)}</span>;
 }
-function aggregate(rows:Holding[], column:Column, portfolio:BookPortfolio) {
-  if (column==="income") return money(holdingIncome(portfolio,rows));
+function aggregate(rows:Holding[], column:Column, portfolio:BookPortfolio, fx:Valuation) {
+  if (column==="income" || column==="forecast") return incomeCell(rows,portfolio,fx,column==="forecast");
   if (!rows.length) return unavailable;
   if (column==="quantity") {
     if (rows.some(i=>i.quantity==null)) return unavailable;
@@ -56,27 +62,25 @@ function aggregate(rows:Holding[], column:Column, portfolio:BookPortfolio) {
     return cost>0 ? percent(100*gain/cost) : unavailable;
   }
   if (column!=="price" && column!=="averagePrice" && column!=="priceGain") return unavailable;
-  const sums=new Map<string,number>(), units=new Map<string,number>();
+  let amount=0, units=0;
   for (const i of rows) {
     if (i[column]==null || !i.currency) return unavailable;
     const weight=column==="priceGain" ? 1 : Number(i.quantity);
-    if (!Number.isFinite(weight)) return unavailable;
-    sums.set(i.currency,(sums.get(i.currency)??0)+Number(i[column])*weight);
-    units.set(i.currency,(units.get(i.currency)??0)+weight);
+    const value=fx.convert(Number(i[column]),i.currency);
+    if (!Number.isFinite(weight) || value==null) return unavailable;
+    amount+=value*weight;
+    units+=weight;
   }
-  if (column!=="priceGain") for (const [currency,n] of sums) {
-    if (!units.get(currency)) return unavailable;
-    sums.set(currency,n/units.get(currency)!);
-  }
-  return money(sums);
+  return column==="priceGain" ? number.format(amount) : units ? number.format(amount/units) : unavailable;
 }
-function cell(i:Holding,c:Column,portfolio:BookPortfolio) {
+function cell(i:Holding,c:Column,portfolio:BookPortfolio,fx:Valuation) {
   if (c==="name") return <>{i.name}{!portfolio.source && <><small className="block text-slate-400">{i.metric}</small><AssetItemSideMetrics item={i}/></>}</>;
-  if (c==="valueRub") return i.unpriced?unavailable:formatRub(i.valueRub);
-  return aggregate([i],c,portfolio);
+  if (c==="valueRub") return i.unpriced?unavailable:fx.plain(i.valueRub);
+  return aggregate([i],c,portfolio,fx);
 }
 
 export function AssetCategoryCard({category}: {category:BookPortfolio}) {
+  const fx=useValuation();
   const list=useAssetList(), reduced=useReducedMotion();
   const [expanded,setExpanded]=useState<string[]>([]);
   const [byGain,setByGain]=useState(false);
@@ -117,7 +121,7 @@ export function AssetCategoryCard({category}: {category:BookPortfolio}) {
         <ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={slices} dataKey="totalRub" nameKey="title" innerRadius="65%" outerRadius="95%" isAnimationActive={false}>
           {slices.map(g=><Cell key={g.id} fill={g.color}/>)}</Pie></PieChart></ResponsiveContainer></div>}
       <div className="min-w-0 flex-1"><h3 className="text-lg font-semibold">{category.title}</h3>
-        <div className="flex flex-wrap items-baseline gap-x-5 gap-y-2"><strong className="whitespace-nowrap text-xl tabular-nums text-cyan-300">{formatRub(category.totalRub)}</strong><PerformanceSummary portfolios={[category]}/></div>
+        <div className="flex flex-wrap items-baseline gap-x-5 gap-y-2"><strong className="whitespace-nowrap text-xl tabular-nums text-cyan-300">{fx.money(category.totalRub)}</strong><PerformanceSummary portfolios={[category]}/></div>
       </div>
     </header>
     {list.controls}
@@ -125,7 +129,7 @@ export function AssetCategoryCard({category}: {category:BookPortfolio}) {
       <table aria-label={"Позиции портфеля "+category.title} className="w-full text-xs tabular-nums sm:text-sm">
         <thead className="sticky top-0 z-10 bg-slate-950 text-slate-300"><tr>{order.map(c=>
           <motion.th layout={reduced?false:"position"} layoutDependency={order} transition={{duration:0.2}} key={c} scope="col" data-column={c} data-target={target===c || undefined}>
-            <button type="button" title="Перетащить столбец · Alt + ← / →" aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight" aria-pressed={c==="gainPercent"?byGain:undefined}
+            <button type="button" title={c==="forecast"?"Следующие 12 месяцев. Для брокера — выплаты за 12 полных прошлых месяцев при повторении истории, для ручного актива — введённый план.":c==="income"?"Исполненные выплаты и привязанные к бумаге удержания за историю счёта. Нажми на сумму для расшифровки.":"Перетащить столбец · Alt + ← / →"} aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight" aria-pressed={c==="gainPercent"?byGain:undefined}
               onKeyDown={e=>{if (e.altKey && (e.key==="ArrowLeft" || e.key==="ArrowRight")) {e.preventDefault();const to=order[order.indexOf(c)+(e.key==="ArrowLeft"?-1:1)];if(to) move(c,to);}}}
               onPointerDown={e=>{if (!e.isPrimary || e.button!==0) return;gesture.current={source:c,x:e.clientX,active:false};suppressClick.current=false;e.currentTarget.setPointerCapture(e.pointerId);}}
               onPointerMove={e=>{const g=gesture.current;if(!g) return;if(Math.abs(e.clientX-g.x)>6) g.active=true;if(g.active) setTarget(hit(e,true)??null);}}
@@ -144,10 +148,10 @@ export function AssetCategoryCard({category}: {category:BookPortfolio}) {
               <th scope="row" key={c}><button type="button" aria-expanded={open} onClick={()=>setExpanded(ids=>ids.includes(group.id)?ids.filter(id=>id!==group.id):[...ids,group.id])}>
                 <span aria-hidden style={{color:group.color}}><i className="wealth-chevron"/></span> {group.title} · {rows.length}
               </button></th>:
-              <td key={c} data-column={c}>{c==="valueRub" ? list.filtered && rows.length ? (rows.some(i=>i.unpriced)?unavailable:formatRub(rows.reduce((sum,i)=>sum+i.valueRub,0))) : formatRub(group.totalRub) : aggregate(rows,c,category)}</td>)}</tr>
+              <td key={c} data-column={c}>{c==="valueRub" ? list.filtered && rows.length ? (rows.some(i=>i.unpriced)?unavailable:fx.plain(rows.reduce((sum,i)=>sum+i.valueRub,0))) : fx.plain(group.totalRub) : aggregate(rows,c,category,fx)}</td>)}</tr>
             {open && !rows.length && <tr><td colSpan={order.length}>Брокер передал только общую оценку.</td></tr>}
             {open && rows.map(i=><tr key={i.id} data-position className="wealth-child h-11 border-b border-slate-800">
-              {order.map(c=>c==="name"?<motion.th key={c} layout={reduced?false:"position"} layoutDependency={order} scope="row">{cell(i,c,category)}</motion.th>:<motion.td data-column={c} key={c} layout={reduced?false:"position"} layoutDependency={order}>{cell(i,c,category)}</motion.td>)}
+              {order.map(c=>c==="name"?<motion.th key={c} layout={reduced?false:"position"} layoutDependency={order} scope="row">{cell(i,c,category,fx)}</motion.th>:<motion.td data-column={c} key={c} layout={reduced?false:"position"} layoutDependency={order}>{cell(i,c,category,fx)}</motion.td>)}
             </tr>)}
           </tbody>;
         })}

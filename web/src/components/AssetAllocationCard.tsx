@@ -1,9 +1,10 @@
+import { useValuation } from "../context/ValuationContext";
 import { useState } from "react";
 import { Pencil } from "lucide-react";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import { usePortfolio } from "../context/PortfolioContext";
 import type { AssetCategory } from "../types/asset";
-import { formatRub, percentOf } from "../utils/format";
+import { percentOf } from "../utils/format";
 import { DonutTooltip } from "./charts/DonutTooltip";
 import { CategoryWidgetSettingsModal } from "./assets/CategoryWidgetSettingsModal";
 
@@ -35,6 +36,7 @@ export function AssetAllocationCard({
   portfolios,
   widgetId = "allocation",
 }: AssetAllocationCardProps) {
+  const {money:formatRub}=useValuation();
   const { getWidgetLayout, setWidgetLayout } = usePortfolio();
   const layout = getWidgetLayout(widgetId);
   const [settingsOpen, setSettingsOpen] = useState(false);

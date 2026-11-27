@@ -1,9 +1,9 @@
+import { useValuation } from "../../context/ValuationContext";
 import { useDirectorValues, mergePeriods } from "../../services/directorValues";
 import { useState } from "react";
 import { Pencil, Target } from "lucide-react";
 import { usePortfolio } from "../../context/PortfolioContext";
 import type { FinancialGoal } from "../../data/mockFinancialGoals";
-import { formatRub } from "../../utils/format";
 import { estimateGoalTargetDate } from "../../utils/goalChart";
 import { DragScrollArea } from "../ui/DragScrollArea";
 import { GreenFab } from "../ui/GreenFab";
@@ -13,6 +13,7 @@ import { GoalModal } from "./GoalModal";
 import { goalPurpose, goalSource, type Balance } from "./BankBalances";
 
 export function FinancialGoalsBlock({sources=[]}:{sources?:Balance[];refresh?:()=>void}) {
+  const {money:formatRub}=useValuation();
   const { goals, addGoal, updateGoal } = usePortfolio();
   const [selectedGoal, setSelectedGoal] = useState<FinancialGoal | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);

@@ -76,7 +76,7 @@ export function BankCategoryMappingsPanel() {
           <Building2 className="h-5 w-5 text-cyan-400" aria-hidden />
           <div>
             <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-400">
-              Сопоставление категорий банков
+              Категории
             </h2>
             <p className="mt-1 text-sm text-slate-500">
               Выбери строку бюджета для категории из SMS или выписки. Правило автоматически разносит следующие SMS и пересчитывает уже полученные операции с этой категорией. Индивидуальные исправления сохраняются.

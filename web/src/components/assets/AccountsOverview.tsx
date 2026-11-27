@@ -1,7 +1,7 @@
+import { useValuation } from "../../context/ValuationContext";
 import { useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { Link } from "react-router-dom";
-import { formatRub } from "../../utils/format";
 import { stamp, type Balance } from "./BankBalances";
 import { useAssetList } from "./AssetListTools";
 
@@ -9,6 +9,7 @@ const colors = ["#51ddda", "#8fa8ff", "#ffc880", "#b49aea", "#a6d98b", "#ec94ac"
 const number = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 6 });
 
 export function AccountsOverview({ sources, status }: { sources: Balance[]; status: string }) {
+  const {money:formatRub}=useValuation();
   const list = useAssetList();
   const reduced = useReducedMotion();
   const [focus, setFocus] = useState<string | null>(null);

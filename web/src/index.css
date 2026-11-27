@@ -125,3 +125,15 @@
 .wealth-subtotal button {text-align:left; width:100%; min-height:2.5rem}
 .wealth-settings > section,.wealth-settings > header {border:1px solid #354457; border-radius:1rem; background:#101723}
 .wealth-settings #wallets > section {border-top:1px solid #354457; padding-top:1rem}
+
+.wealth-settings-layout {display:grid;gap:1rem;margin-top:1rem;align-items:start}
+.wealth-settings-nav {display:flex;flex-wrap:wrap;gap:.25rem;padding:.65rem}
+.wealth-settings-nav a {padding:.5rem .75rem;border-radius:.5rem;font-size:.875rem;color:#bed3e3}
+.wealth-settings-nav a:hover,.wealth-settings-nav a:focus-visible {background:#193041;color:#7ddff3}
+.wealth-settings-content {min-width:0}
+.wealth-settings-content > section,.wealth-settings-content #backup > section {border:1px solid #354457;border-radius:1rem;background:#101723}
+.wealth-settings-content > :first-child {margin-top:0}
+.wealth-settings-content [id],.wealth-settings-content > div {scroll-margin-top:5rem}
+.wealth-receipts summary {color:#8fe7f4;cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}
+.wealth-receipts ul {text-align:left;font-size:.72rem;padding:.45rem;line-height:1.6;border:1px solid #334155;border-radius:.4rem}
+@media(min-width:850px){.wealth-settings-layout{grid-template-columns:12rem minmax(0,1fr)}.wealth-settings-nav{position:sticky;top:5rem;flex-direction:column}}

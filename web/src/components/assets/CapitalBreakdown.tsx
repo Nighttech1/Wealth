@@ -1,11 +1,12 @@
+import { useValuation } from "../../context/ValuationContext";
 import { Link } from "react-router-dom";
 import type { AssetCategory } from "../../types/asset";
-import { formatRub } from "../../utils/format";
 import type { Balance } from "./BankBalances";
 
 export function CapitalBreakdown({ valued, separate, linked, pending }: {
   valued: AssetCategory[]; separate: Balance[]; linked: Map<string,Balance>; pending: AssetCategory[];
 }) {
+  const {money:formatRub}=useValuation();
   const bank = [...separate, ...linked.values()];
   const manual = valued.flatMap(c => c.items.length
     ? c.items.filter(i => !linked.has(i.id)).map(i => ({id:c.id+"/"+i.id, name:i.name, value:i.valueRub}))

@@ -84,7 +84,10 @@ def asset_classes(portfolio):
 
 
 PAYOUT_TYPES = ("OPERATION_TYPE_COUPON", "OPERATION_TYPE_DIVIDEND",
-                "OPERATION_TYPE_DIV_EXT", "OPERATION_TYPE_OVERNIGHT", "OPERATION_TYPE_OVER_INCOME")
+                "OPERATION_TYPE_DIV_EXT", "OPERATION_TYPE_OVERNIGHT", "OPERATION_TYPE_OVER_INCOME",
+                "OPERATION_TYPE_DIVIDEND_TAX", "OPERATION_TYPE_BOND_TAX",
+                "OPERATION_TYPE_DIVIDEND_TAX_PROGRESSIVE", "OPERATION_TYPE_BOND_TAX_PROGRESSIVE",
+                "OPERATION_TYPE_TAX_CORRECTION_COUPON")
 
 
 def operations(api, account_id, start, end, types=None):
@@ -95,7 +98,9 @@ def operations(api, account_id, start, end, types=None):
     seen = set()
     while True:
         result = call(api, "OperationsService/GetOperationsByCursor", params)
-        yield from result.get("items", [])
+        for item in result.get("items", []):
+            if item.get("state", "OPERATION_STATE_EXECUTED") == "OPERATION_STATE_EXECUTED":
+                yield item
         if not result.get("hasNext"):
             return
         cursor = result.get("nextCursor")
@@ -349,9 +354,10 @@ def balances():
                 by_id[row["id"]]["month_ends"][row["month"]] = {"amount":row["amount"], "positions":row["positions"]}
         payouts = cur.execute("""SELECT 'broker:'||account_id AS id,
               to_char(occurred_at AT TIME ZONE 'Europe/Moscow','YYYY-MM') AS month,
-              instrument_key,ticker,lower(currency) AS currency,sum(amount) AS amount
+              instrument_key,ticker,lower(currency) AS currency,amount,
+              (occurred_at AT TIME ZONE 'Europe/Moscow')::date AS day,operation_type AS kind
             FROM tinvest_movements WHERE user_id=%s AND operation_type=ANY(%s)
-            GROUP BY account_id,month,instrument_key,ticker,lower(currency)""",(owner,list(PAYOUT_TYPES)))
+            AND occurred_at<=now() ORDER BY occurred_at,operation_id""",(owner,list(PAYOUT_TYPES)))
         for row in payouts:
             source = by_id.get(row.pop("id"))
             if source is not None:

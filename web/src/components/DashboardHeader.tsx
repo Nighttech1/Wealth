@@ -1,8 +1,8 @@
+import { useValuation } from "../context/ValuationContext";
 import { useState } from "react";
 import { FinancialGoalsBlock } from "./assets/FinancialGoalsBlock";
 import { PurchasePlanModal, PurchasePlanWidget } from "./assets/PurchasePlanModal";
 import type { AssetCategory } from "../types/asset";
-import { formatRub } from "../utils/format";
 
 import { PerformanceSummary } from "./assets/PerformanceSummary";
 import type { BookPortfolio } from "./assets/portfolioBook";
@@ -19,6 +19,7 @@ interface DashboardHeaderProps {
 }
 
 export function DashboardHeader({ netWorthRub, categories = [], sources = [],refreshGoals, breakdown, performance }: DashboardHeaderProps) {
+  const {money:formatRub}=useValuation();
   const [purchasePlanOpen, setPurchasePlanOpen] = useState(false);
 
   return (

@@ -87,6 +87,27 @@ def reconcile_assets():
     return "\n".join(lines)
 
 
+def payout_statement(ticker):
+    lines = []
+    for account in balances()["items"]:
+        positions = [p for p in account.get("positions") or [] if (p.get("ticker") or "").upper() == ticker]
+        keys = {p[k] for p in positions for k in ("uid","figi") if p.get(k)}
+        totals = {}
+        entries = []
+        for row in account.get("payouts") or []:
+            matches = row["instrument_key"] in keys if row["instrument_key"] else len(positions)==1 and row["ticker"].upper()==ticker
+            if matches and row["amount"] is not None and row["currency"]:
+                code = row["currency"].upper()
+                totals[code] = totals.get(code, Decimal(0)) + row["amount"]
+                entries.append(f"{row['day']} · {row['kind'].removeprefix('OPERATION_TYPE_')} · {row['amount']:,.2f} {code}")
+        if positions:
+            lines.extend([account["name"], *entries, "Итого по найденным операциям " +
+                         (" + ".join(f"{n:,.2f} {c}" for c,n in totals.items()) or "0")])
+            if not account.get("income_since"):
+                lines.append("Загрузка истории не подтверждена")
+    return "\n".join(lines) or "Открытая позиция с таким тикером не найдена."
+
+
 @router.get("", response_class=HTMLResponse)
 def page():
     return Path(__file__).with_name("page.html").read_text()
@@ -144,6 +165,8 @@ def message(body: Message):
                 (get_or_create_default_user_id(),start,start)).fetchall()
         return {"reply": f"{start:%d.%m.%Y %H}:00–{start:%H}:59 МСК · входящие SMS о списаниях: "
                 + (", ".join(f"{bank}: {count}" for bank,count in rows) or "0")}
+    if re.fullmatch(r"выплаты [a-zа-я0-9._-]{1,24}", cmd):
+        return {"reply": payout_statement(cmd.split()[1].upper())}
     if cmd == "сверка активов":
         return {"reply": reconcile_assets()}
     if cmd in {"/summary", "сводка"}:
@@ -220,3 +243,15 @@ def message(body: Message):
         return {"reply": response.json()["choices"][0]["message"]["content"]}
     except (httpx.HTTPError, ValueError, KeyError, IndexError):
         raise HTTPException(502, "Модель временно недоступна. Команды учёта доступны.")
+
+
+@router.get("/valuation")
+def valuation_settings():
+    from .valuation import get_rates
+    return get_rates(get_or_create_default_user_id())
+
+
+@router.put("/valuation/{currency}")
+def update_valuation(currency: str):
+    from .valuation import set_currency
+    return set_currency(get_or_create_default_user_id(), currency)

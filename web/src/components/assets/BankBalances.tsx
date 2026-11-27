@@ -1,11 +1,11 @@
+import { useValuation } from "../../context/ValuationContext";
 import { useEffect, useState } from "react";
 import { usePortfolio } from "../../context/PortfolioContext";
 import type { AssetCategory } from "../../types/asset";
-import { formatRub } from "../../utils/format";
 import { useAssetList } from "./AssetListTools";
 
 export type Position={averagePrice?:string;accrued?:string;priceGain?:string;gainPercent?:string;name?:string|null;ticker?:string|null;valueRub?:string;figi?:string;uid?:string;instrument:string|null;kind:string;quantity:string;price:string|null;currency:string|null};
-export type Payout = {month:string; instrument_key:string|null; ticker:string; currency:string|null; amount:number|string|null};
+export type Payout = {day?:string; kind?:string; month:string; instrument_key:string|null; ticker:string; currency:string|null; amount:number|string|null};
 export type MonthEnd = {amount:number|string; positions:Position[]|null};
 export type Trade = Omit<Payout,"amount"> & {purchases:number|string; proceeds:number|string};
 export type Balance = { trades?:Trade[]; income_since?:string|null; payouts?:Payout[]; month_ends?:Record<string,MonthEnd>; asset_classes?:Record<string,string>; purpose?:"mortgage"|"car"|null; positions?:Position[]; id:string; name:string; amount:number|string; origin:string; observed_at:string; asset_id:string|null; account_type:string|null };
@@ -82,6 +82,7 @@ export function goalSource(title:string, sources:Balance[]) {
 export const stamp=(t:string)=>new Date(t).toLocaleString("ru-RU",{timeZone:"Europe/Moscow",dateStyle:"short",timeStyle:"short"});
 
 export function BankAccountSettings() {
+  const {money:formatRub}=useValuation();
   const {portfolio:{categories}}=usePortfolio();
   const {items:sources,status,confirmed,refresh}=useBalances();
   const {pending:pendingCategories,linked}=resolveBalances(sources,categories,confirmed);

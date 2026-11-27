@@ -418,7 +418,7 @@ export function PurchasePlanModal({ open, onClose, categories }: PurchasePlanMod
             <div className="mt-3 flex flex-wrap gap-3 text-sm">
               {(["trades","valuation"] as const).map(key=><button key={key} aria-pressed={section===key}
                 className={section===key?"text-cyan-300 underline underline-offset-4":"text-slate-400"}
-                onClick={()=>setSection(key)}>{key==="trades"?"Покупки и продажи":"Оценка покупок"}</button>)}
+                onClick={()=>setSection(key)}>{key==="trades"?"Покупки и продажи":"Расчёт стоимости через год"}</button>)}
             </div>
           </div>
           <button type="button" onClick={onClose} aria-label="Закрыть финансовый план" className="text-slate-500 hover:text-cyan-400">
@@ -426,6 +426,7 @@ export function PurchasePlanModal({ open, onClose, categories }: PurchasePlanMod
           </button>
         </div>
 
+        {section==="valuation" && <p className="px-5 pt-3 text-sm text-slate-400">Сценарий для сравнения цены покупки и ожидаемой стоимости через год. В список покупок и продаж расчёт не записывается.</p>}
         {section==="trades" ? <MonthlyTradePlan/> : categories.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500">
             Сначала добавьте категории активов в разделе «Активы».

@@ -1,5 +1,6 @@
+import { ValuationSettings } from "./settings/ValuationSettings";
 import { useEffect, useState } from "react";
-import { Bot, Building2, Database, Download, Eye, RotateCcw, Settings, Wallet } from "lucide-react";
+import { Bot, Download, Eye, RotateCcw, Settings } from "lucide-react";
 import { DEFAULT_AI_TABLE_PROMPT } from "../data/aiPrompts";
 import { POLZA_API_URL } from "../config/aiConfig";
 import { usePortfolio } from "../context/PortfolioContext";
@@ -25,14 +26,9 @@ const CATEGORY_LABELS: Record<string, string> = {
   alternative: "Альтернативные",
 };
 
-type SettingsTab = "view" | "finance" | "banks" | "ai" | "backup";
-
-const TABS: { id: SettingsTab; label: string; icon: typeof Eye }[] = [
-  { id: "view", label: "Вид", icon: Eye },
-  { id: "finance", label: "Финансы", icon: Wallet },
-  { id: "banks", label: "Банки", icon: Building2 },
-  { id: "backup", label: "Бэкап", icon: Database },
-  { id: "ai", label: "ИИ", icon: Bot },
+const sections=[
+  ["valuation","Валюта оценки"],["category-rules","Категории"],["wallets","Кошельки и счета"],["phone","Телефон"],
+  ["wealth-sms","Приложение SMS"],["view","Вид"],["finance","Финансы"],["backup","Резервные копии"],["ai","ИИ"],
 ];
 
 function WealthSmsDownload() {
@@ -69,10 +65,9 @@ function WealthSmsDownload() {
 export function SettingsDashboard() {
   useEffect(() => {
     const id = window.location.hash.slice(1);
-    if (id === "account-mapping" || id === "phone" || id === "category-rules") document.getElementById(id)?.scrollIntoView();
+    if (id) document.getElementById(id)?.scrollIntoView();
   }, []);
   const [updated, setUpdated] = useState<string | null>(null);
-  const [tab, setTab] = useState<SettingsTab>(window.location.hash === "#category-rules" ? "banks" : "view");
   const {
     comparisonPeriod,
     setComparisonPeriod,
@@ -93,7 +88,7 @@ export function SettingsDashboard() {
   const { portfolio, visibleCategoryIds, setCategoryVisible } = usePortfolio();
 
   return (
-    <main className="wealth-settings mx-auto max-w-3xl px-4 py-6 md:px-8 md:py-10">
+    <main className="wealth-settings mx-auto max-w-6xl px-4 py-6 md:px-8 md:py-10">
       <header className="glass-card p-6 shadow-glow md:p-8">
         <div className="flex items-start gap-3">
           <Settings className="h-8 w-8 text-cyan-400" aria-hidden />
@@ -104,6 +99,13 @@ export function SettingsDashboard() {
         </div>
       </header>
 
+      <div className="wealth-settings-layout">
+        <nav aria-label="Содержание настроек" className="glass-card wealth-settings-nav">
+          {sections.map(([id,label])=><a key={id} href={"#"+id}>{label}</a>)}
+        </nav>
+        <div className="wealth-settings-content">
+      <ValuationSettings/>
+      <BankCategoryMappingsPanel/>
       <WealthSmsDownload />
       <section id="phone" aria-labelledby="phone-title" className="glass-card mt-4 p-5 md:p-6">
         <h2 id="phone-title" className="text-xl font-semibold">Подключение телефона</h2>
@@ -121,29 +123,7 @@ export function SettingsDashboard() {
         <BankAccountSettings />
       </section>
 
-      <nav
-        className="mt-6 grid grid-cols-3 gap-1 rounded-xl border border-slate-800 bg-slate-950/60 p-1 sm:flex"
-        aria-label="Разделы настроек"
-      >
-        {TABS.map(({ id, label, icon: Icon }) => (
-          <button
-            key={id}
-            type="button"
-            onClick={() => setTab(id)}
-            className={`flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium transition ${
-              tab === id
-                ? "bg-cyan-500/20 text-cyan-300 ring-1 ring-cyan-500/40"
-                : "text-slate-400 hover:bg-slate-800/60 hover:text-slate-200"
-            }`}
-          >
-            <Icon className="h-4 w-4" aria-hidden />
-            {label}
-          </button>
-        ))}
-      </nav>
-
-      {tab === "view" && (
-        <section className="glass-card mt-6 p-6 shadow-glow-sm md:p-8">
+      <section id="view" className="glass-card mt-6 p-6 md:p-8">
           <div className="flex items-center gap-2">
             <Eye className="h-5 w-5 text-cyan-400" />
             <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-400">
@@ -178,10 +158,8 @@ export function SettingsDashboard() {
             })}
           </ul>
         </section>
-      )}
 
-      {tab === "finance" && (
-        <section className="glass-card mt-6 p-6 shadow-glow-sm md:p-8">
+        <section id="finance" className="glass-card mt-6 p-6 shadow-glow-sm md:p-8">
           <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-400">
             Временной лаг для +/- %
           </h2>
@@ -239,14 +217,8 @@ export function SettingsDashboard() {
 
           <YearFinancialParamsTable />
         </section>
-      )}
-
-      {(tab === "finance" || tab === "banks") && <BankCategoryMappingsPanel />}
-
-      {tab === "backup" && <BackupSettingsPanel />}
-
-      {tab === "ai" && (
-        <section className="glass-card mt-6 p-6 shadow-glow-sm md:p-8">
+      <div id="backup"><BackupSettingsPanel /></div>
+      <section id="ai" className="glass-card mt-6 p-6 shadow-glow-sm md:p-8">
           <div className="flex items-center gap-2">
             <Bot className="h-5 w-5 text-cyan-400" />
             <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-400">
@@ -382,7 +354,8 @@ export function SettingsDashboard() {
             </pre>
           </details>
         </section>
-      )}
+        </div>
+      </div>
     </main>
   );
 }
