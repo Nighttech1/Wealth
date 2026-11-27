@@ -10,6 +10,7 @@ import { usePortfolio } from "../../context/PortfolioContext";
 import { useSettings } from "../../context/SettingsContext";
 import { askDynamicsAi } from "../../services/aiAssistant";
 import {
+  aggregateDynamicsExtras,
   buildAssetDynamicsTable,
   buildCategoryDonutSlices,
   buildDynamicsExtrasGrid,
@@ -50,6 +51,7 @@ function rowClass(row: BuiltDynamicsRow): string {
 }
 
 import { useAssetList } from "./AssetListTools";
+import { brokerMetrics, brokerPeriodValue, observedMonth, type BrokerMetrics } from "./portfolioPerformance";
 import type { BookPortfolio } from "./portfolioBook";
 
 interface AssetDynamicsTableProps {
@@ -109,8 +111,18 @@ export function AssetDynamicsTable({
   const valuesSignature = portfolioItemValuesSignature(categories);
 
   const { columns, rows } = useMemo(
-    () => buildAssetDynamicsTable(categories, scale, selectedYear, now, snapshotStorageKey),
-    [categories, scale, selectedYear, now, snapshotRevision, valuesSignature, revision, snapshotStorageKey],
+    () => {
+      const table=buildAssetDynamicsTable(categories,scale,selectedYear,now,snapshotStorageKey);
+      if (portfolioTree) for (const p of categories) {
+        if (!p.source) continue;
+        const holdings=new Map(p.items.map(i=>[i.id,i]));
+        for (const row of table.rows.filter(r=>r.categoryId===p.id)) {
+          for (const col of table.columns) row.months[col.id]=brokerPeriodValue(p.source,col,holdings.get(row.id));
+        }
+      }
+      return table;
+    },
+    [categories, scale, selectedYear, now, snapshotRevision, valuesSignature, revision, snapshotStorageKey, portfolioTree],
   );
 
   useEffect(() => {
@@ -182,7 +194,7 @@ export function AssetDynamicsTable({
         for (const c of columns) {
           const values = positions.map(r=>r.months[c.id]).filter((n):n is number=>typeof n==="number");
           const amount = reported?.get(label);
-          months[c.id] = amount != null && c.calendarMonths.some(cm=>isCurrentCalendarMonth(cm,now))
+          months[c.id] = amount != null && c.calendarMonths.some(cm=>p.source ? cm.id===observedMonth(p.source.observed_at) : isCurrentCalendarMonth(cm,now))
             ? amount / 100 : values.length ? values.reduce((a,b)=>a+b,0) : null;
         }
         const group = {...root,id,categoryId:id,parentCategoryId:p.id,label,months};
@@ -207,10 +219,27 @@ export function AssetDynamicsTable({
     [categories, selectedCol, rows],
   );
 
-  const extrasGrid = useMemo(
-    () => buildDynamicsExtrasGrid(categories, columns, rows),
-    [categories, columns, rows, director],
-  );
+  const extrasGrid = useMemo(() => {
+    const grid:Map<string,Map<string,BrokerMetrics>> = buildDynamicsExtrasGrid(categories,columns,rows);
+    if (!portfolioTree) return grid;
+    for (const p of categories) {
+      const groups = new Map<string,typeof p.items>();
+      for (const i of p.items) {
+        const k=i.assetKind ?? "Вид не определён";
+        groups.set(k,[...(groups.get(k)??[]),i]);
+      }
+      for (const k of p.allocationTotals?.keys()??[]) if (!groups.has(k)) groups.set(k,[]);
+      for (const [kind,items] of groups) {
+        grid.set(JSON.stringify([p.id,kind]),new Map(columns.map(col=>[col.id,p.source
+          ? brokerMetrics(p.source,items,col) : aggregateDynamicsExtras(items,col)])));
+      }
+      const source=p.source;
+      if (!source) continue;
+      grid.set("cat-"+p.id,new Map(columns.map(col=>[col.id,brokerMetrics(source,p.items,col,true)])));
+      for (const i of p.items) grid.set(i.id,new Map(columns.map(col=>[col.id,brokerMetrics(source,[i],col)])));
+    }
+    return grid;
+  }, [categories, columns, rows, director, portfolioTree]);
 
   const colsPerMonth =
     1 + (showProfitColumn ? 1 : 0) + (showProfitabilityColumn ? 1 : 0);
@@ -279,7 +308,7 @@ export function AssetDynamicsTable({
             Динамика активов
           </h2>
           <p className="mt-1 text-xs text-slate-500">
-            Календарные месяцы · данные на конец месяца
+            Календарные месяцы · последняя оценка в периоде
           </p>
         </div>
         <div role="group" aria-label="Поиск и фильтры динамики" className="min-w-0 sm:ml-auto">
@@ -478,6 +507,7 @@ export function AssetDynamicsTable({
                             {showProfitabilityColumn && (
                               <span className="min-w-[64px] flex-1 whitespace-nowrap px-2 py-2.5 text-right font-mono text-xs text-violet-300/90">
                                 {formatPercent(cellExtras?.profitability)}
+                                {cellExtras?.roiBasis && <small className="block text-[9px] text-slate-400">{cellExtras.roiBasis}</small>}
                               </span>
                             )}
                           </div>

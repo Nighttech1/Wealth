@@ -4,9 +4,12 @@ import { PurchasePlanModal, PurchasePlanWidget } from "./assets/PurchasePlanModa
 import type { AssetCategory } from "../types/asset";
 import { formatRub } from "../utils/format";
 
+import { PerformanceSummary } from "./assets/PerformanceSummary";
+import type { BookPortfolio } from "./assets/portfolioBook";
 import type { Balance } from "./assets/BankBalances";
 
 interface DashboardHeaderProps {
+  performance?:BookPortfolio[];
   breakdown?: React.ReactNode;
   sources?: Balance[];
   refreshGoals?:()=>void;
@@ -15,7 +18,7 @@ interface DashboardHeaderProps {
   categories?: AssetCategory[];
 }
 
-export function DashboardHeader({ netWorthRub, categories = [], sources = [],refreshGoals, breakdown }: DashboardHeaderProps) {
+export function DashboardHeader({ netWorthRub, categories = [], sources = [],refreshGoals, breakdown, performance }: DashboardHeaderProps) {
   const [purchasePlanOpen, setPurchasePlanOpen] = useState(false);
 
   return (
@@ -39,6 +42,7 @@ export function DashboardHeader({ netWorthRub, categories = [], sources = [],ref
             <p data-testid="portfolio-total" className="font-mono text-4xl font-semibold text-cyan-400 drop-shadow-[0_0_20px_rgba(34,211,238,0.35)] md:text-5xl">
               {formatRub(netWorthRub)}
             </p>
+            {performance && <PerformanceSummary portfolios={performance}/>}
           </div>
           {breakdown}
           {(["vtb","tbank"] as const).some(bank=>!sources.some(s=>s.origin===bank)) && <p className="mt-2 max-w-sm text-xs text-slate-400">Покрытие по банкам указано в разделе счетов.</p>}

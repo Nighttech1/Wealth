@@ -7,6 +7,7 @@ import type { Balance, Position } from "./BankBalances";
 export type Holding = AssetItem & { averagePrice?:string; accrued?:string; priceGain?:string; gainPercent?:string; quantity?: string; price?: string | null; currency?: string | null; unpriced?: boolean };
 export type BookPortfolio = Omit<AssetCategory,"items"> & {
   items: Holding[];
+  source?: Balance;
   allocationTotals?: Map<string, number>;
 };
 const classKey: Record<string, string> = {
@@ -16,7 +17,6 @@ const classKey: Record<string, string> = {
 const cents = (n: number) => Math.round(n * 100);
 const cashKind = "Деньги";
 const debtKind = "Задолженность по счёту";
-const unallocated = "Без разбивки брокера";
 
 function label(position: Position, kind: string) {
   const ticker = position.ticker?.trim();
@@ -29,7 +29,7 @@ function label(position: Position, kind: string) {
 
 function bankPortfolio(source: Balance): BookPortfolio {
   const totalRub = Number(source.amount);
-  const base = {id:source.id, title:source.name, observed:source.observed_at, color:"#38bdf8", totalRub};
+  const base = {source, id:source.id, title:source.name, observed:source.observed_at, color:"#38bdf8", totalRub};
   const item = {metric:"", icon:Wallet};
   if (source.origin !== "broker") {
     return {...base, items:[{...item, id:source.id, name:source.name, assetKind:totalRub < 0 ? debtKind : cashKind, valueRub:totalRub}]};
@@ -57,8 +57,6 @@ function bankPortfolio(source: Balance): BookPortfolio {
     if (key === "currency" || !classes[key] || !Number.isFinite(Number(raw))) continue;
     if (Number(raw) || totals.has(classes[key][0])) totals.set(classes[key][0], cents(Number(raw)));
   }
-  const difference = cents(totalRub) - [...totals.values()].reduce((sum,v)=>sum+v,0);
-  if (difference) totals.set(unallocated, difference);
   return {...base, items, allocationTotals:totals};
 }
 

@@ -57,7 +57,7 @@ export function AssetsDashboard({ showEmpty = false }: AssetsDashboardProps) {
         netWorthRub={total}
         currency={portfolio.currency}
         sources={bank.items} refreshGoals={bank.refresh}
-        categories={allocation}
+        categories={allocation} performance={allocation}
       />
 
       {accounts}

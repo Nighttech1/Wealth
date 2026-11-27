@@ -83,9 +83,15 @@ def asset_classes(portfolio):
     return result
 
 
-def operations(api, account_id, start, end):
+PAYOUT_TYPES = ("OPERATION_TYPE_COUPON", "OPERATION_TYPE_DIVIDEND",
+                "OPERATION_TYPE_DIV_EXT", "OPERATION_TYPE_OVERNIGHT", "OPERATION_TYPE_OVER_INCOME")
+
+
+def operations(api, account_id, start, end, types=None):
     params = {"accountId": account_id, "from": start.isoformat(), "to": end.isoformat(),
               "state": "OPERATION_STATE_EXECUTED", "limit": 500}
+    if types:
+        params["operationTypes"] = list(types)
     seen = set()
     while True:
         result = call(api, "OperationsService/GetOperationsByCursor", params)
@@ -184,7 +190,7 @@ def sync(conn, owner, api, previous):
         aid = account["id"]
         portfolio = call(api, "OperationsService/GetPortfolio", {"accountId": aid, "currency": "RUB"})
         total = portfolio["totalAmountPortfolio"]
-        existing = conn.execute("SELECT synced_at FROM tinvest_accounts WHERE user_id=%s AND account_id=%s",
+        existing = conn.execute("SELECT synced_at,income_since FROM tinvest_accounts WHERE user_id=%s AND account_id=%s",
                                 (owner, aid)).fetchone()
         start = min(previous, existing[0]) - timedelta(days=7) if previous and existing else end - timedelta(days=90)
         limits = call(api, "OperationsService/GetPositions", {"accountId": aid})
@@ -193,25 +199,43 @@ def sync(conn, owner, api, previous):
             VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(user_id,account_id) DO UPDATE SET
             name=excluded.name,total=excluded.total,currency=excluded.currency,active=true,synced_at=excluded.synced_at,account_type=excluded.account_type,positions=excluded.positions,asset_classes=excluded.asset_classes""",
             (owner, aid, account.get("name") or "Брокерский счёт", money(total), total["currency"], end, account.get("type"), Jsonb(positions), Jsonb(asset_classes(portfolio))))
-        conn.execute("""INSERT INTO wealth_broker_daily(user_id,account_id,day,amount,currency,observed_at)
-            VALUES(%s,%s,(%s AT TIME ZONE 'Europe/Moscow')::date,%s,%s,%s)
+        conn.execute("""INSERT INTO wealth_broker_daily(user_id,account_id,day,amount,currency,observed_at,positions)
+            VALUES(%s,%s,(%s AT TIME ZONE 'Europe/Moscow')::date,%s,%s,%s,%s)
             ON CONFLICT(user_id,account_id,day) DO UPDATE SET amount=excluded.amount,
-            currency=excluded.currency,observed_at=excluded.observed_at""",(owner,aid,end,money(total),total["currency"],end))
+            currency=excluded.currency,observed_at=excluded.observed_at,positions=excluded.positions""",
+            (owner,aid,end,money(total),total["currency"],end,Jsonb(positions)))
         # Replace the same interval atomically. The broker may change operation IDs or cancel a movement.
         conn.execute("""DELETE FROM tinvest_movements WHERE user_id=%s AND account_id=%s
                         AND occurred_at BETWEEN %s AND %s""", (owner, aid, start, end))
+        def save_movement(item):
+            payment = item.get("payment") or {}
+            conn.execute("""INSERT INTO tinvest_movements(user_id,account_id,operation_id,occurred_at,
+                  operation_type,name,ticker,amount,currency,instrument_key) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                  ON CONFLICT(user_id,account_id,operation_id) DO UPDATE SET
+                  occurred_at=excluded.occurred_at,operation_type=excluded.operation_type,name=excluded.name,
+                  ticker=excluded.ticker,amount=excluded.amount,currency=excluded.currency,instrument_key=excluded.instrument_key""",
+                  (owner, aid, item["id"], item["date"], item["type"], item.get("name") or item["type"],
+                   item.get("ticker") or "", money(payment) if payment else None, payment.get("currency"),
+                   item.get("instrumentUid") or item.get("figi")))
+
+        if not existing or not existing[1]:
+            opened = account.get("openedDate")
+            since = datetime.fromisoformat(opened.replace("Z", "+00:00")) if opened else end - timedelta(days=90)
+            cursor_date = since
+            while cursor_date < start:
+                until = min(cursor_date + timedelta(days=365), start)
+                for item in operations(api, aid, cursor_date, until, PAYOUT_TYPES):
+                    if item["type"] in PAYOUT_TYPES:
+                        save_movement(item)
+                cursor_date = until
+            conn.execute("UPDATE tinvest_accounts SET income_since=%s WHERE user_id=%s AND account_id=%s",
+                         (since.date(), owner, aid))
         while start < end:
             until = min(start + timedelta(days=30), end)
             for item in operations(api, aid, start, until):
-                payment = item.get("payment")
-                conn.execute("""INSERT INTO tinvest_movements(user_id,account_id,operation_id,occurred_at,
-                      operation_type,name,ticker,amount,currency) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
-                      ON CONFLICT(user_id,account_id,operation_id) DO UPDATE SET
-                      occurred_at=excluded.occurred_at,operation_type=excluded.operation_type,name=excluded.name,
-                      ticker=excluded.ticker,amount=excluded.amount,currency=excluded.currency""",
-                      (owner, aid, item["id"], item["date"], item["type"], item.get("name") or item["type"],
-                       item.get("ticker", ""), money(payment) if payment else None, payment.get("currency") if payment else None))
+                save_movement(item)
             start = until
+
 
 
 @router.post("/connect")
@@ -298,14 +322,52 @@ def balances():
               ORDER BY bank,card_suffix,received_at DESC,event_id DESC
             ), sources AS (
               SELECT 'broker:'||account_id AS id,name,total AS amount,synced_at AS observed_at,
-                     'broker' AS origin,account_type,positions,asset_classes FROM tinvest_accounts
+                     'broker' AS origin,account_type,positions,asset_classes,income_since FROM tinvest_accounts
               WHERE user_id=%s AND active AND lower(currency)='rub'
               UNION ALL SELECT bank||':'||card_suffix,
                 (CASE bank WHEN 'vtb' THEN 'ВТБ' ELSE 'Т-Банк' END)||' •'||card_suffix,
-                balance_kopecks/100.0,received_at,bank,NULL,'[]'::jsonb,'{}'::jsonb FROM latest)
+                balance_kopecks/100.0,received_at,bank,NULL,'[]'::jsonb,'{}'::jsonb,NULL FROM latest)
             SELECT s.*,l.asset_id,g.purpose FROM sources s LEFT JOIN wealth_source_links l
               ON l.user_id=%s AND l.source_id=s.id LEFT JOIN wealth_broker_goals g
               ON g.user_id=%s AND 'broker:'||g.account_id=s.id ORDER BY s.origin,s.name,s.id""", (owner,owner,owner,owner)).fetchall()
+        by_id = {s["id"]: s for s in items}
+        for source in items:
+            source["month_ends"] = {}
+            source["payouts"] = []
+            source["trades"] = []
+        month_ends = cur.execute("""WITH observations AS (
+            SELECT 'broker:'||account_id AS id, day, amount, positions, observed_at
+            FROM wealth_broker_daily WHERE user_id=%s AND lower(currency)='rub'
+            UNION ALL
+            SELECT bank||':'||(CASE WHEN bank='vtb' AND card_suffix='1646' THEN '2674' ELSE card_suffix END),
+              (received_at AT TIME ZONE 'Europe/Moscow')::date,balance_kopecks/100.0,NULL,received_at
+            FROM sms_events WHERE user_id=%s AND balance_kopecks IS NOT NULL AND card_suffix IS NOT NULL
+        ) SELECT DISTINCT ON (id,to_char(day,'YYYY-MM')) id,to_char(day,'YYYY-MM') AS month,amount,positions
+          FROM observations ORDER BY id,to_char(day,'YYYY-MM'),observed_at DESC,amount DESC""", (owner,owner))
+        for row in month_ends:
+            if row["id"] in by_id:
+                by_id[row["id"]]["month_ends"][row["month"]] = {"amount":row["amount"], "positions":row["positions"]}
+        payouts = cur.execute("""SELECT 'broker:'||account_id AS id,
+              to_char(occurred_at AT TIME ZONE 'Europe/Moscow','YYYY-MM') AS month,
+              instrument_key,ticker,lower(currency) AS currency,sum(amount) AS amount
+            FROM tinvest_movements WHERE user_id=%s AND operation_type=ANY(%s)
+            GROUP BY account_id,month,instrument_key,ticker,lower(currency)""",(owner,list(PAYOUT_TYPES)))
+        for row in payouts:
+            source = by_id.get(row.pop("id"))
+            if source is not None:
+                source["payouts"].append(row)
+        trades = cur.execute("""SELECT 'broker:'||account_id AS id,
+              to_char(occurred_at AT TIME ZONE 'Europe/Moscow','YYYY-MM') AS month,
+              instrument_key,ticker,lower(currency) AS currency,
+              sum(greatest(-amount,0)) AS purchases,sum(greatest(amount,0)) AS proceeds
+            FROM tinvest_movements WHERE user_id=%s AND operation_type=ANY(%s)
+            GROUP BY account_id,month,instrument_key,ticker,lower(currency)""",
+            (owner,["OPERATION_TYPE_BUY","OPERATION_TYPE_BUY_CARD","OPERATION_TYPE_SELL",
+                    "OPERATION_TYPE_BUY_MARGIN","OPERATION_TYPE_SELL_MARGIN"]))
+        for row in trades:
+            source = by_id.get(row.pop("id"))
+            if source is not None:
+                source["trades"].append(row)
         accepted=cur.execute("""SELECT source_id FROM wealth_source_links WHERE user_id=%s
             AND starts_with(source_id,'template:') AND asset_id='@separate'""",(owner,)).fetchall()
     return {"items":items,"confirmed_categories":[r["source_id"][9:] for r in accepted]}

@@ -72,6 +72,12 @@ def verify_asset_tables(page, width):
         expect(holdings).to_contain_text("QA-B")
         assert holdings.evaluate("t=>{const scroller=t.parentElement; scroller.scrollLeft=120; return scroller.scrollLeft>0}")
         expect(holdings.get_by_role("columnheader", name="Прирост с покупки")).to_be_visible()
+        header = holdings.get_by_role("button", name="Цена сейчас", exact=True)
+        header.focus()
+        header.press("Alt+ArrowLeft")
+        assert holdings.locator("thead th").nth(1).get_attribute("data-column") == "price"
+        header.press("Alt+ArrowRight")
+        assert holdings.locator("thead th").nth(2).get_attribute("data-column") == "price"
         expect(holdings.locator("tr[data-position]")).to_have_count(14)
         assert holdings.evaluate("t=>t.parentElement.scrollHeight > t.parentElement.clientHeight && t.parentElement.clientHeight <= t.querySelector('tr[data-position]').offsetHeight * 10 + 2")
         account["positions"][1]["price"] = "1100"

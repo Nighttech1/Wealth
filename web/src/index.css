@@ -98,3 +98,19 @@
   .wealth-chevron, .wealth-disclosure > summary::before, .wealth-disclosure::details-content { transition: none; }
   .wealth-child, table tr:has(> td) { animation: none; }
 }
+
+.wealth-performance {display:flex; flex-wrap:wrap; align-items:baseline; gap:.25rem 1rem; font-variant-numeric:tabular-nums}
+.wealth-performance dt {font-size:.68rem; color:#a8b5c8}
+.wealth-performance dd {font-size:.9rem; font-weight:600; color:#e0e9f3}
+.wealth-holdings {scrollbar-width:thin; scrollbar-color:#475569 #111827; overscroll-behavior-x:contain}
+.wealth-holdings table {border-collapse:separate; border-spacing:0; min-width:61rem}
+.wealth-holdings thead th {text-align:right; border-bottom:1px solid #334155; transition:background-color .16s}
+.wealth-holdings thead button {width:100%; min-height:3rem; padding:.5rem 1rem; white-space:nowrap; cursor:grab; touch-action:pan-y; user-select:none}
+.wealth-holdings thead button:active {cursor:grabbing}
+.wealth-holdings thead th + th {border-left:1px solid #263244}
+.wealth-holdings th[data-column=name], .wealth-holdings th[scope=row] {min-width:13rem; text-align:left}
+.wealth-holdings th[scope=row], .wealth-holdings tr[data-position] td {padding:.65rem 1rem; border-bottom:1px solid #233044}
+.wealth-holdings tr[data-position] td {text-align:right; white-space:nowrap}
+.wealth-holdings th[data-target=true] {background:#173447; box-shadow:inset 3px 0 #67e8f9}
+.wealth-holdings thead button:focus-visible {outline:2px solid #67e8f9; outline-offset:-3px}
+@media (prefers-reduced-motion:reduce) {.wealth-holdings thead th {transition:none}}

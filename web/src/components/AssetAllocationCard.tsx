@@ -6,7 +6,7 @@ import type { AssetCategory } from "../types/asset";
 import { formatRub, percentOf } from "../utils/format";
 import { DonutTooltip } from "./charts/DonutTooltip";
 import { CategoryWidgetSettingsModal } from "./assets/CategoryWidgetSettingsModal";
-import { WidgetMoveButton } from "./assets/WidgetMoveButton";
+
 
 
 import { useAssetList } from "./assets/AssetListTools";
@@ -69,7 +69,7 @@ export function AssetAllocationCard({
             >
               <Pencil className="h-4 w-4" />
             </button>
-            <WidgetMoveButton />
+
           </div>
         </div>
         {list.controls}
@@ -114,8 +114,8 @@ export function AssetAllocationCard({
                 const group = groups.find(g => g.id === slice.id);
                 if (!group) return null;
                 return <details key={p.id} className="wealth-disclosure ml-3 border-l border-slate-700 py-1 pl-3 text-sm">
-                  <summary className="cursor-pointer py-2">{p.title} · {group.items.length} поз. · {formatRub(group.totalRub)}</summary>
-                  {group.items.length ? <ul className="max-h-80 overflow-y-auto">{group.items.map(i => <li key={i.id} className="flex justify-between gap-2 py-1"><span>{i.name}</span><span>{i.unpriced ? "—" : formatRub(i.valueRub)}</span></li>)}</ul> : <p>Брокер передал только общую оценку.</p>}
+                  <summary className="cursor-pointer py-2"><span className="flex min-w-0 items-baseline justify-between gap-3"><span>{p.title} <small className="text-slate-400">· {group.items.length} поз.</small></span><b className="shrink-0 whitespace-nowrap tabular-nums">{formatRub(group.totalRub)}</b></span></summary>
+                  {group.items.length ? <ul className="max-h-80 overflow-y-auto">{group.items.map(i => <li key={i.id} className="flex justify-between gap-2 py-1"><span>{i.name}</span><span className="shrink-0 whitespace-nowrap tabular-nums">{i.unpriced ? "—" : formatRub(i.valueRub)}</span></li>)}</ul> : <p>Брокер передал только общую оценку.</p>}
                 </details>;
               })}
               {!byPortfolio && !slice.items.length && <p className="mt-1 text-sm text-slate-400">Брокер передал только общую оценку.</p>}

@@ -297,20 +297,16 @@ export function computeAssetDynamicsExtras(
   const stored = loadAssetDetail(item.id);
   const valueRows = stored?.valueRows?.length ? stored.valueRows : [];
   const profitRows = stored?.profitRows?.length ? stored.profitRows : [];
-  if (valueRows.length === 0) {
-    return { profit: null, profitability: null };
-  }
+  const labels = new Set(col.calendarMonths.map(m=>MONTH_SHORT_LABELS[m.month]+" "+m.year));
+  const payments = profitRows.filter(r=>labels.has(r.period));
+  const profit = payments.length ? payments.reduce((sum,r)=>sum+r.fact,0) : null;
+  if (!valueRows.length) return {profit,profitability:null};
 
   const enriched = enrichPortfolioValueRows(valueRows);
   const roiRows = computeAssetMetricRows("roi", enriched, profitRows);
 
-  const idx = profitRows.findIndex((r) => r.period === period);
-  if (idx < 0) return { profit: null, profitability: null };
-
-  return {
-    profit: profitRows[idx]!.fact,
-    profitability: roiRows.find(row => row.period === period)?.fact ?? null,
-  };
+  const roi = [...roiRows].reverse().find(row=>labels.has(row.period));
+  return {profit, profitability:roi?.fact ?? null};
 }
 
 export type DynamicsExtras = { profit: number | null; profitability: number | null };

@@ -9,7 +9,6 @@ export const classes: Record<string, [string, string]> = {
   futures: ["Фьючерсы", "#fb7185"], options: ["Опционы", "#fb923c"],
   structured: ["Структурные продукты", "#818cf8"],
   metals: ["Драгоценные металлы", "#eab308"],
-  remainder: ["Инвестиции без разбивки", "#94a3b8"],
 };
 
 export function automaticCategories(sources: Balance[]): AssetCategory[] {
@@ -27,14 +26,11 @@ export function automaticCategories(sources: Balance[]): AssetCategory[] {
       add("cards", source, total);
       continue;
     }
-    let classified = 0;
     for (const [key, raw] of Object.entries(source.asset_classes ?? {})) {
       const value = Math.round(Number(raw) * 100);
       if (!Object.prototype.hasOwnProperty.call(classes, key) || !Number.isFinite(value) || value === 0) continue;
-      classified += value;
       add(key, source, value);
     }
-    if (total !== classified) add("remainder", source, total - classified);
   }
   return Array.from(groups.values());
 }
