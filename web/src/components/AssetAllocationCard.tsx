@@ -95,7 +95,7 @@ export function AssetAllocationCard({
                       <Cell key={entry.id} fill={entry.color} />
                     ))}
                   </Pie>
-                  <Tooltip content={<DonutTooltip />} />
+                  <Tooltip content={<DonutTooltip formatValue={formatRub} />} />
                 </PieChart>
               </ResponsiveContainer>
             </div>

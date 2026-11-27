@@ -137,13 +137,6 @@ def verify_asset_tables(page, width):
         expect(dynamics.get_by_text("Тестовая облигация · QA-B",exact=True)).to_be_visible()
 
         # Exercise currency selection, persistence after navigation and conversion on both viewports.
-        fx={"currency":"RUB","rates":{"RUB":1,"USD":100},"date":"2026-11-27","stale":False}
-        tab.route("**/api/v1/director/valuation", lambda route: route.fulfill(json=fx))
-        def save_fx(route):
-            assert route.request.method=="PUT"
-            fx["currency"]="USD"
-            route.fulfill(json={"currency":"USD"})
-        tab.route("**/api/v1/director/valuation/USD", save_fx)
         tab.goto(SITE+"/settings#valuation")
         tab.get_by_label("Валюта портфеля").select_option("USD")
         tab.wait_for_function("()=>document.querySelector('#valuation select').value==='USD'")
@@ -156,6 +149,11 @@ def verify_asset_tables(page, width):
         expect(stock.locator('[data-column="income"]')).to_contain_text("Налог · -0,13")
         expect(stock.locator('[data-column="price"]')).to_have_text("11")
         expect(holdings.get_by_role("columnheader",name="Прогноз прибыли")).to_be_visible()
+        tab.goto(SITE+"/settings#valuation")
+        expect(tab.get_by_label("Валюта портфеля")).to_have_value("USD")
+        with tab.expect_response(lambda r:r.request.method=="PUT" and r.url.endswith("/valuation/RUB")) as reset:
+            tab.get_by_label("Валюта портфеля").select_option("RUB")
+        assert reset.value.ok
 
 
 def select_budget_month(page, month):
@@ -324,9 +322,12 @@ def verify(context, width):
             const independent = categories.some(c => confirmed_categories.includes(c.id) || c.items.some(i => i.enteredByOwner));
             const total = items.filter(s => s.asset_id !== '@skip').reduce((n,s)=>n+Number(s.amount),0);
             const fx=await (await fetch('/api/v1/director/valuation')).json();
-            return {independent, expected: new Intl.NumberFormat('ru-RU', {style:'currency',currency:fx.currency,
+            if(fx.rates.RUB!==1) throw Error('No RUB reference rate');
+            console.info('Reporting rates',fx.date,Object.keys(fx.rates).length);
+            return {independent, rateDate:fx.date, rateCount:Object.keys(fx.rates).length, stale:fx.stale, expected: new Intl.NumberFormat('ru-RU', {style:'currency',currency:fx.currency,
                     maximumFractionDigits:fx.currency==='RUB'?0:2}).format(total/fx.rates[fx.currency])};
         }""")
+        print("Reference rates on VPS:",reconciliation["rateDate"],"currencies",reconciliation["rateCount"],"fallback",reconciliation["stale"])
         if not reconciliation["independent"]:
             assert page.get_by_test_id("portfolio-total").inner_text().strip() == reconciliation["expected"]
             print("Live assets agree with the included account balances")

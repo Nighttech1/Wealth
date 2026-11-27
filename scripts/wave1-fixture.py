@@ -12,6 +12,11 @@ def main():
     event, external = uuid4(), str(uuid4())
     at = "2026-11-23T14:00:00+03:00"
     with db_connection() as conn:
+        from app.director.valuation import parse_rates
+        day, rates = parse_rates(b'<ValCurs Date="27.11.2026"><Valute><CharCode>USD</CharCode><Nominal>1</Nominal><Value>100,00</Value></Valute><Valute><CharCode>EUR</CharCode><Nominal>1</Nominal><Value>110,00</Value></Valute><Valute><CharCode>AMD</CharCode><Nominal>100</Nominal><Value>25,00</Value></Valute></ValCurs>')
+        assert rates["AMD"] == .25
+        conn.execute("INSERT INTO wealth_exchange_rates VALUES(true,%s,%s,now()) ON CONFLICT(singleton) DO UPDATE SET rates=excluded.rates,checked_at=now()",
+                     (day, json.dumps(rates)))
         conn.execute("""INSERT INTO bank_category_mapping(user_id,bank_key,raw_bank_category)
                         VALUES(%s,'vtb','SMS · Покупки QA')""", (owner,))
         for _ in range(2):

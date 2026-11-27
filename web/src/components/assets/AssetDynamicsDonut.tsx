@@ -1,5 +1,6 @@
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
-import { formatRub, percentOf } from "../../utils/format";
+import { useValuation } from "../../context/ValuationContext";
+import { percentOf } from "../../utils/format";
 import { DonutTooltip } from "../charts/DonutTooltip";
 
 interface DonutSlice {
@@ -14,6 +15,7 @@ interface AssetDynamicsDonutProps {
 }
 
 export function AssetDynamicsDonut({ slices, columnLabel }: AssetDynamicsDonutProps) {
+  const {money:formatRub}=useValuation();
   const total = slices.reduce((s, x) => s + x.value, 0);
   const chartData = slices.map((s) => ({
     ...s,
@@ -47,7 +49,7 @@ export function AssetDynamicsDonut({ slices, columnLabel }: AssetDynamicsDonutPr
                   <Cell key={entry.name} fill={entry.color} />
                 ))}
               </Pie>
-              <Tooltip content={<DonutTooltip />} />
+              <Tooltip content={<DonutTooltip formatValue={formatRub} />} />
             </PieChart>
           </ResponsiveContainer>
         </div>

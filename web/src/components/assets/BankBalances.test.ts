@@ -86,7 +86,7 @@ it("keeps security and cash rows distinct and reconciles without inventing posit
   expect(groups.reduce((sum,g)=>sum+g.totalRub,0)).toBe(970);
 });
 
-import { brokerMetrics, portfolioSummary } from "./portfolioPerformance";
+import { brokerMetrics, portfolioSummary, forecastIncome, holdingIncome } from "./portfolioPerformance";
 it("separates payments, revaluation and new deposits, and keeps each period's return on its own basis",()=>{
   const position={instrument:"A",ticker:"TEST",uid:"u1",kind:"share",quantity:"2",price:"55",currency:"rub",gainPercent:"10"};
   const source:Balance={...account("broker:one",130), observed_at:"2026-11-27T10:00:00Z",positions:[position],income_since:"2026-10-01",
@@ -99,4 +99,15 @@ it("separates payments, revaluation and new deposits, and keeps each period's re
   expect(summary.change).toBe(30);
   expect(brokerMetrics(source,book[0].items,col)).toMatchObject({profit:3,profitability:13,roiBasis:"за период"});
   expect(brokerMetrics({...source,month_ends:{}},book[0].items,col)).toMatchObject({profit:3,profitability:10,roiBasis:"цена с покупки"});
+});
+
+it("keeps twelve complete months of cash flow distinct from lifetime receipts and other instruments",()=>{
+  const position={instrument:"X5",uid:"one",ticker:"X5",kind:"share",quantity:"4",price:"2500",currency:"rub"};
+  const pay=(month:string,amount:number,key="one")=>({month,amount,instrument_key:key,ticker:"X5",currency:"rub"});
+  const source:Balance={...account("broker:one",10000), observed_at:"2026-11-27T10:00:00Z",positions:[position],
+    income_since:"2024-01-01",payouts:[pay("2025-02",10),pay("2026-06",100),pay("2026-06",-13),pay("2026-11",50),pay("2026-12",35),pay("2026-06",200,"other")]};
+  const [book]=portfolioBook([],new Map(),[source]);
+  expect(holdingIncome(book,book.items,"2026-11")?.get("rub")).toBe(147);
+  expect(forecastIncome(book,book.items,new Date(source.observed_at))?.get("rub")).toBe(87);
+  expect(forecastIncome({...book,source:{...source,income_since:"2026-04-01"}},book.items,new Date(source.observed_at))).toBeNull();
 });
