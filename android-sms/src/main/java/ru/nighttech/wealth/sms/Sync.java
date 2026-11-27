@@ -76,11 +76,11 @@ public class Sync extends JobService {
         if(token==null)return;
         if(checkSelfPermission(Manifest.permission.READ_SMS)!=PackageManager.PERMISSION_GRANTED)
             throw new SecurityException();
-        boolean upgrade = !p.getBoolean("parser_scan_v6",false);
-        long start = p.getLong(upgrade ? "parser_cursor_v6" : "cursor",0);
+        boolean upgrade = !p.getBoolean("parser_scan_v7",false);
+        long start = p.getLong(upgrade ? "parser_cursor_v7" : "cursor",0);
         scanRange(p,token,start,p.getLong("since",System.currentTimeMillis()),Long.MAX_VALUE,upgrade,null);
         if(!token.equals(p.getString("token",null)))return;
-        p.edit().putBoolean("parser_scan_v6",true).putString("status","Проверено: "+new java.util.Date()).apply();
+        p.edit().putBoolean("parser_scan_v7",true).putString("status","Проверено: "+new java.util.Date()).apply();
         String selected = p.getString("pending_day",null);
         if (selected != null) {
             java.time.LocalDate day = java.time.LocalDate.parse(selected);
@@ -113,7 +113,7 @@ public class Sync extends JobService {
                 long id=rows.getLong(0),date=rows.getLong(2);
                 String bank=Parser.bank(rows.getString(1));
                 String body=rows.getString(3);
-                Parser.Result result=Parser.inspect(body);
+                Parser.Result result=Parser.inspect(bank,body);
                 Long amount=result.amount;
                 String category=amount==null ? null : Parser.category(body,amount);
                 String[] balance=amount==null ? null : Parser.balance(body);
@@ -143,12 +143,19 @@ public class Sync extends JobService {
                     }
                     if(report==null && !historical)checkpoint.putInt("sent",p.getInt("sent",0)+1);
                 } else if(report==null && !historical)checkpoint.putInt("skipped",p.getInt("skipped",0)+1);
+                // Keep each unresolved receipt visible until a later scan actually delivers it.
+                String reviewKey = "review_sms:" + id;
+                if (amount == null && !result.status.startsWith("служебное") && !result.status.startsWith("не найдена сумма"))
+                    checkpoint.putLong(reviewKey,date);
+                else if (p.contains(reviewKey)) checkpoint.remove(reviewKey);
                 if (report != null) {
                     if (report.length() < 24000) {
                         String clock = new java.text.SimpleDateFormat("HH:mm",java.util.Locale.ROOT).format(new java.util.Date(date));
                         report.append(clock).append(" · ").append("vtb".equals(bank)?"ВТБ":"Т-Банк").append(" · ")
                                 .append(amount==null ? result.status : "принято сервером").append('\n');
                     } else if (report.charAt(report.length()-1)=='\n') report.append("Остальные строки проверены; список сокращён.");
+                    if (!token.equals(p.getString("token",null))) return;
+                    if (!checkpoint.commit()) throw new java.io.IOException();
                     continue;
                 }
                 if (amount==null && !result.status.startsWith("служебное")) {
@@ -160,7 +167,7 @@ public class Sync extends JobService {
                     if (amount!=null) checkpoint.putLong("last_tbank_parsed",date);
                 }
                 if(!token.equals(p.getString("token",null)))return;
-                if(upgrade)checkpoint.putLong("parser_cursor_v6",id);
+                if(upgrade)checkpoint.putLong("parser_cursor_v7",id);
                 if(!checkpoint.putLong("cursor",Math.max(deliveredThrough,id)).commit())throw new java.io.IOException();
             }
         }

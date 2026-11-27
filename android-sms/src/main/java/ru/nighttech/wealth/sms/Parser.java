@@ -16,7 +16,7 @@ final class Parser {
     private static final Pattern DEBIT=Pattern.compile("покупка|оплата|списани[ея]|списано|снятие|плат[её]ж|исходящий перевод|перевод по сбп на|перевод на карту");
     private static final Pattern SENT = Pattern.compile("(?iu)\\b(?:вы (?:успешно )?перевели|перевод (?:клиенту|получателю)|отправлен перевод|перевод отправлен)\\b");
     private static final Pattern TRANSFER = Pattern.compile("(?iu)\\bперевод\\b");
-    private static final Pattern MONEY=Pattern.compile("(?<![\\d.,])([0-9]{1,3}(?: [0-9]{3})+|[0-9]+)([.,][0-9]{2})?\\s*(?:₽|руб(?:лей|ля|ль)?\\.?|р\\.|р\\b|rub\\b|rur\\b)");
+    private static final Pattern MONEY=Pattern.compile("(?<![\\d.,])([0-9]{1,3}(?: [0-9]{3})+|[0-9]+)([.,][0-9]{2})?\\s*(?:₽|руб(?:лей|ля|ль)?\\.?|р\\.|р(?![\\p{L}0-9])|rub\\b|rur\\b)");
     private static final Pattern IGNORE=Pattern.compile("код|пароль|подтверд|отказ|отклон|недостаточ|заявк|попытк|запрос|отмен|получател[ья] подтверд|запланирован|предстоит|ожидается|будет зачислен|будет выплачен|будет списан|не выполн|не провед|неуспеш|не прош|не соверш|не отправлен|не перевед[её]н|будет отправлен|планируете|можете (?:совершить|сделать|отправить)|otp|password|code");
     private static final Pattern MCC = Pattern.compile("(?iu)\\b(?:mcc|мсс)(?:[-\\s]+код)?\\s*[:=#-]?\\s*(\\d{4})\\b");
     private static final Pattern[] LABELS = {
@@ -78,6 +78,11 @@ final class Parser {
 
     private static final Pattern SUFFIX = Pattern.compile("(?:[*•]+|(?:карта|карте|карты|мир|mir|visa|mastercard)\\s*[-:]?\\s*)([0-9]{4})(?![0-9])");
     private static final Pattern BALANCE = Pattern.compile("(?:баланс|остаток)(?:\\s+(?:по карте|на сч[её]те))?\\s*[:=]?\\s*");
+    // VTB's receipt for an unsigned outgoing transfer ends with the payee and the booked balance.
+    private static final Pattern VTB_PAYEE_TRANSFER = Pattern.compile(
+            "перевод\\s+" + MONEY.pattern() + "\\s+(?:сч[её]т|карта)\\s*\\*\\d{4}\\s+"
+            + "(?!от\\s)[а-яё][а-яё-]{1,40}(?:\\s+[а-яё][а-яё-]{1,40})?\\s+[а-яё]\\.\\s+"
+            + "баланс\\s+" + MONEY.pattern() + "(?:\\s+(?:[01]\\d|2[0-3]):[0-5]\\d)?");
     static String[] balance(String body) {
         String s=body.toLowerCase(Locale.ROOT).replace('\u00a0',' ').replace('\u202f',' ');
         if(s.contains("кредит") || s.contains("лимит")) return null;
@@ -101,13 +106,15 @@ final class Parser {
         Result(Long amount,String status) { this.amount=amount; this.status=status; }
     }
     static Long parse(String body) { return inspect(body).amount; }
-    static Result inspect(String body) {
+    static Result inspect(String body) { return inspect(null,body); }
+    static Result inspect(String bank, String body) {
         if(body==null || body.length()>2048) return new Result(null,"формат текста не поддерживается");
         String s=body.toLowerCase(Locale.ROOT).replace('\u00a0',' ').replace('\u202f',' ');
         if(IGNORE.matcher(MCC.matcher(s).replaceAll(" ")).find()) return new Result(null,"служебное сообщение или операция не подтверждена");
+        boolean vtbPayeeTransfer = "vtb".equals(bank) && VTB_PAYEE_TRANSFER.matcher(s.trim()).matches();
         s=s.split("баланс|остаток|доступно|доступный лимит",2)[0];
         boolean credit=CREDIT.matcher(s).find(), debit=DEBIT.matcher(s).find();
-        if(!credit && !debit) debit=SENT.matcher(s).find();
+        if(!credit && !debit) debit=vtbPayeeTransfer || SENT.matcher(s).find();
         if(credit && debit) return new Result(null,"противоречивое направление операции");
         Matcher m=MONEY.matcher(s);
         if(!m.find()) return new Result(null,"не найдена сумма операции в рублях");

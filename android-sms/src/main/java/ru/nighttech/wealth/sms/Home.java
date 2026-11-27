@@ -43,10 +43,21 @@ public class Home extends Activity {
         String diagnostic=parsed>0 ? "Последняя операция Т-Банка: "+new java.util.Date(parsed)
                 : inbox>0 ? "SMS Т-Банка найдено. Денежная операция не распознана."
                 : "Входящих SMS Т-Банка после привязки пока не найдено. Проверьте обычные SMS, доступ к ним и уведомления банка.";
+        int unresolved=0;
+        long oldest=Long.MAX_VALUE;
+        for (java.util.Map.Entry<String,?> entry : p.getAll().entrySet()) {
+            if (entry.getKey().startsWith("review_sms:") && entry.getValue() instanceof Long) {
+                unresolved++;
+                oldest=Math.min(oldest,(Long)entry.getValue());
+            }
+        }
+        String review=unresolved==0 ? "" : "\nТребуют проверки: " + unresolved
+                + ". Проверьте SMS за дату, начиная с "
+                + new java.text.SimpleDateFormat("dd.MM.yyyy",java.util.Locale.ROOT).format(new java.util.Date(oldest)) + ".";
         status.setText((linked?"Телефон привязан":"Сбор выключен")+"\n"+
-                p.getString("status","")+"\nДоставлено: "+p.getInt("sent",0)+" · Пропущено: "+p.getInt("skipped",0)+"\n"+diagnostic +
+                p.getString("status","")+"\nДоставлено: "+p.getInt("sent",0)+" · Пропущено: "+p.getInt("skipped",0)+"\n"+diagnostic + review +
                 (p.contains("last_delivery_error") ? "\n"+p.getString("last_delivery_error","") : "") +
-                (p.contains("last_skip") ? "\nПоследний пропуск: "+p.getString("last_skip","") : "") +
+                (unresolved>0 && p.contains("last_skip") ? "\nПоследний пропуск: "+p.getString("last_skip","") : "") +
                 (p.contains("day_report") ? "\n"+p.getString("day_report","") : ""));
     }
     public void onCreate(Bundle b){

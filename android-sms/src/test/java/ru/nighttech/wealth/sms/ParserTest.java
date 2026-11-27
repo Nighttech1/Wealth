@@ -38,6 +38,25 @@ public class ParserTest {
     assertEquals("не определено направление операции",Parser.inspect("Перевод СБП 100 ₽").status);
     assertNull(Parser.parse("Вам перевели 100 ₽"));
  }
+ @Test public void vtbBookedPersonTransfer() {
+    String receipt="Перевод 12500р Счет*7310\nАнна К. Баланс 8132.55р 23:43";
+    assertEquals(Long.valueOf(-1250000),Parser.inspect("vtb",receipt).amount);
+    assertArrayEquals(new String[]{"7310","813255"},Parser.balance(receipt));
+    assertEquals(Long.valueOf(-1250000),Parser.inspect("vtb",receipt.replace("12500р","12 500,00 ₽").replace("Счет","Счёт")).amount);
+    assertNull(Parser.inspect("tbank",receipt).amount);
+    assertNull(Parser.inspect("vtb","Перевод 12500р Счет*7310").amount);
+    assertNull(Parser.inspect("vtb",receipt.replace("Анна К.","без направления")).amount);
+    assertNull(Parser.inspect("vtb","Код подтверждения. "+receipt).amount);
+    assertEquals(Long.valueOf(1250000),Parser.inspect("vtb",receipt.replace("Перевод ","Входящий перевод ")).amount);
+ }
+ @Test public void neighboringVtbReceiptsUseTransactionAmount() {
+    assertEquals(Long.valueOf(1500),Parser.inspect("vtb",
+        "Поступление кешбэка за покупки у партнеров 15р Счет*7310 Баланс 940,55р 18:10").amount);
+    assertEquals(Long.valueOf(-80000),Parser.inspect("vtb",
+        "Оплата СБП 800р Счет*7310 Прием платежей Баланс 140,55р 18:15").amount);
+    assertEquals(Long.valueOf(-3000),Parser.inspect("vtb",
+        "Оплата 30р Карта*8350 Магазин Баланс 110,55р 18:18").amount);
+ }
  @Test public void spend(){assertEquals(Long.valueOf(-123450),Parser.parse("Оплата 1 234,50 руб. Баланс 3000 руб."));}
  @Test public void income(){assertEquals(Long.valueOf(50000),Parser.parse("Карта *1234. Зачисление 500 ₽"));}
  @Test public void privateOrAmbiguous(){for(String s:new String[]{"Код 000000 для оплаты 100 ₽","Отказ. Покупка 10 ₽","Покупка 50 ₽ комиссия 5 ₽","Остаток 20 руб.","Оплата 20 USD"})assertNull(Parser.parse(s));}
