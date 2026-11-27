@@ -42,15 +42,19 @@ export function AssetCategoryCard({category}: {category:BookPortfolio}) {
     setOrder(next);
     try {localStorage.setItem(storageKey,JSON.stringify(next));} catch { /* Keep session order. */ }
   }
-  function hit(e:PointerEvent<HTMLButtonElement>) {
+  function hit(e:PointerEvent<HTMLButtonElement>, scroll=false) {
     const elements=e.currentTarget.closest("tr")?.querySelectorAll<HTMLElement>("th[data-column]");
     if (!elements?.length) return;
     const region=e.currentTarget.closest('[role="region"]');
     const bounds=region?.getBoundingClientRect();
-    if (bounds && region) {
+    if (scroll && bounds && region) {
       if (e.clientX>bounds.right-30) region.scrollLeft+=24;
       if (e.clientX<bounds.left+30) region.scrollLeft-=24;
     }
+    const row=e.currentTarget.closest("tr")!;
+    const rect=row.getBoundingClientRect();
+    const under=document.elementFromPoint(e.clientX,rect.top+rect.height/2)?.closest<HTMLElement>("th[data-column]");
+    if (under && under.parentElement===row) return under.dataset.column as Column;
     return ([...elements].find(th=>e.clientX<th.getBoundingClientRect().right)??elements[elements.length-1]).dataset.column as Column;
   }
   const groups=bookAllocation([category]);
@@ -70,11 +74,11 @@ export function AssetCategoryCard({category}: {category:BookPortfolio}) {
     <div tabIndex={0} role="region" aria-label={"Прокрутка позиций "+category.title} className="wealth-holdings max-h-[27.5rem] max-w-full overflow-auto rounded-xl border border-slate-800 focus-visible:outline-cyan-400">
       <table aria-label={"Позиции портфеля "+category.title} className="w-full text-xs tabular-nums sm:text-sm">
         <thead className="sticky top-0 z-10 bg-slate-950 text-slate-300"><tr>{order.map(c=>
-          <motion.th layout={reduced?false:"position"} transition={{duration:0.2}} key={c} scope="col" data-column={c} data-target={target===c || undefined}>
+          <motion.th layout={reduced?false:"position"} layoutDependency={order} transition={{duration:0.2}} key={c} scope="col" data-column={c} data-target={target===c || undefined}>
             <button type="button" title="Перетащить столбец · Alt + ← / →" aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight" aria-pressed={c==="gainPercent"?byGain:undefined}
               onKeyDown={e=>{if (e.altKey && (e.key==="ArrowLeft" || e.key==="ArrowRight")) {e.preventDefault();const to=order[order.indexOf(c)+(e.key==="ArrowLeft"?-1:1)];if(to) move(c,to);}}}
               onPointerDown={e=>{if (!e.isPrimary || e.button!==0) return;gesture.current={source:c,x:e.clientX,active:false};suppressClick.current=false;e.currentTarget.setPointerCapture(e.pointerId);}}
-              onPointerMove={e=>{const g=gesture.current;if(!g) return;if(Math.abs(e.clientX-g.x)>6) g.active=true;if(g.active) setTarget(hit(e)??null);}}
+              onPointerMove={e=>{const g=gesture.current;if(!g) return;if(Math.abs(e.clientX-g.x)>6) g.active=true;if(g.active) setTarget(hit(e,true)??null);}}
               onPointerCancel={()=>{gesture.current=null;setTarget(null);}}
               onPointerUp={e=>{const g=gesture.current;if(g?.active) {move(g.source,hit(e)??c);suppressClick.current=true;}gesture.current=null;setTarget(null);}}
               onClick={()=>{if(c==="gainPercent" && !suppressClick.current) setByGain(v=>!v);suppressClick.current=false;}}>

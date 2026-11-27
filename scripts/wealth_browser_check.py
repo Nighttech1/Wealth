@@ -74,17 +74,19 @@ def verify_asset_tables(page, width):
         expect(holdings.get_by_role("columnheader", name="Прирост с покупки")).to_be_visible()
         header = holdings.get_by_role("button", name="Цена сейчас", exact=True)
         # Bring two adjacent headings inside the scroller, then drag the first.
-        header.scroll_into_view_if_needed()
-        origins = holdings.evaluate("""t=>{
-            const r=t.parentElement, a=t.querySelector('th[data-column=price]'), b=a.nextElementSibling;
-            r.scrollLeft += a.getBoundingClientRect().left-r.getBoundingClientRect().left-6;
-            return [a,b].map(e=>{const box=e.getBoundingClientRect(); return [box.left+15,box.top+box.height/2]});
+        header.evaluate("""el=>{
+            el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+            const scroller=el.closest('[role=region]');
+            scroller.scrollLeft+=el.getBoundingClientRect().left-scroller.getBoundingClientRect().left-8;
         }""")
-        tab.mouse.move(*origins[0])
+        destination = holdings.get_by_role("button", name="Стоимость", exact=True)
+        header.hover()
         tab.mouse.down()
-        tab.mouse.move(*origins[1], steps=7)
-        tab.mouse.up()
-        assert holdings.locator("thead th").nth(3).get_attribute("data-column") == "price"
+        try:
+            destination.hover()
+        finally:
+            tab.mouse.up()
+        expect(holdings.locator("thead th").nth(3)).to_have_attribute("data-column","price")
         header.press("Alt+ArrowLeft")
         header.focus()
         header.press("Alt+ArrowLeft")
