@@ -4,7 +4,6 @@ import { Building2, RefreshCw } from "lucide-react";
 import {
   categoryMappingsApi,
   SUPPORTED_BANKS,
-  type BankCategoryMappingItem,
   type BankCategoryMappingsDto,
   type BudgetCategoryOption,
 } from "../../services/categoryMappingsApi";
@@ -20,7 +19,10 @@ export function BankCategoryMappingsPanel() {
   const [data, setData] = useState<BankCategoryMappingsDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [savingId, setSavingId] = useState<string | null>(null);
+  const [drafts,setDrafts] = useState<Record<string,string>>({});
+  const [saving,setSaving] = useState(false);
+  const [status,setStatus] = useState("");
+  const dirty=Object.keys(drafts).length>0;
 
   const currentRequest = useRef(0);
   const load = useCallback(async () => {
@@ -46,21 +48,24 @@ export function BankCategoryMappingsPanel() {
     [data]
   );
 
-  async function onMappingChange(item: BankCategoryMappingItem, lineId: string | null) {
-    if (!data || data.bank_key !== bank) return;
-    setSavingId(item.id);
+  async function save() {
+    if (saving || !dirty || data?.bank_key!==bank) return;
+    setSaving(true);
+    setStatus("");
     try {
-      await categoryMappingsApi.save({
-        bank_key: bank,
-        raw_bank_category: item.raw_bank_category,
-        internal_budget_line_id: lineId,
-      });
+      for (const item of data.mappings) {
+        if (!(item.id in drafts)) continue;
+        const lineId=drafts[item.id] || null;
+        await categoryMappingsApi.save({bank_key:bank, raw_bank_category:item.raw_bank_category, internal_budget_line_id:lineId});
+        setDrafts(current=>{const next={...current}; delete next[item.id]; return next;});
+      }
+      setStatus("Правила сохранены");
+    } catch (e) {
+      setStatus("Не удалось сохранить все правила. "+(e instanceof Error ? e.message : String(e)));
+    } finally {
       announceFinanceChange();
       await load();
-    } catch (e) {
-      alert(e instanceof Error ? e.message : String(e));
-    } finally {
-      setSavingId(null);
+      setSaving(false);
     }
   }
 
@@ -80,7 +85,7 @@ export function BankCategoryMappingsPanel() {
         </div>
         <button
           type="button"
-          onClick={() => void load()}
+          disabled={saving || dirty} onClick={() => void load()}
           className="inline-flex items-center gap-2 rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-400 hover:text-cyan-300"
         >
           <RefreshCw className="h-3.5 w-3.5" />
@@ -91,9 +96,9 @@ export function BankCategoryMappingsPanel() {
       <label className="mt-6 block max-w-xs">
         <span className="text-xs font-medium uppercase tracking-wider text-slate-500">Банк</span>
         <select
-          disabled={savingId !== null}
+          disabled={saving || dirty}
           value={bank}
-          onChange={(e) => setBank(e.target.value)}
+          onChange={(e) => {setStatus(""); setBank(e.target.value);}}
           className="mt-2 w-full rounded-xl border border-slate-800 bg-slate-950/60 px-4 py-3 text-sm text-slate-200 focus:border-cyan-500/50 focus:outline-none"
         >
           {Object.entries(SUPPORTED_BANKS).map(([key, label]) => (
@@ -136,11 +141,18 @@ export function BankCategoryMappingsPanel() {
               </div>
               <select
                 aria-label={"Статья для "+item.raw_bank_category}
-                value={item.internal_budget_line_id ?? ""}
-                disabled={savingId === item.id}
-                onChange={(e) =>
-                  void onMappingChange(item, e.target.value ? e.target.value : null)
-                }
+                value={drafts[item.id] ?? item.internal_budget_line_id ?? ""}
+                disabled={saving}
+                onChange={e=>{
+                  const value=e.target.value;
+                  setStatus("");
+                  setDrafts(current=>{
+                    const next={...current};
+                    if (value===(item.internal_budget_line_id??"")) delete next[item.id];
+                    else next[item.id]=value;
+                    return next;
+                  });
+                }}
                 className="w-full rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2.5 text-sm text-slate-200 focus:border-cyan-500/50 focus:outline-none disabled:opacity-60"
               >
                 <option value="">— Неразмеченное —</option>
@@ -163,6 +175,13 @@ export function BankCategoryMappingsPanel() {
           ))}
         </ul>
       )}
+      <div className="mt-5 flex items-center justify-end gap-3 border-t border-slate-700 pt-4">
+        <span role="status" className="text-sm text-slate-300">{status || (dirty ? "Есть изменения" : "")}</span>
+        <button type="button" disabled={!dirty || loading || saving} onClick={()=>void save()}
+          className="rounded-lg bg-cyan-300 px-4 py-2 font-semibold text-slate-950 disabled:opacity-40">
+          {saving ? "Сохранение…" : "Сохранить"}
+        </button>
+      </div>
     </section>
   );
 }

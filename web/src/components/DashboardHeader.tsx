@@ -46,14 +46,13 @@ export function DashboardHeader({ netWorthRub, categories = [], sources = [],ref
           </div>
           {breakdown}
           {(["vtb","tbank"] as const).some(bank=>!sources.some(s=>s.origin===bank)) && <p className="mt-2 max-w-sm text-xs text-slate-400">Покрытие по банкам указано в разделе счетов.</p>}
-          {categories.length > 0 && (
+
             <div className="mt-4">
               <PurchasePlanWidget
                 categories={categories}
                 onOpen={() => setPurchasePlanOpen(true)}
               />
             </div>
-          )}
         </div>
         <div className="w-full shrink-0 lg:min-w-[min(100%,42rem)] lg:max-w-3xl lg:border-l lg:border-slate-800/80 lg:pl-8">
           <FinancialGoalsBlock sources={sources} refresh={refreshGoals} />

@@ -5,25 +5,71 @@ import { Cell, Pie, PieChart, ResponsiveContainer } from "recharts";
 import { formatRub } from "../utils/format";
 import { useAssetList } from "./assets/AssetListTools";
 import { bookAllocation, type BookPortfolio, type Holding } from "./assets/portfolioBook";
-import { AssetItemSideMetrics } from "./assets/AssetItemSideMetrics";
+import { holdingIncome } from "./assets/portfolioPerformance";
+import { DragScrollArea } from "./ui/DragScrollArea";
 import { PerformanceSummary } from "./assets/PerformanceSummary";
 
-const labels={name:"Позиция",averagePrice:"Цена покупки, средняя",price:"Цена сейчас",valueRub:"Стоимость",priceGain:"Прирост с покупки",gainPercent:"Прирост, %"};
+const labels={name:"Позиция",quantity:"Кол-во",averagePrice:"Средняя покупка",price:"Цена сейчас",valueRub:"Стоимость",priceGain:"Прирост с покупки",gainPercent:"Прирост, %",income:"Прибыль"};
 type Column=keyof typeof labels;
 const columns=Object.keys(labels) as Column[];
 const number=new Intl.NumberFormat("ru-RU",{maximumFractionDigits:2});
 function loadOrder(key:string):Column[] {
   try {
     const saved:unknown=JSON.parse(localStorage.getItem(key)??"null");
-    if (Array.isArray(saved) && saved.length===columns.length && columns.every(c=>saved.includes(c))) return saved;
+    if (Array.isArray(saved)) {
+      const order:Column[]=[...new Set<Column>(saved.filter(c=>columns.includes(c)))];
+      if (!order.includes("quantity")) order.splice(order.indexOf("name")+1,0,"quantity");
+      return [...order,...columns.filter(c=>!order.includes(c))];
+    }
   } catch { /* Storage may be unavailable in private mode. */ }
   return columns;
 }
-function cell(i:Holding,c:Column) {
-  if (c==="name") return <>{i.name}<small className="block text-slate-400">{i.quantity && number.format(Number(i.quantity))}</small></>;
-  if (c==="valueRub") return i.unpriced?"—":formatRub(i.valueRub);
-  if (c==="gainPercent") return i.gainPercent!=null ? <span className={Number(i.gainPercent)<0?"text-rose-300":"text-emerald-300"}>{number.format(Number(i.gainPercent))}%</span> : <>{i.metric || "—"}<AssetItemSideMetrics item={i}/></>;
-  return i[c]==null ? "—" : number.format(Number(i[c]))+" "+(i.currency??"").toUpperCase();
+const unavailable=<span title="Недостаточно данных для расчёта">—</span>;
+function money(amounts:Map<string,number>|null) {
+  if (!amounts) return unavailable;
+  if (!amounts.size) return formatRub(0);
+  return [...amounts].map(([currency,value])=>number.format(value)+" "+(currency==="rub"?"₽":currency.toUpperCase())).join(" / ");
+}
+function aggregate(rows:Holding[], column:Column, portfolio:BookPortfolio) {
+  if (column==="income") return money(holdingIncome(portfolio,rows));
+  if (!rows.length) return unavailable;
+  if (column==="quantity") {
+    if (rows.some(i=>i.quantity==null)) return unavailable;
+    if (rows[0].assetKind==="Деньги" && rows.length>1 && new Set(rows.map(i=>i.name.split(" · ")[0])).size>1)
+      return <span title="Количество в разных валютах">Разные валюты</span>;
+    return number.format(rows.reduce((n,i)=>n+Number(i.quantity),0));
+  }
+  if (column==="gainPercent" && rows.length===1)
+    return rows[0].gainPercent==null ? unavailable : number.format(Number(rows[0].gainPercent))+"%";
+  if (column==="gainPercent") {
+    let cost=0, gain=0;
+    for (const i of rows) {
+      if (i.unpriced || !Number(i.price) || i.gainPercent==null || Number(i.gainPercent)<=-100) return unavailable;
+      const clean=i.valueRub*Number(i.price)/(Number(i.price)+Number(i.accrued??0));
+      const basis=clean/(1+Number(i.gainPercent)/100);
+      gain+=clean-basis; cost+=basis;
+    }
+    return cost>0 ? number.format(100*gain/cost)+"%" : unavailable;
+  }
+  if (column!=="price" && column!=="averagePrice" && column!=="priceGain") return unavailable;
+  const sums=new Map<string,number>(), units=new Map<string,number>();
+  for (const i of rows) {
+    if (i[column]==null || !i.currency) return unavailable;
+    const weight=column==="priceGain" ? 1 : Number(i.quantity);
+    if (!Number.isFinite(weight)) return unavailable;
+    sums.set(i.currency,(sums.get(i.currency)??0)+Number(i[column])*weight);
+    units.set(i.currency,(units.get(i.currency)??0)+weight);
+  }
+  if (column!=="priceGain") for (const [currency,n] of sums) {
+    if (!units.get(currency)) return unavailable;
+    sums.set(currency,n/units.get(currency)!);
+  }
+  return money(sums);
+}
+function cell(i:Holding,c:Column,portfolio:BookPortfolio) {
+  if (c==="name") return i.name;
+  if (c==="valueRub") return i.unpriced?unavailable:formatRub(i.valueRub);
+  return aggregate([i],c,portfolio);
 }
 
 export function AssetCategoryCard({category}: {category:BookPortfolio}) {
@@ -71,7 +117,7 @@ export function AssetCategoryCard({category}: {category:BookPortfolio}) {
       </div>
     </header>
     {list.controls}
-    <div tabIndex={0} role="region" aria-label={"Прокрутка позиций "+category.title} className="wealth-holdings max-h-[27.5rem] max-w-full overflow-auto rounded-xl border border-slate-800 focus-visible:outline-cyan-400">
+    <DragScrollArea role="region" label={"Прокрутка позиций "+category.title} className="wealth-holdings max-h-[27.5rem] max-w-full overflow-auto rounded-xl border border-slate-800 focus-visible:outline-cyan-400">
       <table aria-label={"Позиции портфеля "+category.title} className="w-full text-xs tabular-nums sm:text-sm">
         <thead className="sticky top-0 z-10 bg-slate-950 text-slate-300"><tr>{order.map(c=>
           <motion.th layout={reduced?false:"position"} layoutDependency={order} transition={{duration:0.2}} key={c} scope="col" data-column={c} data-target={target===c || undefined}>
@@ -90,15 +136,18 @@ export function AssetCategoryCard({category}: {category:BookPortfolio}) {
           if(group.items.length && !rows.length) return null;
           const open=expanded.includes(group.id) || list.filtered;
           return <tbody key={group.id}>
-            <tr><th colSpan={order.length} className="pt-1"><button type="button" aria-expanded={open} className="flex w-full items-center justify-between rounded-lg bg-slate-800/70 px-3 py-3 text-left" onClick={()=>setExpanded(ids=>ids.includes(group.id)?ids.filter(id=>id!==group.id):[...ids,group.id])}>
-              <span><span aria-hidden style={{color:group.color}}><i className="wealth-chevron"/></span> {group.title} · {group.items.length}</span><span>{formatRub(group.totalRub)}</span></button></th></tr>
+            <tr className="wealth-subtotal">{order.map(c=>c==="name"?
+              <th scope="row" key={c}><button type="button" aria-expanded={open} onClick={()=>setExpanded(ids=>ids.includes(group.id)?ids.filter(id=>id!==group.id):[...ids,group.id])}>
+                <span aria-hidden style={{color:group.color}}><i className="wealth-chevron"/></span> {group.title} · {rows.length}
+              </button></th>:
+              <td key={c} data-column={c}>{c==="valueRub" ? list.filtered && rows.length ? (rows.some(i=>i.unpriced)?unavailable:formatRub(rows.reduce((sum,i)=>sum+i.valueRub,0))) : formatRub(group.totalRub) : aggregate(rows,c,category)}</td>)}</tr>
             {open && !rows.length && <tr><td colSpan={order.length}>Брокер передал только общую оценку.</td></tr>}
             {open && rows.map(i=><tr key={i.id} data-position className="wealth-child h-11 border-b border-slate-800">
-              {order.map(c=>c==="name"?<motion.th key={c} layout={reduced?false:"position"} layoutDependency={order} scope="row">{cell(i,c)}</motion.th>:<motion.td key={c} layout={reduced?false:"position"} layoutDependency={order}>{cell(i,c)}</motion.td>)}
+              {order.map(c=>c==="name"?<motion.th key={c} layout={reduced?false:"position"} layoutDependency={order} scope="row">{cell(i,c,category)}</motion.th>:<motion.td data-column={c} key={c} layout={reduced?false:"position"} layoutDependency={order}>{cell(i,c,category)}</motion.td>)}
             </tr>)}
           </tbody>;
         })}
       </table>
-    </div>
+    </DragScrollArea>
   </article>;
 }

@@ -14,6 +14,7 @@ interface DragScrollAreaProps {
   style?: CSSProperties;
   axis?: DragScrollAxis;
   role?: string;
+  label?: string;
 }
 
 function isInteractiveTarget(target: EventTarget | null): boolean {
@@ -32,6 +33,7 @@ export function DragScrollArea({
   style,
   axis = "both",
   role,
+  label,
 }: DragScrollAreaProps) {
   const ref = useRef<HTMLDivElement>(null);
   const drag = useRef({
@@ -51,7 +53,7 @@ export function DragScrollArea({
 
   const onPointerDown = useCallback(
     (e: PointerEvent<HTMLDivElement>) => {
-      if (e.button !== 0 && e.pointerType === "mouse") return;
+      if (e.pointerType === "touch" || !e.isPrimary || e.button !== 0) return;
       if (isInteractiveTarget(e.target)) return;
       const el = ref.current;
       if (!el) return;
@@ -114,6 +116,8 @@ export function DragScrollArea({
     <div
       ref={ref}
       role={role}
+      aria-label={label}
+      tabIndex={label ? 0 : undefined}
       className={`drag-scroll-area cursor-grab overflow-auto scrollbar-thin ${className}`}
       style={style}
       onPointerDown={onPointerDown}

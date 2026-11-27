@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { MonthlyTradePlan } from "./MonthlyTradePlan";
 import { createPortal } from "react-dom";
 import { ShoppingCart, Trash2, X } from "lucide-react";
 import type { AssetCategory, AssetItem } from "../../types/asset";
@@ -368,6 +369,7 @@ function PurchasePlanCategoryPanel({
 }
 
 export function PurchasePlanModal({ open, onClose, categories }: PurchasePlanModalProps) {
+  const [section,setSection]=useState<"trades"|"valuation">("trades");
   const [plan, setPlan] = useState<PurchasePlanStore>(() => loadPurchasePlan());
   const [activePortfolioId, setActivePortfolioId] = useState<string>(
     () => categories[0]?.id ?? "",
@@ -404,7 +406,7 @@ export function PurchasePlanModal({ open, onClose, categories }: PurchasePlanMod
 
   if (!open) return null;
 
-  const monthLabel = purchasePlanMonthLabelGenitive();
+
 
   const modal = (
     <div className="fixed inset-0 z-[10000] flex items-center justify-center p-4" role="dialog" aria-modal>
@@ -412,21 +414,19 @@ export function PurchasePlanModal({ open, onClose, categories }: PurchasePlanMod
       <div className="glass-card relative z-10 flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden shadow-glow">
         <div className="flex items-start justify-between gap-4 border-b border-slate-800 p-5 md:p-6">
           <div>
-            <p className="text-xs uppercase tracking-wider text-slate-500">План закупки</p>
-            <h2 className="text-xl font-semibold text-white md:text-2xl">
-              План закупки {monthLabel}
-            </h2>
-            <p className="mt-1 text-xs text-slate-500">
-              Запланируйте закупки по категориям активов — стоимость, прогноз через год, прибыль и
-              доходность считаются автоматически.
-            </p>
+            <h2 className="text-xl font-semibold">Финансовый план</h2>
+            <div className="mt-3 flex flex-wrap gap-3 text-sm">
+              {(["trades","valuation"] as const).map(key=><button key={key} aria-pressed={section===key}
+                className={section===key?"text-cyan-300 underline underline-offset-4":"text-slate-400"}
+                onClick={()=>setSection(key)}>{key==="trades"?"Покупки и продажи":"Оценка покупок"}</button>)}
+            </div>
           </div>
-          <button type="button" onClick={onClose} className="text-slate-500 hover:text-cyan-400">
+          <button type="button" onClick={onClose} aria-label="Закрыть финансовый план" className="text-slate-500 hover:text-cyan-400">
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        {categories.length === 0 ? (
+        {section==="trades" ? <MonthlyTradePlan/> : categories.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500">
             Сначала добавьте категории активов в разделе «Активы».
           </div>
@@ -496,9 +496,6 @@ export function PurchasePlanModal({ open, onClose, categories }: PurchasePlanMod
 
 export function PurchasePlanWidget({ onOpen }: { categories: AssetCategory[]; onOpen: () => void }) {
   const month = purchasePlanMonthLabelGenitive();
-  const plan = loadPurchasePlan();
-  const plannedCount = Object.values(plan.portfolios).reduce((s, arr) => s + arr.length, 0);
-
   return (
     <button
       type="button"
@@ -507,13 +504,10 @@ export function PurchasePlanWidget({ onOpen }: { categories: AssetCategory[]; on
     >
       <div className="flex items-center gap-2">
         <ShoppingCart className="h-4 w-4 text-amber-400" aria-hidden />
-        <p className="text-xs text-slate-500">План закупки</p>
+        <p className="text-xs text-slate-500">Финансовый план</p>
       </div>
       <p className="mt-1 font-mono text-lg font-semibold capitalize text-amber-200">
         {month}
-      </p>
-      <p className="mt-0.5 text-[11px] text-slate-500">
-        {plannedCount > 0 ? `${plannedCount} актив(ов) в плане` : "Нажмите, чтобы запланировать"}
       </p>
     </button>
   );

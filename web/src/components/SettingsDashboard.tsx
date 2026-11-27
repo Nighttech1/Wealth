@@ -93,7 +93,7 @@ export function SettingsDashboard() {
   const { portfolio, visibleCategoryIds, setCategoryVisible } = usePortfolio();
 
   return (
-    <main className="mx-auto max-w-3xl px-4 py-6 md:px-8 md:py-10">
+    <main className="wealth-settings mx-auto max-w-3xl px-4 py-6 md:px-8 md:py-10">
       <header className="glass-card p-6 shadow-glow md:p-8">
         <div className="flex items-start gap-3">
           <Settings className="h-8 w-8 text-cyan-400" aria-hidden />

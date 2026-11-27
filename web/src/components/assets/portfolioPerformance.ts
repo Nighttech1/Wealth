@@ -40,6 +40,50 @@ function belongs(row:Pick<Payout,"instrument_key"|"ticker">, positions:Position[
   return !!row.ticker && all.filter(p=>p.ticker===row.ticker).length===1 && positions.some(p=>p.ticker===row.ticker);
 }
 
+type Amounts = Map<string,number>;
+function addAmount(totals:Amounts, currency:string, amount:number) {
+  const key=currency.toLowerCase();
+  totals.set(key,(totals.get(key)??0)+amount);
+}
+
+function manualIncome(id:string, through:string): Amounts | null {
+  const totals:Amounts=new Map();
+  for (const row of loadAssetDetail(id)?.profitRows??[]) {
+    const [label,year]=row.period.split(" ");
+    const index=months.indexOf(label);
+    if (index>=0 && year && year+"-"+String(index+1).padStart(2,"0")<=through)
+      addAmount(totals,"rub",row.fact);
+  }
+  return totals.size ? totals : null;
+}
+
+export function holdingIncome(portfolio:BookPortfolio, items:Holding[], through=observedMonth(new Date())): Amounts | null {
+  if (!items.length) return null;
+  const source=portfolio.source;
+  const totals:Amounts=new Map();
+  if (source?.origin==="broker") {
+    const all=source.positions??[];
+    const ids=new Set(items.map(i=>i.id));
+    const selected=all.filter(p=>ids.has(source.id+"/"+key(p)));
+    let unassigned=false;
+    for (const row of source.payouts??[]) {
+      if (row.month>through) continue;
+      if (!row.instrument_key && !row.ticker) {unassigned=true;continue;}
+      if (!belongs(row,selected,all)) continue;
+      if (row.amount==null || !row.currency) return null;
+      addAmount(totals,row.currency,Number(row.amount));
+    }
+    if (!totals.size && (!source.income_since || !selected.length || unassigned)) return null;
+  } else {
+    for (const item of items) {
+      const amounts=manualIncome(item.id,through);
+      if (!amounts) return null;
+      for (const [currency,n] of amounts) addAmount(totals,currency,n);
+    }
+  }
+  return totals;
+}
+
 export function portfolioSummary(book:BookPortfolio[], now=new Date()) {
   const month=observedMonth(now), prev=previousMonth(month);
   const income=new Map<string,number>();
@@ -52,6 +96,9 @@ export function portfolioSummary(book:BookPortfolio[], now=new Date()) {
       const close=source.month_ends?.[prev];
       if (close && observedMonth(source.observed_at)===month) delta+=p.totalRub-Number(close.amount);
       else complete=false;
+      if(source.origin!=="broker") {
+        for (const [c,n] of holdingIncome(p,p.items,month)??[]) {add(c,n);hasIncome=true;}
+      }
       if (source.income_since || source.payouts?.length) hasIncome=true;
       for (const pay of source.payouts??[]) if (pay.amount!=null && pay.currency) add(pay.currency,Number(pay.amount));
     } else {
@@ -60,11 +107,7 @@ export function portfolioSummary(book:BookPortfolio[], now=new Date()) {
         const [y,m]=prev.split("-");
         const before=snapshots[prev]?.[i.id] ?? detail?.valueRows.find(r=>r.period===months[Number(m)-1]+" "+y)?.fact;
         if (before==null) complete=false; else delta+=i.valueRub-before;
-        for (const r of detail?.profitRows??[]) {
-          const [label,year]=r.period.split(" ");
-          const ix=months.indexOf(label);
-          if (ix>=0 && year+"-"+String(ix+1).padStart(2,"0")<=month) {add("rub",r.fact);hasIncome=true;}
-        }
+        for (const [c,n] of manualIncome(i.id,month)??[]) {add(c,n);hasIncome=true;}
       }
     }
   }

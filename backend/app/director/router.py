@@ -20,7 +20,7 @@ from app.director.sms import recent as recent_sms
 from app.director.tinvest import balances
 from app.services.user_app_state_service import get_user_app_state
 from app.forecast.router import analyst_command
-from app.director import period_values
+from app.director import period_values, trade_plan
 from app.director.dates import move_manual_request
 from app.director.statement import MOSCOW, parse_statement
 from app.models import TransactionModel
@@ -29,7 +29,7 @@ from app.services.bank_parser_settings import get_bank_parser_enabled
 from app.user_context import get_or_create_default_user_id
 
 router = APIRouter(prefix="/api/v1/director", tags=["director"])
-HELP = ("Сводка · Сверка активов · СМС (предварительные операции) · Заявки · Расход 350 кофе · Доход 5000 аванс. "
+HELP = (trade_plan.USAGE + " Сводка · Сверка активов · СМС (предварительные операции) · Заявки · Расход 350 кофе · Доход 5000 аванс. "
         "Перенос UUID ГГГГ-ММ-ДД меняет дату ручной заявки. Можно указать дату: Расход 350 2026-11-22 кофе. Отмена UUID отменяет ожидающую заявку. "
         "Просмотр UUID показывает ручную заявку и команду подтверждения. Банковские заявки подтверждаются в «Парсинге».")
 POLICY = ("Ты финансовый директор владельца Wealth. Отвечай по-русски. У тебя только сводка "
@@ -112,6 +112,13 @@ async def statement(request: Request):
     return {"reply": f"Заявка {rid}. На сверку: {len(tx)}, пропущено по статусу: {skipped}. Откройте «Парсинг»."}
 
 
+@router.get("/trade-plan/{month}")
+def monthly_trade_plan(month: str):
+    if not re.fullmatch(r"20\d{2}-(0[1-9]|1[012])", month):
+        raise HTTPException(422, trade_plan.USAGE)
+    return trade_plan.command(get_or_create_default_user_id(), None, month)
+
+
 @router.get("/period-values")
 def period_records():
     return period_values.list_values(get_or_create_default_user_id())
@@ -142,6 +149,8 @@ def message(body: Message):
     if cmd in {"/summary", "сводка"}:
         return {"reply": summary()}
     user = get_or_create_default_user_id()
+    if cmd=="финплан" or cmd.startswith("финплан "):
+        return trade_plan.command(user, body.event_id, text[len("финплан"):].strip())
     if cmd.startswith("план-факт "):
         return period_values.command(user, body.event_id, text.split(maxsplit=1)[1])
     if cmd.startswith("прогноз "):

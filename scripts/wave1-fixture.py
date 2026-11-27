@@ -12,6 +12,8 @@ def main():
     event, external = uuid4(), str(uuid4())
     at = "2026-11-23T14:00:00+03:00"
     with db_connection() as conn:
+        conn.execute("""INSERT INTO bank_category_mapping(user_id,bank_key,raw_bank_category)
+                        VALUES(%s,'vtb','SMS · Покупки QA')""", (owner,))
         for _ in range(2):
             conn.execute("""INSERT INTO sms_events VALUES(%s,%s,'vtb',%s,-35000)
                             ON CONFLICT DO NOTHING""", (owner, event, at))

@@ -103,14 +103,25 @@
 .wealth-performance dt {font-size:.68rem; color:#a8b5c8}
 .wealth-performance dd {font-size:.9rem; font-weight:600; color:#e0e9f3}
 .wealth-holdings {scrollbar-width:thin; scrollbar-color:#475569 #111827; overscroll-behavior-x:contain}
-.wealth-holdings table {border-collapse:separate; border-spacing:0; min-width:61rem}
+.wealth-holdings table {border-collapse:separate; border-spacing:0; min-width:44rem}
 .wealth-holdings thead th {text-align:right; border-bottom:1px solid #334155; transition:background-color .16s}
-.wealth-holdings thead button {width:100%; min-height:3rem; padding:.5rem 1rem; white-space:nowrap; cursor:grab; touch-action:pan-y; user-select:none}
+.wealth-holdings thead button {width:100%; min-height:3rem; padding:.45rem .65rem; font-size:.70rem; line-height:1.15; white-space:normal; text-wrap:balance; cursor:grab; touch-action:pan-y; user-select:none}
 .wealth-holdings thead button:active {cursor:grabbing}
 .wealth-holdings thead th + th {border-left:1px solid #263244}
-.wealth-holdings th[data-column=name], .wealth-holdings th[scope=row] {min-width:13rem; text-align:left}
-.wealth-holdings th[scope=row], .wealth-holdings tr[data-position] td {padding:.65rem 1rem; border-bottom:1px solid #233044}
+.wealth-holdings th[data-column=name], .wealth-holdings th[scope=row] {min-width:9rem; text-align:left}
+.wealth-holdings th[scope=row], .wealth-holdings tr[data-position] td {padding:.6rem .65rem; border-bottom:1px solid #233044}
 .wealth-holdings tr[data-position] td {text-align:right; white-space:nowrap}
 .wealth-holdings th[data-target=true] {background:#173447; box-shadow:inset 3px 0 #67e8f9}
 .wealth-holdings thead button:focus-visible {outline:2px solid #67e8f9; outline-offset:-3px}
 @media (prefers-reduced-motion:reduce) {.wealth-holdings thead th {transition:none}}
+
+.wealth-performance {margin-inline-start:auto; align-items:center; gap:.35rem .8rem}
+.wealth-performance > div {display:inline-flex; align-items:center; gap:.35rem; border-radius:.4rem}
+.wealth-performance svg {width:1rem; height:1rem; color:#69d9d0}
+.wealth-performance > div:last-child svg {color:#ac9cff}
+.wealth-performance dd {font-size:.8rem; margin:0}
+.wealth-subtotal {background:#192433; font-size:.78rem}
+.wealth-holdings .wealth-subtotal td {padding:.55rem .65rem; text-align:right; font-weight:600}
+.wealth-subtotal button {text-align:left; width:100%; min-height:2.5rem}
+.wealth-settings > section,.wealth-settings > header {border:1px solid #354457; border-radius:1rem; background:#101723}
+.wealth-settings #wallets > section {border-top:1px solid #354457; padding-top:1rem}

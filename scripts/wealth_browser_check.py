@@ -21,7 +21,7 @@ def verify_asset_tables(page, width):
     # Synthetic holdings and a simulated broker refresh, isolated from the main preview fixture.
     with context.browser.new_context(storage_state={"cookies": context.cookies(), "origins": []},
                                      viewport={"width": width, "height": 844 if width < 768 else 900},
-                                     ignore_https_errors=True) as isolated:
+                                     ignore_https_errors=True, has_touch=width<768) as isolated:
         tab = isolated.new_page()
         tab.route("**/api/v1/sync/state", lambda route: route.fulfill(json={"keys": {}, "updated_at": None})
                   if route.request.method == "GET" else route.abort())
@@ -49,6 +49,8 @@ def verify_asset_tables(page, width):
         ]
         account["positions"].extend({"instrument": f"QA-{n:02}", "kind": "share", "quantity": "1",
                                      "price": "100", "currency": "rub"} for n in range(12))
+        account["payouts"] = [{"month":"2026-01","instrument_key":None,"ticker":"SHARE-QA-A","currency":"rub","amount":75},
+                              {"month":"2026-06","instrument_key":None,"ticker":"SHARE-QA-A","currency":"rub","amount":25}]
         account["amount"] = 41200
         account["asset_classes"]["shares"] = "11200"
         tab.clock.install()
@@ -72,6 +74,28 @@ def verify_asset_tables(page, width):
         expect(holdings).to_contain_text("QA-B")
         assert holdings.evaluate("t=>{const scroller=t.parentElement; scroller.scrollLeft=120; return scroller.scrollLeft>0}")
         expect(holdings.get_by_role("columnheader", name="Прирост с покупки")).to_be_visible()
+        stock = holdings.locator("tr[data-position]").filter(has_text="QA-A")
+        expect(stock.locator('[data-column="quantity"]')).to_have_text("10")
+        expect(stock.locator('[data-column="income"]')).to_have_text(re.compile(r"100\s*₽"))
+        subtotal = holdings.locator("tr.wealth-subtotal").filter(has_text="Акции")
+        expect(subtotal.locator('[data-column="valueRub"]')).to_have_text(re.compile(r"11\s*200\s*₽"))
+        expect(subtotal.locator('[data-column="income"]')).to_have_text(re.compile(r"100\s*₽"))
+        scroller=holdings.locator("..")
+        scroller.evaluate("el=>{el.scrollIntoView({block:'center'});el.scrollLeft=0;el.scrollTop=0}")
+        box=scroller.bounding_box()
+        x,y=box["x"]+box["width"]*.72,box["y"]+box["height"]*.72
+        tab.mouse.move(x,y)
+        tab.mouse.down()
+        tab.mouse.move(x-70,y-65,steps=8)
+        tab.mouse.up()
+        assert scroller.evaluate("el=>el.scrollLeft>0 && el.scrollTop>0")
+        if width<768:
+            scroller.evaluate("el=>{el.scrollLeft=0;el.scrollTop=0}")
+            session=isolated.new_cdp_session(tab)
+            for action,dx,dy in [("touchStart",0,0),("touchMove",20,15),("touchMove",75,54),("touchEnd",0,0)]:
+                session.send("Input.dispatchTouchEvent",{"type":action,"touchPoints":
+                    [] if action=="touchEnd" else [{"x":x-dx,"y":y-dy}]})
+            tab.wait_for_function("el=>el.scrollLeft>0 || el.scrollTop>0",arg=scroller.element_handle())
         header = holdings.get_by_role("button", name="Цена сейчас", exact=True)
         # Bring two adjacent headings inside the scroller, then drag the first.
         header.evaluate("""el=>{
@@ -86,13 +110,13 @@ def verify_asset_tables(page, width):
             destination.hover()
         finally:
             tab.mouse.up()
-        expect(holdings.locator("thead th").nth(3)).to_have_attribute("data-column","price")
+        expect(holdings.locator("thead th").nth(4)).to_have_attribute("data-column","price")
         header.press("Alt+ArrowLeft")
         header.focus()
         header.press("Alt+ArrowLeft")
-        assert holdings.locator("thead th").nth(1).get_attribute("data-column") == "price"
-        header.press("Alt+ArrowRight")
         assert holdings.locator("thead th").nth(2).get_attribute("data-column") == "price"
+        header.press("Alt+ArrowRight")
+        assert holdings.locator("thead th").nth(3).get_attribute("data-column") == "price"
         expect(holdings.locator("tr[data-position]")).to_have_count(14)
         assert holdings.evaluate("t=>t.parentElement.scrollHeight > t.parentElement.clientHeight && t.parentElement.clientHeight <= t.querySelector('tr[data-position]').offsetHeight * 10 + 2")
         account["positions"][1]["price"] = "1100"
@@ -241,6 +265,33 @@ def verify(context, width):
     expect(page.get_by_test_id("capital-breakdown")).to_have_count(0)
     expect(page.get_by_role("heading",name="Активы и пассивы")).to_be_visible()
     expect(page.get_by_role("button",name="Добавить портфель",exact=True)).to_be_visible()
+    page.get_by_role("button",name=re.compile("Финансовый план")).click()
+    plan=page.get_by_role("region",name="Покупки и продажи")
+    if LIVE:
+        expect(plan.get_by_text("Загрузка…")).to_have_count(0)
+        expect(plan.get_by_role("alert")).to_have_count(0)
+    else:
+        month="2028-01"
+        def advisor(text, event_id=None):
+            response=httpx.post("http://127.0.0.1:8081/api/v1/director/message",
+                                headers={"Authorization":"Bearer "+os.environ["WEALTH_BOT_KEY"]},
+                                json={"text":text,"event_id":event_id or str(uuid4())})
+            response.raise_for_status()
+            return response.json()["items"]
+        buy=f"Финплан {month} покупка 1500 QA-{width}"
+        event_id=str(uuid4())
+        advisor(buy,event_id)
+        advisor(buy,event_id)
+        advisor(f"Финплан {month} продажа 350 QA-{width}")
+        plan.get_by_label("Месяц").fill(month)
+        rows=plan.get_by_role("row").filter(has_text=f"QA-{width}")
+        expect(rows).to_have_count(2)
+        expect(rows.filter(has_text="покупка")).to_contain_text(re.compile(r"1\s*500"))
+        expect(rows.filter(has_text="продажа")).to_contain_text("350")
+        advisor(f"Финплан {month} продажа 0 QA-{width}")
+        plan.get_by_role("button",name="Обновить план").click()
+        expect(rows).to_have_count(1)
+    page.get_by_role("button",name="Закрыть финансовый план").click()
     if LIVE:
         reconciliation = page.evaluate("""async () => {
             const {items, confirmed_categories} = await (await fetch('/api/v1/director/tinvest/balances')).json();
@@ -513,6 +564,21 @@ def verify(context, width):
         expect(page.get_by_role("heading",name="Сопоставление категорий банков")).to_be_visible()
         nav.get_by_role("link", name="Операции").click()
     else:
+        nav.get_by_role("link",name="Бюджет",exact=True).click()
+        nav.get_by_role("link",name="Настройки",exact=True).click()
+        page.get_by_role("button",name="Финансы",exact=True).click()
+        rules=page.locator("#category-rules")
+        rule=rules.get_by_label("Статья для SMS · Покупки QA",exact=True)
+        save=rules.get_by_role("button",name="Сохранить",exact=True)
+        line="food" if width<768 else "restaurants"
+        rule.select_option(line)
+        expect(save).to_be_enabled()
+        save.click()
+        expect(rules.get_by_role("status")).to_have_text("Правила сохранены")
+        nav.get_by_role("link",name="Бюджет",exact=True).click()
+        nav.get_by_role("link",name="Настройки",exact=True).click()
+        page.get_by_role("button",name="Финансы",exact=True).click()
+        expect(rule).to_have_value(line)
         nav.get_by_role("link",name="Бюджет",exact=True).click()
         category_name = f"Поездки QA {width}"
         renamed = f"Такси QA {width}"
