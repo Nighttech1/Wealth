@@ -1,5 +1,6 @@
 import { useRef, useState, type PointerEvent } from "react";
 import { motion, useReducedMotion } from "motion/react";
+import { ArrowDownWideNarrow } from "lucide-react";
 import { Cell, Pie, PieChart, ResponsiveContainer } from "recharts";
 import { formatRub } from "../utils/format";
 import { useAssetList } from "./assets/AssetListTools";
@@ -70,14 +71,14 @@ export function AssetCategoryCard({category}: {category:BookPortfolio}) {
       <table aria-label={"Позиции портфеля "+category.title} className="w-full text-xs tabular-nums sm:text-sm">
         <thead className="sticky top-0 z-10 bg-slate-950 text-slate-300"><tr>{order.map(c=>
           <motion.th layout={reduced?false:"position"} transition={{duration:0.2}} key={c} scope="col" data-column={c} data-target={target===c || undefined}>
-            <button type="button" title="Перетащить столбец · Alt + ← / →" aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight"
+            <button type="button" title="Перетащить столбец · Alt + ← / →" aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight" aria-pressed={c==="gainPercent"?byGain:undefined}
               onKeyDown={e=>{if (e.altKey && (e.key==="ArrowLeft" || e.key==="ArrowRight")) {e.preventDefault();const to=order[order.indexOf(c)+(e.key==="ArrowLeft"?-1:1)];if(to) move(c,to);}}}
               onPointerDown={e=>{if (!e.isPrimary || e.button!==0) return;gesture.current={source:c,x:e.clientX,active:false};suppressClick.current=false;e.currentTarget.setPointerCapture(e.pointerId);}}
               onPointerMove={e=>{const g=gesture.current;if(!g) return;if(Math.abs(e.clientX-g.x)>6) g.active=true;if(g.active) setTarget(hit(e)??null);}}
               onPointerCancel={()=>{gesture.current=null;setTarget(null);}}
               onPointerUp={e=>{const g=gesture.current;if(g?.active) {move(g.source,hit(e)??c);suppressClick.current=true;}gesture.current=null;setTarget(null);}}
               onClick={()=>{if(c==="gainPercent" && !suppressClick.current) setByGain(v=>!v);suppressClick.current=false;}}>
-              {labels[c]}{c==="gainPercent" && (byGain?" ↓":" ↕")}
+              {labels[c]}{c==="gainPercent" && <ArrowDownWideNarrow aria-hidden className={"ml-1 inline h-3.5 w-3.5 "+(byGain?"text-cyan-300":"text-slate-500")}/>}
             </button>
           </motion.th>)}</tr></thead>
         {groups.map(group=>{
@@ -89,7 +90,7 @@ export function AssetCategoryCard({category}: {category:BookPortfolio}) {
               <span><span aria-hidden style={{color:group.color}}><i className="wealth-chevron"/></span> {group.title} · {group.items.length}</span><span>{formatRub(group.totalRub)}</span></button></th></tr>
             {open && !rows.length && <tr><td colSpan={order.length}>Брокер передал только общую оценку.</td></tr>}
             {open && rows.map(i=><tr key={i.id} data-position className="wealth-child h-11 border-b border-slate-800">
-              {order.map(c=>c==="name"?<th key={c} scope="row">{cell(i,c)}</th>:<td key={c}>{cell(i,c)}</td>)}
+              {order.map(c=>c==="name"?<motion.th key={c} layout={reduced?false:"position"} layoutDependency={order} scope="row">{cell(i,c)}</motion.th>:<motion.td key={c} layout={reduced?false:"position"} layoutDependency={order}>{cell(i,c)}</motion.td>)}
             </tr>)}
           </tbody>;
         })}

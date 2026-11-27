@@ -73,6 +73,19 @@ def verify_asset_tables(page, width):
         assert holdings.evaluate("t=>{const scroller=t.parentElement; scroller.scrollLeft=120; return scroller.scrollLeft>0}")
         expect(holdings.get_by_role("columnheader", name="Прирост с покупки")).to_be_visible()
         header = holdings.get_by_role("button", name="Цена сейчас", exact=True)
+        # Bring two adjacent headings inside the scroller, then drag the first.
+        header.scroll_into_view_if_needed()
+        origins = holdings.evaluate("""t=>{
+            const r=t.parentElement, a=t.querySelector('th[data-column=price]'), b=a.nextElementSibling;
+            r.scrollLeft += a.getBoundingClientRect().left-r.getBoundingClientRect().left-6;
+            return [a,b].map(e=>{const box=e.getBoundingClientRect(); return [box.left+15,box.top+box.height/2]});
+        }""")
+        tab.mouse.move(*origins[0])
+        tab.mouse.down()
+        tab.mouse.move(*origins[1], steps=7)
+        tab.mouse.up()
+        assert holdings.locator("thead th").nth(3).get_attribute("data-column") == "price"
+        header.press("Alt+ArrowLeft")
         header.focus()
         header.press("Alt+ArrowLeft")
         assert holdings.locator("thead th").nth(1).get_attribute("data-column") == "price"

@@ -71,7 +71,7 @@ export function portfolioSummary(book:BookPortfolio[], now=new Date()) {
   return {income,hasIncome,change:complete && book.length ? delta : null};
 }
 
-export type BrokerMetrics = DynamicsExtras & { roiBasis?:string };
+export type BrokerMetrics = DynamicsExtras & { roiBasis?:string; payoutText?:string };
 export function brokerMetrics(source:Balance, items:Holding[], col:DynamicsColumn, entire=false): BrokerMetrics {
   const ids=new Set(items.map(i=>i.id));
   const select=(all:Position[])=>all.filter(p=>ids.has(source.id+"/"+key(p)));
@@ -85,9 +85,15 @@ export function brokerMetrics(source:Balance, items:Holding[], col:DynamicsColum
   const all=latest??source.positions??[];
   const selected=select(all);
   const relevant=(r:Pick<Payout,"instrument_key"|"ticker">)=>entire || belongs(r,selected,all);
-  const payouts=(source.payouts??[]).filter(r=>periods.includes(r.month) && relevant(r));
+  const periodPayouts=(source.payouts??[]).filter(r=>periods.includes(r.month));
+  const payouts=periodPayouts.filter(relevant);
+  const unattributed=!entire && periodPayouts.some(r=>!r.instrument_key && !r.ticker);
+  const currencies=new Map<string,number>();
+  for (const r of payouts) if (r.amount!=null && r.currency) currencies.set(r.currency,(currencies.get(r.currency)??0)+Number(r.amount));
+  const payoutText=[...currencies.keys()].some(c=>c!=="rub")
+    ? [...currencies].map(([c,v])=>v.toLocaleString("ru-RU",{maximumFractionDigits:2})+" "+c.toUpperCase()).join(" + ") : undefined;
   const covered=since!=null && end>=since && (entire || selected.length>0 && latest!=null);
-  const profit = (covered || payouts.length) && payouts.every(r=>r.currency==="rub" && r.amount!=null)
+  const profit = (covered || payouts.length) && !unattributed && payouts.every(r=>r.currency==="rub" && r.amount!=null)
     ? payouts.reduce((n,r)=>n+Number(r.amount),0) : null;
   const opening=positionMonth(source,previousMonth(start));
   // Use cash actually committed during the period as the denominator. Account-level
@@ -115,5 +121,5 @@ export function brokerMetrics(source:Balance, items:Holding[], col:DynamicsColum
   if (roi==null && profit===0 && selected.length>0 && latest && selected.every(p=>p.kind==="available_cash" && p.instrument==="RUB")) {
     return {profit,profitability:0,roiBasis:"рублёвый остаток"};
   }
-  return {profit,profitability:roi,roiBasis:roi==null?undefined:"цена с покупки"};
+  return {profit,payoutText,profitability:roi,roiBasis:roi==null?undefined:"цена с покупки"};
 }

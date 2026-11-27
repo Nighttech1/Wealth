@@ -501,7 +501,7 @@ export function AssetDynamicsTable({
                             </span>
                             {showProfitColumn && (
                               <span className="min-w-[72px] flex-1 whitespace-nowrap px-2 py-2.5 text-right font-mono text-xs text-emerald-300/90">
-                                {formatCell(cellExtras?.profit)}
+                                {cellExtras?.payoutText ?? formatCell(cellExtras?.profit)}
                               </span>
                             )}
                             {showProfitabilityColumn && (
