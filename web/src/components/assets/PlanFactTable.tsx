@@ -1,3 +1,4 @@
+import { useValuation } from "../../context/ValuationContext";
 import { Fragment, useMemo, useState } from "react";
 import type { GoalHistoryRow, GoalPeriodGranularity } from "../../data/mockFinancialGoals";
 import { goalCalendarRows } from "../../utils/goalCalendarRows";
@@ -9,8 +10,8 @@ import { ReadOnlyMoneyCell } from "../ui/ReadOnlyMoneyCell";
 
 const PLAN_FACT_COLUMN_DEFAULTS = { plan: true, fact: true };
 const PLAN_FACT_COLUMN_OPTIONS = [
-  { id: "plan", label: "План (₽)" },
-  { id: "fact", label: "Факт (₽)" },
+  { id: "plan", label: "План" },
+  { id: "fact", label: "Факт" },
 ];
 
 const TH = "px-3 py-2 text-center text-xs text-slate-500";
@@ -35,6 +36,7 @@ interface PlanFactTableProps {
 export function PlanFactTable({
   title, rows: sourceRows, granularity: sourceStep, expandedYears, onToggleYear,
 }: PlanFactTableProps) {
+  const { plain, currency } = useValuation();
   const [step, setGranularity] = useState<GoalPeriodGranularity | null>(null);
   const granularity = step ?? sourceStep;
   const rows = useMemo(() => goalCalendarRows(sourceRows, granularity), [sourceRows, granularity]);
@@ -53,15 +55,15 @@ export function PlanFactTable({
   const renderDataRow = (row: GoalHistoryRow, index: number) => (
     <tr key={row.period + index} className="wealth-child border-t border-slate-800/40">
       <td /><th scope="row" className={TH}>{row.period}</th>
-      {columns.plan && <td className={TH}><ReadOnlyMoneyCell value={row.plan}/></td>}
-      {columns.fact && <td className={TH}><ReadOnlyMoneyCell value={row.fact}/></td>}
+      {columns.plan && <td className={TH}><ReadOnlyMoneyCell formatValue={plain} value={row.plan}/></td>}
+      {columns.fact && <td className={TH}><ReadOnlyMoneyCell formatValue={plain} value={row.fact}/></td>}
     </tr>
   );
 
   return (
     <div>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 className="text-sm font-semibold text-slate-300">{title}</h4>
+        <h4 className="text-sm font-semibold text-slate-300">{title} · {currency}</h4>
         <div className="flex flex-wrap items-center gap-2">
           <ColumnVisibilityToggle
             options={PLAN_FACT_COLUMN_OPTIONS}
@@ -94,8 +96,8 @@ export function PlanFactTable({
             <tr>
               <th className="w-8" />
               <th className={TH}>Период</th>
-              {columns.plan && <th className={TH}>План (₽)</th>}
-              {columns.fact && <th className={TH}>Факт (₽)</th>}
+              {columns.plan && <th className={TH}>План</th>}
+              {columns.fact && <th className={TH}>Факт</th>}
             </tr>
           </thead>
           <tbody>

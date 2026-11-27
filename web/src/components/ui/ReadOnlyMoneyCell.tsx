@@ -5,6 +5,7 @@ const READONLY_CELL =
 
 interface ReadOnlyMoneyCellProps {
   value: number;
+  formatValue?: (value: number) => string;
   className?: string;
   /** Голубой контур — значение рассчитано автоматически (капитализация) */
   capLocked?: boolean;
@@ -13,6 +14,7 @@ interface ReadOnlyMoneyCellProps {
 
 export function ReadOnlyMoneyCell({
   value,
+  formatValue = formatReadOnlyMoney,
   className = "",
   capLocked = false,
   title = "Заполняется автоматически",
@@ -27,7 +29,7 @@ export function ReadOnlyMoneyCell({
       title={title}
       aria-readonly
     >
-      {formatReadOnlyMoney(value)}
+      {formatValue(value)}
     </span>
   );
 }

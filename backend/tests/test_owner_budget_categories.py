@@ -135,9 +135,16 @@ def test_saved_sms_rule_routes_future_and_replayed_purchases(client, db_user_id,
     mapping_api = "/api/v1/settings/category-mappings"
     rules = client.get(mapping_api, params={"bank": "tbank"}, auth=owner).json()["mappings"]
     raw = next(r["raw_bank_category"] for r in rules if r["internal_budget_line_id"] == "food")
-    assert client.post(mapping_api, auth=owner, json={
-        "bank_key": "tbank", "raw_bank_category": raw, "internal_budget_line_id": category,
-    }).is_success
+    assert next(r for r in rules if r["raw_bank_category"] == raw)["source_flow"] == "expense"
+    # A later invalid row must roll back the earlier valid change as well.
+    assert client.put(mapping_api, auth=owner, json={"bank_key": "tbank", "changes": {
+        raw: category, "Я": "missing-line",
+    }}).status_code == 400
+    unchanged = client.get(mapping_api, params={"bank": "tbank"}, auth=owner).json()["mappings"]
+    assert next(r for r in unchanged if r["raw_bank_category"] == raw)["internal_budget_line_id"] == "food"
+    assert client.put(mapping_api, auth=owner, json={"bank_key": "tbank", "changes": {
+        raw: category,
+    }}).is_success
     second = dict(body, event_id=str(uuid4()), kopecks=-7500)
     for message in (second, body, second):
         assert client.post(base + "/events", json=message, headers=phone).is_success

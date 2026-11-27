@@ -8,7 +8,7 @@ from psycopg.rows import dict_row
 from pydantic import BaseModel, Field
 
 from app.bank_constants import BANK_KEY_VTB, UNMAPPED_CATEGORY
-from app.budget_categories_catalog import owner_budget_categories
+from app.budget_categories_catalog import BUDGET_CATEGORY_CATALOG, owner_budget_categories
 
 
 class BankCategoryMapping(BaseModel):
@@ -35,7 +35,24 @@ class BudgetCategoryOption(BaseModel):
     flow: str
 
 
+class MappingBatch(BaseModel):
+    bank_key: str
+    changes: dict[str, str | None] = Field(min_length=1)
+
+
+def sms_flow(raw_category: str) -> str | None:
+    if not raw_category.startswith("SMS · "):
+        return None
+    label = raw_category.removeprefix("SMS · ")
+    if label == "Прочие поступления" or any(
+        item["title"] == label and item["flow"] == "income" for item in BUDGET_CATEGORY_CATALOG
+    ):
+        return "income"
+    return "expense"
+
+
 class BankCategoryMappingItem(BaseModel):
+    source_flow: str | None = None
     id: UUID
     raw_bank_category: str
     internal_budget_line_id: str | None = None
@@ -138,6 +155,7 @@ def list_mappings_for_bank(
             BankCategoryMappingItem(
                 id=row["id"],
                 raw_bank_category=row["raw_bank_category"],
+                source_flow=sms_flow(row["raw_bank_category"]),
                 internal_budget_line_id=line_id,
                 internal_budget_line_title=cat["title"] if cat else None,
                 internal_budget_flow=cat["flow"] if cat else None,
@@ -153,8 +171,16 @@ def upsert_mapping(
     raw_bank_category: str,
     internal_budget_line_id: str | None,
 ) -> BankCategoryMapping:
-    if internal_budget_line_id is not None and internal_budget_line_id not in owner_budget_categories(conn, user_id):
-        raise ValueError("internal_budget_line_id not found in budget catalog")
+    raw_bank_category = raw_bank_category.strip()
+    if not raw_bank_category:
+        raise ValueError("Пустая категория банка")
+    flow = sms_flow(raw_bank_category)
+    if internal_budget_line_id is not None:
+        target = owner_budget_categories(conn, user_id).get(internal_budget_line_id)
+        if target is None:
+            raise ValueError("internal_budget_line_id not found in budget catalog")
+        if flow and target["flow"] != flow:
+            raise ValueError("Выбери статью с тем же направлением операции")
 
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
@@ -172,14 +198,7 @@ def upsert_mapping(
             (user_id, bank_key, raw_bank_category.strip(), internal_budget_line_id),
         )
         row = cur.fetchone()
-    if raw_bank_category.startswith("SMS · "):
-        if internal_budget_line_id:
-            from app.budget_categories_catalog import BUDGET_CATEGORY_CATALOG
-            income = raw_bank_category in {"SMS · Прочие поступления", *(
-                "SMS · " + c["title"] for c in BUDGET_CATEGORY_CATALOG if c["flow"] == "income")}
-            target = owner_budget_categories(conn, user_id)[internal_budget_line_id]
-            if (target["flow"] == "income") != income:
-                raise ValueError("Выбери статью с тем же направлением операции")
+    if flow:
         conn.execute("""UPDATE sms_events SET budget_line_id=%s
             WHERE user_id=%s AND bank=%s AND parser_key=%s AND NOT category_locked""",
             (internal_budget_line_id, user_id, bank_key, raw_bank_category))

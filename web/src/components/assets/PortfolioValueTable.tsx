@@ -1,3 +1,4 @@
+import { useValuation } from "../../context/ValuationContext";
 import { Fragment, useMemo, useState } from "react";
 import type { GoalPeriodGranularity } from "../../data/mockFinancialGoals";
 import type { PortfolioValueRow } from "../../types/assetPortfolio";
@@ -55,6 +56,7 @@ interface PortfolioValueTableProps {
 export function PortfolioValueTable({
   title, rows: initialRows, granularity: initialStep, canonicalMonthlyRows, expandedYears, onToggleYear,
 }: PortfolioValueTableProps) {
+  const { plain, currency } = useValuation();
   const [step, setGranularity] = useState<GoalPeriodGranularity | null>(null);
   const granularity = step ?? initialStep;
   const rows = useMemo(() => {
@@ -85,7 +87,7 @@ export function PortfolioValueTable({
     <tr key={row.period + index} className="wealth-child border-t border-slate-800/40">
       <td /><th scope="row" className={TH}>{row.period}</th>
       {COLUMN_OPTIONS.filter(c => columns[c.id as PortfolioColumnId]).map(c => (
-        <td key={c.id} className={TH}><ReadOnlyMoneyCell value={enriched[index]![c.id as PortfolioColumnId]}/></td>
+        <td key={c.id} className={TH}><ReadOnlyMoneyCell formatValue={plain} value={enriched[index]![c.id as PortfolioColumnId]}/></td>
       ))}
     </tr>
   );
@@ -93,7 +95,7 @@ export function PortfolioValueTable({
   return (
     <div>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 className="text-sm font-semibold text-slate-300">{title}</h4>
+        <h4 className="text-sm font-semibold text-slate-300">{title} · {currency}</h4>
         <div className="flex flex-wrap items-center gap-2">
           <ColumnVisibilityToggle
             options={COLUMN_OPTIONS}

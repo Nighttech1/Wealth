@@ -1,4 +1,4 @@
-import { formatRub } from "../../utils/format";
+import { useValuation } from "../../context/ValuationContext";
 
 interface GoalTooltipProps {
   active?: boolean;
@@ -7,6 +7,7 @@ interface GoalTooltipProps {
 }
 
 export function GoalTooltip({ active, payload, label }: GoalTooltipProps) {
+  const { money } = useValuation();
   if (!active || !payload?.length) return null;
 
   const labels: Record<string, string> = {
@@ -30,7 +31,7 @@ export function GoalTooltip({ active, payload, label }: GoalTooltipProps) {
               />
               {labels[entry.name] ?? entry.name}
             </span>
-            <span className="font-mono text-slate-200">{formatRub(entry.value)}</span>
+            <span className="font-mono text-slate-200">{money(entry.value)}</span>
           </li>
         ))}
       </ul>

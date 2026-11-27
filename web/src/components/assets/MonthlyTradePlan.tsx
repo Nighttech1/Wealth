@@ -31,7 +31,8 @@ export function MonthlyTradePlan() {
       <button className="text-sm text-cyan-300" onClick={()=>reload(r=>r+1)}>Обновить план</button>
     </div>
     {error ? <p role="alert">{error}</p> : !items ? <p>Загрузка…</p> : items.length ? <table className="my-4 w-full text-left text-sm">
-      <thead><tr><th>Операция</th><th>Актив</th><th className="text-right">Сумма, {fx.currency}</th></tr></thead>
+      <caption className="pb-2 text-left text-xs text-slate-400">Суммы в {fx.currency}</caption>
+      <thead><tr><th>Операция</th><th>Актив</th><th className="text-right">Сумма</th></tr></thead>
       <tbody>{items.map(row=><tr className="border-t border-slate-700" key={row.side+":"+row.name}><td className="py-2 capitalize">{row.side}</td><td>{row.name}</td><td className="text-right tabular-nums">{fx.plain(row.amount)}</td></tr>)}</tbody>
     </table> : <p className="my-4 text-slate-400">На этот месяц покупок и продаж пока нет.</p>}
     <p className="mt-4 text-sm text-slate-400">Команда советнику для записи суммы в рублях</p>

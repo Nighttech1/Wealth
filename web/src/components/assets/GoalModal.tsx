@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { Maximize2, Minimize2, Pencil, X } from "lucide-react";
 import { DragScrollArea } from "../ui/DragScrollArea";
 import type { FinancialGoal } from "../../data/mockFinancialGoals";
-import { formatRub } from "../../utils/format";
+import { useValuation } from "../../context/ValuationContext";
 import type { GoalTimeRange } from "../../utils/goalChart";
 import { buildGoalChartData } from "../../utils/goalChart";
 import { GoalChart } from "../charts/GoalChart";
@@ -22,6 +22,7 @@ const TIME_RANGES: { id: GoalTimeRange; label: string }[] = [
 ];
 
 export function GoalModal({ goal, onClose, onEdit }: GoalModalProps) {
+  const { money } = useValuation();
   const [expanded, setExpanded] = useState(false);
   const [timeRange, setTimeRange] = useState<GoalTimeRange>("all");
 
@@ -105,19 +106,19 @@ export function GoalModal({ goal, onClose, onEdit }: GoalModalProps) {
           <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3">
             <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-3">
               <p className="text-xs text-slate-500">Собрано</p>
-              <p className="mt-1 font-mono text-lg text-emerald-400">{formatRub(goal.saved)}</p>
+              <p className="mt-1 font-mono text-lg text-emerald-400">{money(goal.saved)}</p>
             </div>
             <div className="rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-3">
               <p className="text-xs text-slate-500">Осталось</p>
-              <p className="mt-1 font-mono text-lg text-cyan-400">{formatRub(remaining)}</p>
+              <p className="mt-1 font-mono text-lg text-cyan-400">{money(remaining)}</p>
             </div>
             <div className="col-span-2 rounded-xl border border-amber-500/20 bg-amber-500/5 p-3 sm:col-span-1">
               <p className="text-xs text-slate-500">Планируемые поступления</p>
-              <p className="mt-1 font-mono text-lg text-amber-200/90">{formatRub(plannedTotal)}</p>
+              <p className="mt-1 font-mono text-lg text-amber-200/90">{money(plannedTotal)}</p>
             </div>
           </div>
           <p className="mt-2 font-mono text-xs text-slate-500">
-            Цель: {formatRub(goal.target)} · {progress.toFixed(1)}%
+            Цель: {money(goal.target)} · {progress.toFixed(1)}%
           </p>
           <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-800">
             <div

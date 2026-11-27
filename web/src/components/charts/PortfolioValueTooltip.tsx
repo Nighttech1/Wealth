@@ -1,4 +1,4 @@
-import { formatRub } from "../../utils/format";
+import { useValuation } from "../../context/ValuationContext";
 
 interface PortfolioValueTooltipProps {
   active?: boolean;
@@ -12,6 +12,7 @@ const LABELS: Record<string, string> = {
 };
 
 export function PortfolioValueTooltip({ active, payload, label }: PortfolioValueTooltipProps) {
+  const { money } = useValuation();
   if (!active || !payload?.length) return null;
 
   return (
@@ -27,7 +28,7 @@ export function PortfolioValueTooltip({ active, payload, label }: PortfolioValue
               />
               {LABELS[entry.name] ?? entry.name}
             </span>
-            <span className="font-mono text-slate-200">{formatRub(entry.value)}</span>
+            <span className="font-mono text-slate-200">{money(entry.value)}</span>
           </li>
         ))}
       </ul>

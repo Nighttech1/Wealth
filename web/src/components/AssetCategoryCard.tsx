@@ -10,7 +10,7 @@ import { forecastIncome, holdingIncome, holdingReceipts } from "./assets/portfol
 import { DragScrollArea } from "./ui/DragScrollArea";
 import { PerformanceSummary } from "./assets/PerformanceSummary";
 
-const labels={name:"Позиция",quantity:"Кол-во",averagePrice:"Средняя покупка",price:"Цена сейчас",valueRub:"Стоимость",priceGain:"Прирост с покупки",gainPercent:"Прирост, %",income:"Прибыль",forecast:"Прогноз прибыли"};
+const labels={name:"Позиция",quantity:"Кол-во",averagePrice:"Средняя покупка",price:"Цена сейчас",valueRub:"Стоимость",priceGain:"Прирост с покупки",gainPercent:"Темп прироста",income:"Прибыль",forecast:"Прогноз прибыли"};
 type Column=keyof typeof labels;
 const columns=Object.keys(labels) as Column[];
 const number=new Intl.NumberFormat("ru-RU",{maximumFractionDigits:2});
@@ -124,6 +124,7 @@ export function AssetCategoryCard({category}: {category:BookPortfolio}) {
         <div className="flex flex-wrap items-baseline gap-x-5 gap-y-2"><strong className="whitespace-nowrap text-xl tabular-nums text-cyan-300">{fx.money(category.totalRub)}</strong><PerformanceSummary portfolios={[category]}/></div>
       </div>
     </header>
+    <p className="mt-3 text-xs text-slate-400">Суммы в {fx.currency} · темп прироста и IRR в процентах</p>
     {list.controls}
     <DragScrollArea role="region" label={"Прокрутка позиций "+category.title} className="wealth-holdings max-h-[27.5rem] max-w-full overflow-auto rounded-xl border border-slate-800 focus-visible:outline-cyan-400">
       <table aria-label={"Позиции портфеля "+category.title} className="w-full text-xs tabular-nums sm:text-sm">

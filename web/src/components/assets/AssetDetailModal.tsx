@@ -14,7 +14,7 @@ import {
   metricDisplayValue,
   type AssetMetricId,
 } from "../../utils/assetMetrics";
-import { formatRub } from "../../utils/format";
+import { useValuation } from "../../context/ValuationContext";
 import { enrichPortfolioValueRows } from "../../utils/planFactAutomation";
 import { filterRowsByYear } from "../../utils/periodYear";
 import { getYearsWithAssetData } from "../../utils/yearFinancialMetrics";
@@ -82,6 +82,7 @@ export function AssetDetailModal({
   category,
   onClose,
 }: AssetDetailModalProps) {
+  const { money } = useValuation();
   const { setAssetKind, portfolio } = usePortfolio();
   const { showMetricHints, getYearFinancialParams } = useSettings();
   const [tab, setTab] = useState<TabId>("data");
@@ -242,7 +243,7 @@ export function AssetDetailModal({
           {tab === "portfolio" && (
             <>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="font-mono text-2xl text-cyan-400">{formatRub(item.valueRub)}</p>
+                <p className="font-mono text-2xl text-cyan-400">{money(item.valueRub)}</p>
                 <ChartRangePicker range={valueRange} onChange={setValueRange} />
               </div>
               <div className="mt-4">
@@ -338,18 +339,18 @@ export function AssetDetailModal({
                       </p>
                       <div className="mt-2 flex justify-between font-mono text-sm">
                         <span className="text-amber-200/80">
-                          План {last ? metricDisplayValue(id, last.plan) : "—"}
+                          План {last ? metricDisplayValue(id, last.plan, money) : "—"}
                         </span>
                         <span className="text-emerald-400">
-                          Факт {last ? metricDisplayValue(id, last.fact) : "—"}
+                          Факт {last ? metricDisplayValue(id, last.fact, money) : "—"}
                         </span>
                       </div>
                     </button>
                   );
                 })}
                 <p className="text-xs text-slate-500">
-                  Выбран: план {metricDisplayValue(metricId, metricPlanFact.plan)}, факт{" "}
-                  {metricDisplayValue(metricId, metricPlanFact.fact)}
+                  Выбран: план {metricDisplayValue(metricId, metricPlanFact.plan, money)}, факт{" "}
+                  {metricDisplayValue(metricId, metricPlanFact.fact, money)}
                 </p>
               </div>
                 </>

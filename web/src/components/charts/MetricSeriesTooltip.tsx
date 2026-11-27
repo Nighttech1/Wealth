@@ -1,4 +1,4 @@
-import { formatRub } from "../../utils/format";
+import { useValuation } from "../../context/ValuationContext";
 
 interface MetricSeriesTooltipProps {
   active?: boolean;
@@ -20,10 +20,11 @@ export function MetricSeriesTooltip({
   label,
   valueFormat = "percent",
 }: MetricSeriesTooltipProps) {
+  const { money } = useValuation();
   if (!active || !payload?.length) return null;
 
   const formatValue = (v: number) => {
-    if (valueFormat === "money") return formatRub(v);
+    if (valueFormat === "money") return money(v);
     if (valueFormat === "number") return v.toFixed(2);
     return `${v.toFixed(1)}%`;
   };

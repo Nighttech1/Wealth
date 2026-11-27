@@ -304,7 +304,7 @@ export function AssetDynamicsTable({
             Динамика активов
           </h2>
           <p className="mt-1 text-xs text-slate-500">
-            Календарные месяцы · последняя оценка в периоде
+            Последняя оценка за период в {fx.currency}{showProfitabilityColumn && " · ROI в процентах"}
           </p>
         </div>
         <div role="group" aria-label="Поиск и фильтры динамики" className="min-w-0 sm:ml-auto">
@@ -426,7 +426,7 @@ export function AssetDynamicsTable({
                         )}
                         {showProfitabilityColumn && (
                           <span className="min-w-[64px] flex-1 px-2 py-1.5 text-center text-xs font-medium text-violet-400/80">
-                            ROI, %
+                            ROI
                           </span>
                         )}
                       </div>

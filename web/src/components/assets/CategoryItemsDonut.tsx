@@ -1,3 +1,4 @@
+import { useValuation } from "../../context/ValuationContext";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import type { AssetItem } from "../../types/asset";
 import type { DonutSize } from "../../types/widgetLayout";
@@ -31,6 +32,7 @@ export function CategoryItemsDonut({
   showLegend = true,
   size,
 }: CategoryItemsDonutProps) {
+  const { money } = useValuation();
   const resolvedSize: DonutSize = size ?? (compact ? "small" : "medium");
   const preset = SIZE_PRESETS[resolvedSize];
 
@@ -72,7 +74,7 @@ export function CategoryItemsDonut({
                 <Cell key={s.name} fill={s.color} />
               ))}
             </Pie>
-            <Tooltip content={<DonutTooltip />} />
+            <Tooltip content={<DonutTooltip formatValue={money} />} />
           </PieChart>
         </ResponsiveContainer>
       </div>

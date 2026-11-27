@@ -27,7 +27,7 @@ function label(position: Position, kind: string) {
   return ticker ? kind + " · " + ticker.slice(-4) : kind + " · название уточняется";
 }
 
-function bankPortfolio(source: Balance): BookPortfolio {
+function bankPortfolio(source: Balance, rates: Record<string, number>): BookPortfolio {
   const totalRub = Number(source.amount);
   const base = {source, id:source.id, title:source.name, observed:source.observed_at, color:"#38bdf8", totalRub};
   const item = {metric:"", icon:Wallet};
@@ -42,9 +42,16 @@ function bankPortfolio(source: Balance): BookPortfolio {
     const cash = type === "available_cash";
     const kind = cash ? (Number(position.quantity) < 0 ? debtKind : cashKind) :
       classes[classKey[type]]?.[0] ?? "Прочие инструменты";
-    const rub = position.valueRub != null ? Number(position.valueRub) :
-      position.price != null && position.currency?.toLowerCase() === "rub"
-        ? Number(position.price) * Number(position.quantity) : NaN;
+    const quoteCode = position.currency?.toUpperCase();
+    const rate = quoteCode ? rates[quoteCode] : undefined;
+    let rub = NaN;
+    if (position.valueRub != null) {
+      rub = Number(position.valueRub);
+    } else if (position.price != null && rate) {
+      rub = Number(position.quantity) * (Number(position.price) + Number(position.accrued ?? 0)) * rate;
+    } else if (cash && position.instrument && rates[position.instrument.toUpperCase()]) {
+      rub = Number(position.quantity) * rates[position.instrument.toUpperCase()];
+    }
     const priced = Number.isFinite(rub);
     const id = position.uid || position.figi || position.instrument || String(index);
     const name = cash ? (position.instrument ?? "Валюта") + " · " + source.name : label(position,kind);
@@ -60,8 +67,8 @@ function bankPortfolio(source: Balance): BookPortfolio {
   return {...base, items, allocationTotals:totals};
 }
 
-export function portfolioBook(valued: AssetCategory[], linked: Map<string, Balance>, separate: Balance[]): BookPortfolio[] {
-  const book = [...linked.values(), ...separate].map(bankPortfolio);
+export function portfolioBook(valued: AssetCategory[], linked: Map<string, Balance>, separate: Balance[], rates: Record<string, number> = { RUB: 1 }): BookPortfolio[] {
+  const book = [...linked.values(), ...separate].map(source => bankPortfolio(source, rates));
   for (const c of valued) {
     const independent = c.items.filter(i => !linked.has(i.id));
     if (c.items.length && !independent.length) continue;

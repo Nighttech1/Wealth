@@ -10,6 +10,7 @@ export interface BankCategoryMappingItem {
   id: string;
   raw_bank_category: string;
   internal_budget_line_id: string | null;
+  source_flow: "income" | "expense" | null;
   internal_budget_line_title: string | null;
   internal_budget_flow: "income" | "expense" | null;
 }
@@ -47,13 +48,9 @@ export const categoryMappingsApi = {
       `/api/v1/settings/category-mappings?bank=${encodeURIComponent(bank)}`
     ),
 
-  save: (body: {
-    bank_key: string;
-    raw_bank_category: string;
-    internal_budget_line_id: string | null;
-  }) =>
-    jsonFetch<{ id: string }>("/api/v1/settings/category-mappings", {
-      method: "POST",
-      body: JSON.stringify(body),
+  save: (bank: string, changes: Record<string, string | null>) =>
+    jsonFetch<{ saved: number }>("/api/v1/settings/category-mappings", {
+      method: "PUT",
+      body: JSON.stringify({ bank_key: bank, changes }),
     }),
 };

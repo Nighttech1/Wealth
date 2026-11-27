@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 
 type Quote = {currency:string; rates:Record<string,number>; date:string|null; stale:boolean};
 const initial:Quote={currency:"RUB",rates:{RUB:1},date:null,stale:false};
@@ -41,29 +41,37 @@ export function ValuationProvider({children}:{children:ReactNode}) {
   const [quote,setQuote]=useState(initial);
   const [busy,setBusy]=useState(true);
   const [error,setError]=useState("");
+  const revision = useRef(0);
+  const saving = useRef(false);
   useEffect(()=>{
     const controller=new AbortController();
     async function load(){
+      if (saving.current) return;
+      const request = ++revision.current;
+      const current = () => !controller.signal.aborted && request === revision.current;
       try {
         const r=await fetch(url,{cache:"no-store",signal:controller.signal});
         if(!r.ok) throw Error();
         const next=await r.json() as Quote;
-        if(!controller.signal.aborted) {setQuote(next);setError("");}
-      } catch {if(!controller.signal.aborted) setError("Не удалось загрузить настройки курса.");}
-      finally {if(!controller.signal.aborted) setBusy(false);}
+        if(current()) {setQuote(next);setError("");}
+      } catch {if(current()) setError("Не удалось загрузить настройки курса.");}
+      finally {if(current()) setBusy(false);}
     }
     void load();
     const timer=window.setInterval(load,3600000);
     return ()=>{controller.abort();window.clearInterval(timer);};
   },[]);
   async function save(code:string){
+    if (saving.current) return;
+    saving.current = true;
+    ++revision.current;
     setBusy(true);setError("");
     try {
       const r=await fetch(url+"/"+encodeURIComponent(code),{method:"PUT"});
       if(!r.ok) throw Error();
       setQuote(prev=>({...prev,currency:code}));
     } catch {setError("Не удалось сохранить валюту.");}
-    finally {setBusy(false);}
+    finally {saving.current = false;setBusy(false);}
   }
   return <Context.Provider value={{...quote,...valuation(quote),busy,error,save}}>{children}</Context.Provider>;
 }

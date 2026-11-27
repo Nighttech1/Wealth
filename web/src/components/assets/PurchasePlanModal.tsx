@@ -5,7 +5,7 @@ import { ShoppingCart, Trash2, X } from "lucide-react";
 import type { AssetCategory, AssetItem } from "../../types/asset";
 import { iconForItem } from "../../data/categoryIcons";
 import { useSettings } from "../../context/SettingsContext";
-import { formatRub } from "../../utils/format";
+import { useValuation } from "../../context/ValuationContext";
 import { getAssetQuickMetrics } from "../../utils/assetItemQuickMetrics";
 import {
   applyWidgetValueToPortfolioRows,
@@ -71,6 +71,7 @@ function PlannedAssetSideMetrics({
   asset: PlannedPurchaseAsset;
   detailsRevision: number;
 }) {
+  const { money } = useValuation();
   const { getYearFinancialParams } = useSettings();
   const year = new Date().getFullYear();
   const item: AssetItem = useMemo(
@@ -84,8 +85,8 @@ function PlannedAssetSideMetrics({
     [asset.id, asset.name, asset.costRub],
   );
   const tableMetrics = useMemo(
-    () => getAssetQuickMetrics(item, getYearFinancialParams(year), year),
-    [item, getYearFinancialParams, year, detailsRevision],
+    () => getAssetQuickMetrics(item, getYearFinancialParams(year), year, money),
+    [item, getYearFinancialParams, year, detailsRevision, money],
   );
   const simpleMetrics = computePlannedAssetMetrics(asset);
 
@@ -107,7 +108,7 @@ function PlannedAssetSideMetrics({
   return (
     <div className="flex flex-col items-end gap-0.5 pt-0.5">
       <p className="whitespace-nowrap text-[9px] leading-tight text-emerald-400/90">
-        +{formatRub(simpleMetrics.profitRub)}
+        {money(simpleMetrics.profitRub)}
       </p>
       <p className="whitespace-nowrap text-[9px] leading-tight text-violet-400/80">
         {simpleMetrics.returnPercent !== null ? `${simpleMetrics.returnPercent}%` : "—"}
@@ -194,7 +195,7 @@ function PlannedPurchaseAssetRow({
           >
             <label className="block min-w-0">
               <span className="text-[10px] uppercase tracking-wide text-slate-500">
-                Стоимость
+                Стоимость (RUB)
               </span>
               <MoneyInput
                 value={asset.costRub || ""}
@@ -205,7 +206,7 @@ function PlannedPurchaseAssetRow({
             </label>
             <label className="block min-w-0">
               <span className="text-[10px] uppercase tracking-wide text-slate-500">
-                Через год
+                Через год (RUB)
               </span>
               <MoneyInput
                 value={asset.expectedValueRub || ""}
@@ -275,6 +276,7 @@ function PurchasePlanCategoryPanel({
   assets: PlannedPurchaseAsset[];
   onChangeAssets: (assets: PlannedPurchaseAsset[]) => void;
 }) {
+  const { money } = useValuation();
   const totals = useMemo(() => portfolioPlanTotalMetrics(assets), [assets]);
   const donutItems = useMemo(() => plannedAssetsToDonutItems(assets), [assets]);
   const donutTotal = donutItems.reduce((s, i) => s + i.valueRub, 0);
@@ -293,7 +295,7 @@ function PurchasePlanCategoryPanel({
             {category.title}
           </h3>
           <p className="mt-1 font-mono text-sm font-semibold text-cyan-400">
-            {formatRub(totals.totalCost)}
+            {money(totals.totalCost)}
           </p>
         </div>
         <GreenFab size="sm" label="Добавить актив" onClick={() => onChangeAssets([...assets, emptyAsset()])} />
@@ -337,12 +339,12 @@ function PurchasePlanCategoryPanel({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-medium">Итого по категории</span>
             <span className="font-mono">
-              {formatRub(totals.totalCost)} → {formatRub(totals.totalExpected)}
+              {money(totals.totalCost)} → {money(totals.totalExpected)}
             </span>
           </div>
           <p className="mt-1 text-[11px] text-slate-400">
-            Прибыль{" "}
-            <span className="text-emerald-300">{formatRub(totals.totalProfit)}</span>
+            Прогноз прибыли{" "}
+            <span className="text-emerald-300">{money(totals.totalProfit)}</span>
             {totals.totalReturnPercent !== null && (
               <>
                 {" "}
@@ -369,6 +371,7 @@ function PurchasePlanCategoryPanel({
 }
 
 export function PurchasePlanModal({ open, onClose, categories }: PurchasePlanModalProps) {
+  const { money } = useValuation();
   const [section,setSection]=useState<"trades"|"valuation">("trades");
   const [plan, setPlan] = useState<PurchasePlanStore>(() => loadPurchasePlan());
   const [activePortfolioId, setActivePortfolioId] = useState<string>(
@@ -471,9 +474,9 @@ export function PurchasePlanModal({ open, onClose, categories }: PurchasePlanMod
 
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 px-5 py-4 md:px-6">
               <p className="text-xs text-slate-500">
-                Итого по всем категориям: закупка {formatRub(allTotals.totalCost)} → через год{" "}
-                {formatRub(allTotals.totalExpected)} · прибыль{" "}
-                <span className="text-emerald-300">{formatRub(allTotals.totalProfit)}</span>
+                Итого по всем категориям: закупка {money(allTotals.totalCost)} → через год{" "}
+                {money(allTotals.totalExpected)} · прогноз прибыли{" "}
+                <span className="text-emerald-300">{money(allTotals.totalProfit)}</span>
                 {allTotals.totalReturnPercent !== null && (
                   <> · доходность <span className="text-cyan-300">{allTotals.totalReturnPercent}%</span></>
                 )}

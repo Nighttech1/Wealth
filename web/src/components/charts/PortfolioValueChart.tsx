@@ -1,3 +1,5 @@
+import { useValuation } from "../../context/ValuationContext";
+import { formatAxisTick } from "../../utils/format";
 import { useMemo } from "react";
 import {
   CartesianGrid,
@@ -27,6 +29,7 @@ export function PortfolioValueChart({
   height,
   remountKey,
 }: PortfolioValueChartProps) {
+  const { convert } = useValuation();
   const chartData = useMemo(
     () => buildPortfolioValueChartData(rows, timeRange),
     [rows, timeRange],
@@ -47,9 +50,7 @@ export function PortfolioValueChart({
           <XAxis dataKey="month" tick={{ fill: "#94a3b8", fontSize: 10 }} axisLine={false} tickLine={false} />
           <YAxis
             tick={{ fill: "#64748b", fontSize: 10 }}
-            tickFormatter={(v) =>
-              v >= 1_000_000 ? `${(v / 1_000_000).toFixed(1)}M` : `${(v / 1000).toFixed(0)}k`
-            }
+            tickFormatter={(v: number) => formatAxisTick(convert(v))}
             width={48}
           />
           <Tooltip content={<PortfolioValueTooltip />} />

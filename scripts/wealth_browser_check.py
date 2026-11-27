@@ -52,12 +52,14 @@ def verify_asset_tables(page, width):
         account["payouts"] = [{"month":"2026-01","instrument_key":None,"ticker":"SHARE-QA-A","currency":"rub","amount":75},
                               {"month":"2026-06","instrument_key":None,"ticker":"SHARE-QA-A","currency":"rub","amount":25}]
         account["income_since"]="2020-01-01"
+        account["observed_at"]="2026-11-27T12:00:00+03:00"
         account["payouts"].extend([
+            {"month":"2024-02","day":"2024-02-19","kind":"OPERATION_TYPE_DIVIDEND","instrument_key":None,"ticker":"SHARE-QA-A","currency":"rub","amount":20},
             {"month":"2026-06","day":"2026-06-17","kind":"OPERATION_TYPE_DIVIDEND_TAX","instrument_key":None,"ticker":"SHARE-QA-A","currency":"rub","amount":-13},
             {"month":"2099-01","instrument_key":None,"ticker":"SHARE-QA-A","currency":"rub","amount":9999}])
         account["amount"] = 41200
         account["asset_classes"]["shares"] = "11200"
-        tab.clock.install()
+        tab.clock.install(time="2026-11-27T12:00:00+03:00")
         tab.route("**/api/v1/director/tinvest/balances", lambda route: route.fulfill(json=data))
         tab.reload(wait_until="domcontentloaded")
         category = tab.get_by_role("table", name="Позиции портфеля Тестовый портфель")
@@ -80,10 +82,10 @@ def verify_asset_tables(page, width):
         expect(holdings.get_by_role("columnheader", name="Прирост с покупки")).to_be_visible()
         stock = holdings.locator("tr[data-position]").filter(has_text="QA-A")
         expect(stock.locator('[data-column="quantity"]')).to_have_text("10")
-        expect(stock.locator('[data-column="income"] summary')).to_have_text(re.compile(r"^87$"))
+        expect(stock.locator('[data-column="income"] summary')).to_have_text("107")
         subtotal = holdings.locator("tr.wealth-subtotal").filter(has_text="Акции")
         expect(subtotal.locator('[data-column="valueRub"]')).to_have_text(re.compile(r"^11\s*200$"))
-        expect(subtotal.locator('[data-column="income"] summary')).to_have_text(re.compile(r"^87$"))
+        expect(subtotal.locator('[data-column="income"] summary')).to_have_text("107")
         scroller=holdings.locator("..")
         scroller.evaluate("el=>{el.scrollIntoView({block:'center'});el.scrollLeft=0;el.scrollTop=0}")
         box=scroller.bounding_box()
@@ -138,13 +140,15 @@ def verify_asset_tables(page, width):
 
         # Exercise currency selection, persistence after navigation and conversion on both viewports.
         tab.goto(SITE+"/settings#valuation")
-        tab.get_by_label("Валюта портфеля").select_option("USD")
-        tab.wait_for_function("()=>document.querySelector('#valuation select').value==='USD'")
+        with tab.expect_response(lambda r:r.request.method=="PUT" and r.url.endswith("/valuation/USD")) as saved_fx:
+            tab.get_by_label("Валюта портфеля").select_option("USD")
+        assert saved_fx.value.ok
         tab.goto(SITE)
         holdings=tab.get_by_role("table",name="Позиции портфеля На машину",exact=True)
         holdings.get_by_role("button",name=re.compile("Акции")).click()
         stock=holdings.locator("tr[data-position]").filter(has_text="QA-A")
-        expect(stock.locator('[data-column="income"] summary')).to_have_text("0,87")
+        expect(stock.locator('[data-column="income"] summary')).to_have_text("1,07")
+        expect(stock.locator('[data-column="forecast"]')).to_have_text("0,87")
         stock.locator('[data-column="income"] summary').click()
         expect(stock.locator('[data-column="income"]')).to_contain_text("Налог · -0,13")
         expect(stock.locator('[data-column="price"]')).to_have_text("11")
@@ -237,6 +241,16 @@ def verify(context, width):
             Path("ui-evidence").mkdir(exist_ok=True)
             page.screenshot(path=f"ui-evidence/linked-settings-{width}.png")
     nav = page.get_by_role("navigation", name="Мобильная навигация" if width < 768 else "Основные разделы", exact=True)
+    if not LIVE:
+        # The filter must remain usable when the initial balance response arrives late.
+        page.evaluate("""() => {
+          const request = window.fetch.bind(window);
+          const gate = new Promise(resolve => { window.releaseBalances = resolve; });
+          window.fetch = async (input, init) => {
+            if (String(input).endsWith('/tinvest/balances')) await gate;
+            return request(input, init);
+          };
+        }""")
     nav.get_by_role("link",name="Активы",exact=True).click()
     expect(panel).to_have_count(0)
     expect(nav.get_by_role("link",name="Парсинг")).to_have_count(0)
@@ -244,6 +258,15 @@ def verify(context, width):
     expect(bank).to_be_visible()
     bank.get_by_text("Поиск и фильтры").click()
     expect(bank.get_by_role("searchbox")).to_be_visible()
+    if not LIVE:
+        search = bank.get_by_role("searchbox")
+        expect(bank.get_by_role("status")).to_have_text("Загрузка счетов…")
+        search.fill("машину")
+        page.evaluate("() => window.releaseBalances()")
+        expect(bank.get_by_role("status")).to_have_count(0)
+        expect(search).to_have_value("машину")
+        expect(bank.get_by_text("На машину", exact=True).first).to_be_visible()
+        search.fill("")
     account_flags = page.evaluate("""async () => {
         const result=await fetch('/api/v1/director/tinvest/balances'); if(!result.ok) throw Error('Cannot read balances');
         const {items}=await result.json();const brokers=items.filter(a=>a.origin==='broker');
@@ -266,8 +289,12 @@ def verify(context, width):
     print("Goal coverage",coverage)
     verified=page.evaluate("""async () => {
       const {items}=await (await fetch('/api/v1/director/tinvest/balances')).json();
-      const fmt=new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB',maximumFractionDigits:0});
-      const byId=new Map(items.map(i=>[i.id,fmt.format(Number(i.amount))]));
+      const fx = await (await fetch('/api/v1/director/valuation')).json();
+      const rate = fx.rates[fx.currency];
+      if (!(rate > 0)) throw Error('No reporting currency rate');
+      const fmt = new Intl.NumberFormat('ru-RU', {style:'currency', currency:fx.currency,
+        maximumFractionDigits:fx.currency==='RUB' ? 0 : 2});
+      const byId = new Map(items.map(i => [i.id, fmt.format(Number(i.amount) / rate)]));
       const balances=Array.from(document.querySelectorAll('[data-goal-balance]'));
       return {sources:new Set(balances.map(e=>e.dataset.goalBalance)).size,
         correct:balances.every(e=>e.textContent.trim()===byId.get(e.dataset.goalBalance))};
@@ -586,6 +613,12 @@ def verify(context, width):
         print("Newest SMS category:", "assigned" if category.first.input_value() else "pending")
     if LIVE:
         nav.get_by_role("link", name="Настройки", exact=True).click()
+        page.get_by_role("link", name="Валюта оценки", exact=True).click()
+        expect(page.get_by_label("Валюта портфеля")).to_be_enabled()
+        quote = page.request.get(SITE + "/api/v1/director/valuation").json()
+        assert quote["date"] and quote["rates"]["USD"] > 0 and quote["rates"]["EUR"] > 0
+        expect(page.get_by_label("Валюта портфеля")).to_have_value(quote["currency"])
+        print("Available CBR reference rates:", len(quote["rates"]), "effective", quote["date"], "cached fallback", quote["stale"])
         page.get_by_role("link", name="Категории", exact=True).click()
         expect(page.get_by_role("heading",name="Категории",exact=True)).to_be_visible()
         nav.get_by_role("link", name="Операции").click()

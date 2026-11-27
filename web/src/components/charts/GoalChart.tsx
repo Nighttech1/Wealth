@@ -1,3 +1,5 @@
+import { useValuation } from "../../context/ValuationContext";
+import { formatAxisTick } from "../../utils/format";
 import { useMemo } from "react";
 import {
   Area,
@@ -30,6 +32,7 @@ export function GoalChart({
   remountKey,
   showLegend = true,
 }: GoalChartProps) {
+  const { convert } = useValuation();
   const chartData = useMemo(
     () => buildGoalChartData(goal, timeRange),
     [goal, timeRange],
@@ -88,11 +91,7 @@ export function GoalChart({
           />
           <YAxis
             tick={{ fill: "#64748b", fontSize: 10 }}
-            tickFormatter={(v) =>
-              v >= 1_000_000
-                ? `${(v / 1_000_000).toFixed(1)}M`
-                : `${(v / 1000).toFixed(0)}k`
-            }
+            tickFormatter={(v: number) => formatAxisTick(convert(v))}
             axisLine={false}
             tickLine={false}
             width={48}

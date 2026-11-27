@@ -16,3 +16,12 @@ export function percentOf(part: number, total: number): number {
   if (total <= 0) return 0;
   return Math.round((part / total) * 1000) / 10;
 }
+
+const axisNumbers = new Intl.NumberFormat("ru-RU", {
+  notation: "compact",
+  maximumFractionDigits: 2,
+});
+
+export function formatAxisTick(value: number | null): string {
+  return value == null ? "—" : axisNumbers.format(value);
+}

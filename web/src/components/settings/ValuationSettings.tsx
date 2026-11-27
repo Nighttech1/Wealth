@@ -12,7 +12,7 @@ export function ValuationSettings() {
     </label>
     <p role="status" className="text-sm text-slate-400">{error || (busy ? "Загрузка…" : date ? (stale ? "Последние доступные курсы ЦБ РФ" : "Курсы ЦБ РФ")+" на "+date : "Курсы ЦБ пока недоступны")}</p>
     {date && <details className="mt-3 text-sm"><summary className="cursor-pointer text-cyan-300">Курсы конвертации</summary>
-      <ul className="mt-2 grid gap-1 sm:grid-cols-2">{Object.entries(rates).sort(([a],[b])=>a.localeCompare(b)).map(([c,r])=><li key={c}>1 {c} = {r.toLocaleString("ru-RU",{maximumFractionDigits:6})} RUB</li>)}</ul></details>}
+      <ul className="mt-2 grid gap-1 sm:grid-cols-2">{Object.entries(rates).sort(([a],[b])=>a.localeCompare(b)).map(([c,r])=><li key={c}>1 {c} = {rates[currency] ? (r / rates[currency]).toLocaleString("ru-RU",{maximumSignificantDigits:8}) : "—"} {currency}</li>)}</ul></details>}
     <p className="mt-2 text-xs text-slate-400">Денежные показатели активов, включая историю, показаны по одному курсу оценки.</p>
   </section>;
 }

@@ -4,6 +4,7 @@ from app.bank_category_mapping import (
     BankCategoryMapping,
     BankCategoryMappingCreate,
     BankCategoryMappingsOut,
+    MappingBatch,
     list_mappings_for_bank,
     upsert_mapping,
 )
@@ -67,3 +68,19 @@ def save_category_mapping(body: BankCategoryMappingCreate) -> BankCategoryMappin
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
     return result
+
+
+@router.put("/category-mappings")
+def save_category_mapping_batch(body: MappingBatch) -> dict:
+    bank = body.bank_key.strip().lower()
+    if bank not in SUPPORTED_BANKS:
+        raise HTTPException(400, "Неизвестный банк")
+    owner = get_or_create_default_user_id()
+    try:
+        with db_connection() as conn:
+            # Use a stable lock order if two devices save overlapping rules.
+            for raw, line in sorted(body.changes.items()):
+                upsert_mapping(conn, owner, bank, raw, line)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"saved": len(body.changes)}

@@ -53,17 +53,16 @@ export function BankCategoryMappingsPanel() {
     setSaving(true);
     setStatus("");
     try {
-      for (const item of data.mappings) {
-        if (!(item.id in drafts)) continue;
-        const lineId=drafts[item.id] || null;
-        await categoryMappingsApi.save({bank_key:bank, raw_bank_category:item.raw_bank_category, internal_budget_line_id:lineId});
-        setDrafts(current=>{const next={...current}; delete next[item.id]; return next;});
-      }
+      const changes = Object.fromEntries(data.mappings
+        .filter(item => item.id in drafts)
+        .map(item => [item.raw_bank_category, drafts[item.id] || null]));
+      await categoryMappingsApi.save(bank, changes);
+      setDrafts({});
+      announceFinanceChange();
       setStatus("Правила сохранены");
     } catch (e) {
-      setStatus("Не удалось сохранить все правила. "+(e instanceof Error ? e.message : String(e)));
+      setStatus("Не удалось сохранить правила. "+(e instanceof Error ? e.message : String(e)));
     } finally {
-      announceFinanceChange();
       await load();
       setSaving(false);
     }
@@ -156,20 +155,20 @@ export function BankCategoryMappingsPanel() {
                 className="w-full rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2.5 text-sm text-slate-200 focus:border-cyan-500/50 focus:outline-none disabled:opacity-60"
               >
                 <option value="">— Неразмеченное —</option>
-                <optgroup label="Доходы">
+                {item.source_flow !== "expense" && <optgroup label="Доходы">
                   {grouped.income.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.title}
                     </option>
                   ))}
-                </optgroup>
-                <optgroup label="Расходы">
+                </optgroup>}
+                {item.source_flow !== "income" && <optgroup label="Расходы">
                   {grouped.expense.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.title}
                     </option>
                   ))}
-                </optgroup>
+                </optgroup>}
               </select>
             </li>
           ))}

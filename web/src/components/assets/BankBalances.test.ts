@@ -111,3 +111,15 @@ it("keeps twelve complete months of cash flow distinct from lifetime receipts an
   expect(forecastIncome(book,book.items,new Date(source.observed_at))?.get("rub")).toBe(87);
   expect(forecastIncome({...book,source:{...source,income_since:"2026-04-01"}},book.items,new Date(source.observed_at))).toBeNull();
 });
+
+it("values foreign holdings without a broker RUB quote, including bond accrued interest and cash", () => {
+  const source:Balance = {id:"broker:fx", name:"FX", origin:"broker", amount:1200,
+    account_type:null, observed_at:"2026-11-27", asset_id:null, positions:[
+      {instrument:"bond",kind:"bond",quantity:"2",price:"3",accrued:"0.5",currency:"USD"},
+      {instrument:"USD",kind:"available_cash",quantity:"5",price:null,currency:null},
+      {instrument:"unknown",kind:"share",quantity:"1",price:"3",currency:"ZZZ"},
+    ]};
+  const [book] = portfolioBook([],new Map(),[source],{RUB:1,USD:100});
+  expect(book.items.map(i => i.unpriced ? null : i.valueRub)).toEqual([700,500,null]);
+  expect(book.totalRub).toBe(1200);
+});

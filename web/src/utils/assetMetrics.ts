@@ -1,3 +1,4 @@
+import { formatRub } from "./format";
 import type { GoalHistoryRow } from "../data/mockFinancialGoals";
 import type { PortfolioValueRow } from "../types/assetPortfolio";
 import { adjustedPortfolioValue } from "../types/assetPortfolio";
@@ -128,14 +129,10 @@ export function computeAssetMetricRows(
   });
 }
 
-export function metricDisplayValue(metricId: AssetMetricId, value: number): string {
+export function metricDisplayValue(metricId: AssetMetricId, value: number, money = formatRub): string {
   if (!Number.isFinite(value)) return "—";
   if (metricId === "net" || metricId === "npv") {
-    return new Intl.NumberFormat("ru-RU", {
-      style: "currency",
-      currency: "RUB",
-      maximumFractionDigits: 0,
-    }).format(value);
+    return money(value);
   }
   if (metricId === "payback") {
     if (value <= 0) return "—";

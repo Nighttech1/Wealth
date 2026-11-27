@@ -52,6 +52,7 @@ export function getAssetQuickMetrics(
   item: AssetItem,
   yearParams: YearFinancialParams = DEFAULT_YEAR_FINANCIAL_PARAMS,
   year: number = new Date().getFullYear(),
+  money?: (value: number) => string,
 ): AssetQuickMetrics {
   const stored = loadAssetDetail(item.id);
   if (!stored?.valueRows?.length) {
@@ -73,7 +74,7 @@ export function getAssetQuickMetrics(
   const irrFact = irrRows.at(-1)?.fact ?? 0;
 
   return {
-    npvLabel: metricDisplayValue("npv", npvFact),
+    npvLabel: metricDisplayValue("npv", npvFact, money),
     irrLabel: metricDisplayValue("irr", irrFact),
     hasRealData: true,
   };

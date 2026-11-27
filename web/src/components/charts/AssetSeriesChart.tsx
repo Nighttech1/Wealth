@@ -1,3 +1,5 @@
+import { useValuation } from "../../context/ValuationContext";
+import { formatAxisTick } from "../../utils/format";
 import { useMemo } from "react";
 import {
   Area,
@@ -43,6 +45,7 @@ export function AssetSeriesChart({
   seriesMode = "cumulative",
   valueFormat = "money",
 }: AssetSeriesChartProps) {
+  const { convert } = useValuation();
   const chartData = useMemo(
     () => buildAssetSeriesChartData(rows, timeRange, seriesMode),
     [rows, timeRange, seriesMode],
@@ -73,11 +76,7 @@ export function AssetSeriesChart({
           />
           <YAxis
             tick={{ fill: "#64748b", fontSize: 10 }}
-            tickFormatter={(v) =>
-              v >= 1_000_000
-                ? `${(v / 1_000_000).toFixed(1)}M`
-                : `${(v / 1000).toFixed(0)}k`
-            }
+            tickFormatter={(v: number) => formatAxisTick(valueFormat === "money" ? convert(v) : v)}
             width={48}
             domain={[0, "auto"]}
           />
