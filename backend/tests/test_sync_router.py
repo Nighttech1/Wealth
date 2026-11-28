@@ -145,3 +145,21 @@ def test_reject_destructive_clear_of_portfolio(client):
     detail = wipe.json()["detail"]
     assert detail["reason"] == "destructive_clear"
     assert detail["keys"]["finance-portfolio"] == '[{"id":"a"}]'
+
+
+def test_scheduled_sync_uses_revision_of_legacy_snapshot(db_user_id):
+    from app.db import db_connection
+    from app.services.user_app_state_service import get_user_app_state, upsert_user_app_state
+    from psycopg.types.json import Jsonb
+
+    portfolio = {"finance-portfolio": '{"items":[1]}'}
+    with db_connection() as conn:
+        conn.execute("INSERT INTO user_app_state(user_id,state) VALUES (%s,%s)",
+                     (db_user_id, Jsonb({"keys": portfolio})))
+    revision = get_user_app_state(db_user_id)["updated_at"]
+    saved = upsert_user_app_state(db_user_id, portfolio, "2030-01-02T00:00:00Z", expected_revision=revision)
+    assert not saved["conflict"]
+    other = upsert_user_app_state(db_user_id, {"finance-portfolio": '{"items":[2]}'},
+                                  "2030-01-03T00:00:00Z", expected_revision=revision)
+    assert other["reason"] == "revision_changed"
+    assert get_user_app_state(db_user_id)["keys"] == portfolio

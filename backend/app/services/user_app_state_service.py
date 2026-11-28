@@ -30,6 +30,12 @@ def filter_finance_keys(keys: dict[str, str]) -> dict[str, str]:
     }
 
 
+def state_revision(row) -> str:
+    if not row:
+        return ""
+    return (row["state"] or {}).get("updated_at") or row["updated_at"].isoformat().replace("+00:00", "Z")
+
+
 def get_user_app_state(user_id: UUID) -> dict[str, Any] | None:
     with db_connection() as conn:
         with conn.cursor(row_factory=dict_row) as cur:
@@ -46,12 +52,9 @@ def get_user_app_state(user_id: UUID) -> dict[str, Any] | None:
     if not row:
         return None
     state = row["state"] or {}
-    updated_at = state.get("updated_at")
-    if not updated_at and row["updated_at"]:
-        updated_at = row["updated_at"].isoformat().replace("+00:00", "Z")
     return {
         "keys": filter_finance_keys(state.get("keys") or {}),
-        "updated_at": updated_at or _utc_now_iso(),
+        "updated_at": state_revision(row),
     }
 
 
@@ -71,7 +74,7 @@ def upsert_user_app_state(
             cur.execute("SELECT id FROM users WHERE id=%s FOR UPDATE", (user_id,))
             cur.execute(
                 """
-                SELECT state
+                SELECT state, updated_at
                 FROM public.user_app_state
                 WHERE user_id = %s
                 FOR UPDATE
@@ -79,7 +82,7 @@ def upsert_user_app_state(
                 (user_id,),
             )
             row = cur.fetchone()
-            revision = ((row["state"] or {}).get("updated_at") or "") if row else ""
+            revision = state_revision(row)
             if expected_revision is not None and revision != expected_revision:
                 return {"conflict": True, "reason": "revision_changed", "keys": {},
                         "updated_at": revision, "message": "Данные изменились во время синхронизации"}

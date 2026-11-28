@@ -290,6 +290,7 @@ export async function pushCloudState(): Promise<{ ok: boolean; remoteApplied: bo
       const detail = body.detail;
       if (detail?.reason === "newer_on_server" && detail.keys && detail.updated_at) {
         applySyncKeys(detail.keys);
+        knownRemote = detail.keys;
         setLocalSyncAt(detail.updated_at);
         reportStatus("synced", {
           lastSyncAt: detail.updated_at,
@@ -306,7 +307,8 @@ export async function pushCloudState(): Promise<{ ok: boolean; remoteApplied: bo
       reportStatus("error", { message: `Ошибка сервера (${res.status})` });
       return { ok: false, remoteApplied: false };
     }
-    const saved = (await res.json()) as { updated_at?: string };
+    const saved = (await res.json()) as { updated_at?: string; keys?: Record<string,string> };
+    knownRemote = saved.keys ?? keys;
     const at = saved.updated_at ?? updatedAt;
     setLocalSyncAt(at);
     markLastPushAt();
@@ -341,6 +343,7 @@ export async function pullCloudState(): Promise<boolean> {
     return false;
   }
 
+  knownRemote = remoteKeys;
   applySyncKeys(remoteKeys);
   if (remote.updated_at) setLocalSyncAt(remote.updated_at);
   reportStatus("synced", { lastSyncAt: remote.updated_at, message: "Данные загружены с сервера" });
