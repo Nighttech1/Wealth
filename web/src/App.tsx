@@ -1,3 +1,4 @@
+import { SynchronizationProvider } from "./context/SynchronizationContext";
 import { ValuationProvider } from "./context/ValuationContext";
 import { useEffect } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
@@ -42,7 +43,7 @@ export default function App() {
   return (
     <AppRestoreProvider>
     <CloudSyncProvider>
-    <SettingsProvider><ValuationProvider>
+    <SynchronizationProvider><SettingsProvider><ValuationProvider>
       <ScenarioProvider>
       <PortfolioProvider>
       <BudgetProvider>
@@ -66,7 +67,7 @@ export default function App() {
       </BudgetProvider>
       </PortfolioProvider>
       </ScenarioProvider>
-    </ValuationProvider></SettingsProvider>
+    </ValuationProvider></SettingsProvider></SynchronizationProvider>
     </CloudSyncProvider>
     </AppRestoreProvider>
   );

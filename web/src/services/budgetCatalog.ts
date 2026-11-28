@@ -11,10 +11,12 @@ export function announceFinanceChange() {
 
 export function watchFinanceChanges(refresh: () => void) {
   const onStorage = (event: StorageEvent) => { if (event.key === changeKey) refresh(); };
+  window.addEventListener("wealth-synchronization", refresh);
   window.addEventListener(changeKey, refresh);
   window.addEventListener("focus", refresh);
   window.addEventListener("storage", onStorage);
   return () => {
+    window.removeEventListener("wealth-synchronization", refresh);
     window.removeEventListener(changeKey, refresh);
     window.removeEventListener("focus", refresh);
     window.removeEventListener("storage", onStorage);

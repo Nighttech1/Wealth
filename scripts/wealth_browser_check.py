@@ -870,6 +870,49 @@ def verify(context, width):
     elif history.is_visible():
         expect(category.first).to_be_visible()
         print("Newest SMS category:", "assigned" if category.first.input_value() else "pending")
+    nav.get_by_role("link",name="Настройки",exact=True).click()
+    page.get_by_role("link",name="Синхронизация",exact=True).click()
+    interval = page.get_by_role("spinbutton",name="Интервал в минутах")
+    expect(interval).to_be_enabled()
+    if not LIVE:
+        original = interval.input_value()
+        changed = "30" if original != "30" else "45"
+        interval.fill(changed)
+        page.get_by_role("button",name="Сохранить интервал").click()
+        expect(page.get_by_text("Интервал сохранён",exact=True)).to_be_visible()
+        page.reload()
+        expect(interval).to_have_value(changed)
+        interval.fill(original)
+        page.get_by_role("button",name="Сохранить интервал").click()
+        expect(page.get_by_text("Интервал сохранён",exact=True)).to_be_visible()
+    page.get_by_role("link",name="Категории",exact=True).click()
+    mapping_table = page.get_by_role("table",name="Сопоставление категорий")
+    expect(mapping_table.get_by_role("columnheader")).to_have_count(2)
+    expect(mapping_table.get_by_role("columnheader",name="Категория из SMS")).to_be_visible()
+    expect(mapping_table.get_by_role("columnheader",name="Категория в Wealth")).to_be_visible()
+    if not LIVE:
+        editor = page.get_by_role("region",name="Категории операций и бюджета")
+        title = f"Категория из настроек QA {width}"
+        editor.get_by_label("Название категории").fill(title)
+        editor.get_by_role("button",name="Добавить категорию").click()
+        expect(editor.get_by_text("Сохранено",exact=True)).to_be_visible()
+        expect(mapping_table.locator("select").first.locator("option",has_text=title)).to_have_count(1)
+        block = page.locator("#category-rules")
+        block.get_by_role("button",name="Добавить правило").click()
+        block.get_by_label("Новая категория из SMS").fill(f"Новая QA {width}")
+        block.get_by_label("Категория Wealth для нового правила").select_option(label=title)
+        block.get_by_role("button",name="Сохранить",exact=True).click()
+        expect(mapping_table.get_by_role("rowheader",name=f"Новая QA {width}")).to_be_visible()
+    print("Sync interval and two-column SMS mapping verified", width)
+    page.goto(SITE + "/")
+    stamp = page.get_by_test_id("last-synchronization")
+    expect(stamp).to_contain_text("Последняя синхронизация")
+    sync_state = page.evaluate("""async () => {const r = await fetch("/api/v1/settings/synchronization");
+        if (!r.ok) throw Error("Synchronization unavailable"); return r.json();}""")
+    if sync_state["last_success"]:
+        expect(stamp.locator("time")).to_have_attribute("datetime",sync_state["last_success"])
+    else:
+        expect(stamp).to_contain_text("Ожидается первое обновление")
     if LIVE:
         nav.get_by_role("link", name="Настройки", exact=True).click()
         page.get_by_role("link", name="Валюта оценки", exact=True).click()
@@ -892,7 +935,7 @@ def verify(context, width):
         rule.select_option(line)
         expect(save).to_be_enabled()
         save.click()
-        expect(rules.get_by_role("status")).to_have_text("Правила сохранены")
+        expect(rules.get_by_text("Правила сохранены",exact=True)).to_be_visible()
         nav.get_by_role("link",name="Бюджет",exact=True).click()
         nav.get_by_role("link",name="Настройки",exact=True).click()
         page.get_by_role("link",name="Категории",exact=True).click()

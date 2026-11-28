@@ -27,8 +27,10 @@ export function useBalances() {
       } catch { if (!abort.signal.aborted) setStatus("Не удалось обновить остатки счетов."); }
     }
     void read();
+    const updated=()=>refresh(v=>v+1);
+    window.addEventListener("wealth-synchronization",updated);
     const timer=window.setInterval(read,60000);
-    return ()=>{abort.abort();clearInterval(timer);};
+    return ()=>{window.removeEventListener("wealth-synchronization",updated);abort.abort();clearInterval(timer);};
   },[revision]);
   return {items,confirmed,status,refresh:()=>refresh(v=>v+1)};
 }

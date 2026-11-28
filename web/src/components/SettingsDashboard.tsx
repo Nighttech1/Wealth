@@ -1,3 +1,4 @@
+import { SynchronizationSettings } from "./settings/Synchronization";
 import { ValuationSettings } from "./settings/ValuationSettings";
 import { useEffect, useState } from "react";
 import { Bot, Download, Eye, RotateCcw, Settings } from "lucide-react";
@@ -27,7 +28,7 @@ const CATEGORY_LABELS: Record<string, string> = {
 };
 
 const sections=[
-  ["valuation","Валюта оценки"],["category-rules","Категории"],["wallets","Кошельки и счета"],["phone","Телефон"],
+  ["valuation","Валюта оценки"],["synchronization","Синхронизация"],["category-rules","Категории"],["wallets","Кошельки и счета"],["phone","Телефон"],
   ["wealth-sms","Приложение SMS"],["view","Вид"],["finance","Финансы"],["backup","Резервные копии"],["ai","ИИ"],
 ];
 
@@ -105,6 +106,7 @@ export function SettingsDashboard() {
         </nav>
         <div className="wealth-settings-content">
       <ValuationSettings/>
+      <SynchronizationSettings/>
       <BankCategoryMappingsPanel/>
       <WealthSmsDownload />
       <section id="phone" aria-labelledby="phone-title" className="glass-card mt-4 p-5 md:p-6">

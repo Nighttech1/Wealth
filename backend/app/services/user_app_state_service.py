@@ -61,11 +61,14 @@ def upsert_user_app_state(
     updated_at: str,
     *,
     force_empty_sync: bool = False,
+    expected_revision: str | None = None,
 ) -> dict[str, Any]:
     filtered = filter_finance_keys(keys)
 
     with db_connection() as conn:
         with conn.cursor(row_factory=dict_row) as cur:
+            # Serialize the first insert as well as updates from multiple devices.
+            cur.execute("SELECT id FROM users WHERE id=%s FOR UPDATE", (user_id,))
             cur.execute(
                 """
                 SELECT state
@@ -76,6 +79,10 @@ def upsert_user_app_state(
                 (user_id,),
             )
             row = cur.fetchone()
+            revision = ((row["state"] or {}).get("updated_at") or "") if row else ""
+            if expected_revision is not None and revision != expected_revision:
+                return {"conflict": True, "reason": "revision_changed", "keys": {},
+                        "updated_at": revision, "message": "Данные изменились во время синхронизации"}
             if row:
                 existing_at = (row["state"] or {}).get("updated_at") or ""
                 existing_keys = filter_finance_keys((row["state"] or {}).get("keys") or {})

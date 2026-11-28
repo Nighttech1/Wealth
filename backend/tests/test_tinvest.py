@@ -45,8 +45,13 @@ def test_sync_replays_and_recovers(monkeypatch):
         return httpx.Response(200,json=res)
     monkeypatch.setattr(bank, "client", lambda _: httpx.Client(transport=httpx.MockTransport(upstream)))
     monkeypatch.setattr(worker, "client", bank.client)
+    monkeypatch.setattr(worker, "get_rates", lambda owner, refresh: {"stale": False})
     bank.connect_broker(bank.Credentials(token=token))
     assert worker.run_due()
+    from app.routers.settings_router import synchronization, set_synchronization, SyncInterval
+    initial = synchronization()
+    assert initial["interval_minutes"] == 60 and initial["last_success"]
+    assert set_synchronization(SyncInterval(minutes=30))["interval_minutes"] == 30
     view = bank.overview(0)
     assert not view["error"] and len(view["items"]) == 2
     assert str(view["accounts"][0]["total"]).startswith("760.55")
@@ -62,6 +67,11 @@ def test_sync_replays_and_recovers(monkeypatch):
         ids = {i["operation_id"] for i in view["items"]}
         assert ids == {"buy", "transfer1" if version == 2 else "transfer3"}
         assert bool(view["error"]) == (version == 2)
+        if version == 2:
+            assert synchronization()["last_success"] == initial["last_success"]
+        else:
+            assert synchronization()["last_success"] > initial["last_success"]
+    set_synchronization(SyncInterval(minutes=60))
     bank.disconnect()
     assert not bank.overview(0)["connected"]
     # Remove only this test's synthetic records before the preview browser runs.

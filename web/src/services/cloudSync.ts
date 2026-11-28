@@ -71,7 +71,7 @@ const PUSH_WITHOUT_PULL_HINT =
 
 async function requestSyncState(
   method: "GET" | "PUT",
-  body?: { keys: Record<string, string>; updated_at: string; forceEmptySync?: boolean },
+  body?: { keys: Record<string, string>; updated_at: string; forceEmptySync?: boolean; expected_revision?: string },
   headers?: Record<string, string>,
 ): Promise<Response | null> {
   const urls = activeSyncUrl
@@ -203,6 +203,52 @@ export async function fetchRemoteSyncState(): Promise<RemoteSyncState | null> {
   }
 }
 
+// Device credentials, backup archives and browser-only preferences stay out of scheduled transfers.
+const financialKeys = new Set([
+  "finance-portfolio", "finance-asset-details", "finance-asset-monthly-snapshots",
+  "finance-budget-plan-snapshots", "finance-budget-store", "finance-budget-upcoming",
+  "finance-comparison-sessions", "finance-goals", "finance-market-asset-monthly-snapshots",
+  "finance-market-portfolio", "finance-market-purchase-plan", "finance-year-financial-params",
+]);
+let knownRemote: Record<string, string> | null = null;
+
+export async function synchronizeFinancialRecords(): Promise<{ applied: boolean; message: string }> {
+  const remote = await fetchRemoteSyncState();
+  if (!remote) return {applied:false, message:"Не удалось сверить данные этого браузера."};
+  const before = collectSyncKeys();
+  const uploads: Record<string, string> = {};
+  const downloads: Record<string, string> = {};
+  let conflicts = false;
+  for (const key of financialKeys) {
+    const local = before[key], server = remote.keys[key], previous = knownRemote?.[key];
+    if (local === server) continue;
+    if (local === previous && server !== undefined) downloads[key] = server;
+    else if (server === previous && local !== undefined) uploads[key] = local;
+    else conflicts = true;
+  }
+  let saved = remote.keys;
+  if (Object.keys(uploads).length) {
+    const res = await requestSyncState("PUT", {
+      keys: {...Object.fromEntries(Object.entries(remote.keys).filter(([k]) => financialKeys.has(k))), ...uploads},
+      updated_at: new Date().toISOString(), expected_revision: remote.updated_at ?? "",
+    });
+    if (!res?.ok) return {applied:false, message:"Локальные изменения сохранены. Сверка с сервером будет повторена."};
+    saved = (await res.json() as RemoteSyncState).keys;
+  }
+  // Only apply a remote value if the user has not edited that field during the request.
+  for (const key of Object.keys(downloads)) {
+    if (localStorage.getItem(key) !== (before[key] ?? null)) delete downloads[key];
+  }
+  const applied = Object.keys(downloads).length > 0;
+  if (applied) applySyncKeys(downloads);
+  const next = {...knownRemote};
+  for (const key of financialKeys) {
+    if (before[key] === remote.keys[key] || key in uploads || key in downloads) next[key] = saved[key]!;
+  }
+  knownRemote = next;
+  return {applied, message: conflicts ? "Есть изменения одного раздела на двух устройствах. Проверь облачную копию." : ""};
+}
+
 function validatePull(remote: RemoteSyncState, localKeys: Record<string, string>): string | null {
   const remoteKeys = remote.keys ?? {};
   const remoteMeaningful = hasMeaningfulSyncData(remoteKeys);
@@ -318,6 +364,7 @@ export async function syncOnStartup(): Promise<CloudSyncStartupOutcome> {
     return { result: "offline", dataApplied: false };
   }
 
+  knownRemote = remote.keys ?? {};
   markPulledOnce();
 
   const pullError = validatePull(remote, localKeys);

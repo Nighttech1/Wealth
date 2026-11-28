@@ -140,9 +140,10 @@ export function ForecastWorkspace() {
   const [overrides,setOverrides] = useState({});
   const refresh = useCallback(()=>setReload(n=>n+1),[]);
   useEffect(()=>{
+    window.addEventListener("wealth-synchronization",refresh);
     window.addEventListener("focus",refresh);
     const interval=window.setInterval(refresh,30000);
-    return ()=>{window.removeEventListener("focus",refresh);window.clearInterval(interval);};
+    return ()=>{window.removeEventListener("wealth-synchronization",refresh); window.removeEventListener("focus",refresh);window.clearInterval(interval);};
   },[refresh]);
   useEffect(()=>{
     const controller = new AbortController();

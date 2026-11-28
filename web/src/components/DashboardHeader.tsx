@@ -1,3 +1,4 @@
+import { LastSynchronization } from "./settings/Synchronization";
 import { useValuation } from "../context/ValuationContext";
 import { useState } from "react";
 import { FinancialGoalsBlock } from "./assets/FinancialGoalsBlock";
@@ -28,6 +29,7 @@ export function DashboardHeader({ netWorthRub, categories = [], sources = [],ref
         className="pointer-events-none absolute inset-0 overflow-hidden rounded-2xl bg-gradient-to-br from-cyan-500/10 via-transparent to-transparent"
         aria-hidden
       />
+      <div className="relative mb-2 flex justify-end"><LastSynchronization /></div>
       <div className="relative flex flex-col gap-8 lg:flex-row lg:items-start lg:justify-between">
         <div className="min-w-0 flex-1">
           <p className="font-mono text-xs uppercase tracking-[0.2em] text-slate-500">

@@ -1,3 +1,4 @@
+import { BudgetCategorySettings } from "./BudgetCategorySettings";
 import { announceFinanceChange } from "../../services/budgetCatalog";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Building2, RefreshCw } from "lucide-react";
@@ -22,7 +23,10 @@ export function BankCategoryMappingsPanel() {
   const [drafts,setDrafts] = useState<Record<string,string>>({});
   const [saving,setSaving] = useState(false);
   const [status,setStatus] = useState("");
-  const dirty=Object.keys(drafts).length>0;
+  const [adding,setAdding] = useState(false);
+  const [raw,setRaw] = useState("");
+  const [target,setTarget] = useState("");
+  const dirty = Object.keys(drafts).length > 0 || adding;
 
   const currentRequest = useRef(0);
   const load = useCallback(async () => {
@@ -56,7 +60,15 @@ export function BankCategoryMappingsPanel() {
       const changes = Object.fromEntries(data.mappings
         .filter(item => item.id in drafts)
         .map(item => [item.raw_bank_category, drafts[item.id] || null]));
+      if (adding) {
+        const label = raw.trim().replace(/^SMS · /,"").trim();
+        if (!label || !target) throw Error("Заполни оба столбца нового правила.");
+        const key = "SMS · " + label;
+        if (data.mappings.some(item=>item.raw_bank_category === key)) throw Error("Такая категория уже есть в таблице.");
+        changes[key] = target;
+      }
       await categoryMappingsApi.save(bank, changes);
+      setAdding(false); setRaw(""); setTarget("");
       setDrafts({});
       announceFinanceChange();
       setStatus("Правила сохранены");
@@ -115,29 +127,20 @@ export function BankCategoryMappingsPanel() {
         </p>
       )}
 
-      {!loading && !error && data && data.mappings.length === 0 && (
-        <div className="mt-6 rounded-xl border border-slate-800 bg-slate-950/40 px-4 py-4 text-sm text-slate-500">
-          <p>Пока нет категорий от {data.bank_label}.</p>
-          <p>Категории появятся после импорта операций.</p>
-        </div>
-      )}
-
-      {!loading && !error && data && data.mappings.length > 0 && grouped && (
-        <ul className="mt-6 space-y-3">
+      {!loading && !error && data && grouped && (
+        <table aria-label="Сопоставление категорий" className="mt-6 w-full table-fixed border-collapse text-left text-sm">
+          <thead className="text-slate-400"><tr>
+            <th scope="col" className="w-2/5 py-3 pr-2 font-medium">Категория из SMS</th>
+            <th scope="col" className="py-3 font-medium">Категория в Wealth</th>
+          </tr></thead>
+          <tbody>
+          {data.mappings.length === 0 && <tr><td colSpan={2} className="border-t border-slate-800 py-4 text-slate-400">
+            Категории появятся после импорта операций из {data.bank_label}.
+          </td></tr>}
           {data.mappings.map((item) => (
-            <li
-              key={item.id}
-              className="grid gap-3 rounded-xl border border-slate-800/80 bg-white/5 p-4 md:grid-cols-2 md:items-center"
-            >
-              <div>
-                <p className="font-medium text-slate-100">{item.raw_bank_category}</p>
-                {item.internal_budget_line_title && (
-                  <p className="mt-0.5 text-xs text-slate-500">
-                    Сейчас: {item.internal_budget_line_title}
-                    {item.internal_budget_flow === "income" ? " (доход)" : " (расход)"}
-                  </p>
-                )}
-              </div>
+            <tr key={item.id} className="border-t border-slate-800">
+              <th scope="row" className="break-words py-2 pr-2 font-normal">{item.raw_bank_category.replace(/^SMS · /,"")}</th>
+              <td className="py-2">
               <select
                 aria-label={"Статья для "+item.raw_bank_category}
                 value={drafts[item.id] ?? item.internal_budget_line_id ?? ""}
@@ -170,10 +173,28 @@ export function BankCategoryMappingsPanel() {
                   ))}
                 </optgroup>}
               </select>
-            </li>
+              </td>
+            </tr>
           ))}
-        </ul>
+          {adding && <tr className="border-t border-slate-800">
+            <td className="py-2 pr-2"><input aria-label="Новая категория из SMS" maxLength={100} value={raw}
+              onChange={e=>setRaw(e.target.value)} disabled={saving} placeholder="Например, Такси"
+              className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-2" /></td>
+            <td><select aria-label="Категория Wealth для нового правила" value={target}
+              disabled={saving} onChange={e=>setTarget(e.target.value)}
+              className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-2">
+              <option value="">Выбери категорию</option>
+              {(["expense","income"] as const).map(flow=><optgroup key={flow} label={flow==="expense" ? "Расходы" : "Доходы"}>
+                {grouped[flow].map(c=><option key={c.id} value={c.id}>{c.title}</option>)}
+              </optgroup>)}
+            </select></td>
+          </tr>}
+          </tbody>
+        </table>
       )}
+      {data?.bank_key===bank && !error && <button type="button" disabled={saving}
+        onClick={()=>{setAdding(!adding);setRaw("");setTarget("");setStatus("");}}
+        className="mt-3 min-h-11 text-sm text-cyan-300">{adding ? "Отменить новое правило" : "Добавить правило"}</button>}
       <div className="mt-5 flex items-center justify-end gap-3 border-t border-slate-700 pt-4">
         <span role="status" className="text-sm text-slate-300">{status || (dirty ? "Есть изменения" : "")}</span>
         <button type="button" disabled={!dirty || loading || saving} onClick={()=>void save()}
@@ -181,6 +202,7 @@ export function BankCategoryMappingsPanel() {
           {saving ? "Сохранение…" : "Сохранить"}
         </button>
       </div>
+      <BudgetCategorySettings onSaved={()=>void load()} />
     </section>
   );
 }

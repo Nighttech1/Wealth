@@ -30,6 +30,7 @@ function subscribe(notify: () => void) {
   if (listeners.size === 1) {
     void refresh();
     timer = setInterval(refresh, 45000);
+    window.addEventListener("wealth-synchronization",refresh);
     window.addEventListener("focus", refresh);
   }
   return () => {
@@ -37,7 +38,7 @@ function subscribe(notify: () => void) {
     if (!listeners.size) {
       clearInterval(timer);
       request?.abort();
-      window.removeEventListener("focus", refresh);
+      window.removeEventListener("wealth-synchronization",refresh); window.removeEventListener("focus", refresh);
     }
   };
 }

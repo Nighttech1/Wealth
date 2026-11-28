@@ -58,8 +58,9 @@ export function ValuationProvider({children}:{children:ReactNode}) {
       finally {if(current()) setBusy(false);}
     }
     void load();
+    window.addEventListener("wealth-synchronization",load);
     const timer=window.setInterval(load,3600000);
-    return ()=>{controller.abort();window.clearInterval(timer);};
+    return ()=>{window.removeEventListener("wealth-synchronization",load);controller.abort();window.clearInterval(timer);};
   },[]);
   async function save(code:string){
     if (saving.current) return;

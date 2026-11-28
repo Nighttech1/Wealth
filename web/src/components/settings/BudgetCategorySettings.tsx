@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useBudget } from "../../context/BudgetContext";
 import { saveBudgetCategory, type BudgetCategory } from "../../services/budgetCatalog";
 
-export function BudgetCategorySettings() {
+export function BudgetCategorySettings({onSaved}:{onSaved?:()=>void}) {
   const { catalog, catalogStatus, rows } = useBudget();
   const [flow, setFlow] = useState<BudgetCategory["flow"]>("expense");
   const [id, setId] = useState("");
@@ -27,7 +27,7 @@ export function BudgetCategorySettings() {
       event.preventDefault(); setBusy(true); setMessage("");
       try {
         const saved = await saveBudgetCategory(title.trim(), flow, id || undefined, catalog.some(c => c.id === id));
-        setId(saved.id); setTitle(saved.title); setMessage("Сохранено");
+        setId(saved.id); setTitle(saved.title); setMessage("Сохранено"); onSaved?.();
       } catch (err) { setMessage(err instanceof Error ? err.message : "Ошибка сохранения"); }
       finally { setBusy(false); }
     }}>

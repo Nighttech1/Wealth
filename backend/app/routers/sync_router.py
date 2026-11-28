@@ -21,6 +21,7 @@ class SyncStateIn(BaseModel):
     keys: dict[str, str] = Field(default_factory=dict)
     updated_at: str = Field(..., min_length=10)
     forceEmptySync: bool = False
+    expected_revision: str | None = None
 
 
 class SyncPutOut(BaseModel):
@@ -51,6 +52,7 @@ def put_sync_state(
         body.keys,
         body.updated_at,
         force_empty_sync=force_empty,
+        expected_revision=body.expected_revision,
     )
     if result.get("conflict"):
         raise HTTPException(

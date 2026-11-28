@@ -28,13 +28,13 @@ def parse_rates(payload):
     return effective, rates
 
 
-def get_rates(owner):
+def get_rates(owner, *, refresh=False):
     now = datetime.now(timezone.utc)
     with db_connection() as conn:
         pref = conn.execute("SELECT currency FROM wealth_valuation_preferences WHERE user_id=%s", (owner,)).fetchone()
         cached = conn.execute("SELECT effective_date,rates,checked_at FROM wealth_exchange_rates").fetchone()
     stale = False
-    if not cached or now - cached[2] >= timedelta(hours=1):
+    if refresh or not cached or now - cached[2] >= timedelta(hours=1):
         try:
             day = now.astimezone(ZoneInfo("Europe/Moscow")).strftime("%d/%m/%Y")
             with urlopen(SOURCE + "?date_req=" + day, timeout=5) as response:

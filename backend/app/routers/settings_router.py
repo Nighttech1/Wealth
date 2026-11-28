@@ -1,3 +1,5 @@
+from psycopg.rows import dict_row
+from pydantic import BaseModel, Field
 from fastapi import APIRouter, HTTPException, Query
 
 from app.bank_category_mapping import (
@@ -84,3 +86,32 @@ def save_category_mapping_batch(body: MappingBatch) -> dict:
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     return {"saved": len(body.changes)}
+
+
+class SyncInterval(BaseModel):
+    minutes: int = Field(ge=15, le=1440, strict=True)
+
+
+@router.get("/synchronization")
+def synchronization():
+    owner = get_or_create_default_user_id()
+    with db_connection() as conn:
+        conn.execute("INSERT INTO wealth_sync_schedule(user_id) VALUES (%s) ON CONFLICT DO NOTHING", (owner,))
+        with conn.cursor(row_factory=dict_row) as cur:
+            return cur.execute("""SELECT interval_minutes, last_success, last_attempt, error
+                FROM wealth_sync_schedule WHERE user_id=%s""", (owner,)).fetchone()
+
+
+@router.put("/synchronization")
+def set_synchronization(body: SyncInterval):
+    owner = get_or_create_default_user_id()
+    with db_connection() as conn:
+        conn.execute("""INSERT INTO wealth_sync_schedule(user_id, interval_minutes) VALUES (%s,%s)
+            ON CONFLICT(user_id) DO UPDATE SET interval_minutes=excluded.interval_minutes,
+            next_sync=CASE WHEN wealth_sync_schedule.error IS NULL THEN
+                coalesce(wealth_sync_schedule.last_success + make_interval(mins => excluded.interval_minutes), now())
+                ELSE wealth_sync_schedule.next_sync END""", (owner, body.minutes))
+        conn.execute("""UPDATE tinvest_connections b SET next_sync=s.next_sync
+            FROM wealth_sync_schedule s WHERE b.user_id=s.user_id AND s.user_id=%s
+            AND b.last_sync IS NOT NULL AND b.error IS NULL""", (owner,))
+    return synchronization()

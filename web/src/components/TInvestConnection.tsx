@@ -62,7 +62,7 @@ export function TInvestConnection({data, onChanged}: {data: ConnectionStatus; on
         {data.error && <p role="alert">{data.error} Wealth повторит запрос автоматически.</p>}
         <button className={button} disabled={busy} onClick={e => void changeConnection(e, true)}>Отключить импорт</button>
       </section> : <form className="space-y-3" onSubmit={changeConnection}>
-        <p>Выпусти токен «Только для чтения» для нужных брокерских счетов в <a className="text-cyan-300 underline" href="https://www.tbank.ru/invest/settings/api/" target="_blank" rel="noreferrer">настройках Т‑Инвестиций</a>. Wealth загрузит операции за 90 дней, затем будет обновлять их каждый час.</p>
+        <p>Выпусти токен «Только для чтения» для нужных брокерских счетов в <a className="text-cyan-300 underline" href="https://www.tbank.ru/invest/settings/api/" target="_blank" rel="noreferrer">настройках Т‑Инвестиций</a>. Wealth загрузит операции за 90 дней, затем будет обновлять их с интервалом из настроек синхронизации.</p>
         <label className="block">Токен только для чтения
           <input type="password" autoComplete="off" spellCheck={false} required maxLength={512} value={token} onChange={e => setToken(e.target.value)}
             className="mt-1 block w-full rounded border border-slate-600 bg-slate-900 p-2" /></label>
