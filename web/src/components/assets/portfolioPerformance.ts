@@ -353,3 +353,73 @@ export function brokerMetrics(source:Balance, items:Holding[], col:DynamicsColum
   }
   return {profit,payoutText,payoutAmounts:payoutText && !unattributed && payouts.every(r=>r.currency && r.amount!=null)?currencies:undefined,profitability:roi,roiBasis:roi==null?undefined:"цена с покупки"};
 }
+
+export function calendarYearPayoutReturn(portfolios: BookPortfolio[], convert: Convert, today = new Date()) {
+  const day = moscowDay.format(today);
+  const year = day.slice(0, 4);
+  const month = day.slice(0, 7);
+  let amount = 0;
+  let basis = 0;
+  let hasData = false;
+  let complete = true;
+  function add(value: number | string | null, currency: string | null) {
+    const converted = value == null || !currency ? null : convert(Number(value), currency);
+    if (converted == null || !Number.isFinite(converted)) {
+      complete = false;
+      return;
+    }
+    hasData = true;
+    amount += converted;
+  }
+  for (const portfolio of portfolios) {
+    if (!Number.isFinite(portfolio.totalRub)) {
+      complete = false;
+      continue;
+    }
+    if (portfolio.totalRub > 0) {
+      const converted = convert(portfolio.totalRub, "rub");
+      if (converted == null || !Number.isFinite(converted)) complete = false;
+      else basis += converted;
+    }
+    const source = portfolio.source;
+    if (source?.origin !== "broker") {
+      for (const item of portfolio.items) {
+        if (item.assetKind === "Деньги" || item.assetKind === "Задолженность по счёту") continue;
+        complete = false;
+        for (const receipt of manualReceipts(item.id, month)) {
+          if (receipt.month.startsWith(year)) add(receipt.amount, receipt.currency);
+        }
+        for (const row of loadAssetDetail(item.id, "plan")?.profitRows ?? []) {
+          const [label, rowYear] = row.period.split(" ");
+          const index = months.indexOf(label);
+          if (rowYear === year && index >= Number(month.slice(5))) add(row.plan, "rub");
+        }
+      }
+      continue;
+    }
+
+    if (source.income_since && observedMonth(source.observed_at) === month) hasData = true;
+    else complete = false;
+    for (const receipt of source.payouts ?? []) {
+      if (receipt.month.startsWith(year) && receipt.month <= month && (!receipt.day || receipt.day <= day)) {
+        add(receipt.amount, receipt.currency);
+      }
+    }
+    for (const position of source.positions ?? []) {
+      const units = Number(position.quantity);
+      if (!units || ["currency", "available_cash", "metal", "future", "futures", "option"].includes(position.kind)) continue;
+      const calendar = position.annualPayouts;
+      const age = calendar ? (Date.parse(day) - Date.parse(calendar.asOf)) / 86_400_000 : Infinity;
+      if (!calendar?.calendarYear || !(age >= 0 && age <= 7) || calendar.asOf.slice(0, 4) !== year || units < 0) {
+        complete = false;
+        continue;
+      }
+      if (!calendar.calendarYear.complete) complete = false;
+      for (const payment of calendar.calendarYear.payments) {
+        if (!payment.day.startsWith(year) || payment.day <= day) continue;
+        for (const [currency, perUnit] of Object.entries(payment.amounts)) add(units * Number(perUnit), currency);
+      }
+    }
+  }
+  return { ...amountAndPercent(hasData ? amount : null, basis), year, complete };
+}

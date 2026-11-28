@@ -86,7 +86,7 @@ it("keeps security and cash rows distinct and reconciles without inventing posit
   expect(groups.reduce((sum,g)=>sum+g.totalRub,0)).toBe(970);
 });
 
-import { brokerMetrics, portfolioSummary, forecastPositionIncome, holdingIncome, holdingReceipts, holdingPerformance, aggregateHoldingReturn } from "./portfolioPerformance";
+import { brokerMetrics, portfolioSummary, forecastPositionIncome, holdingIncome, holdingReceipts, holdingPerformance, aggregateHoldingReturn, calendarYearPayoutReturn } from "./portfolioPerformance";
 it("separates payments, revaluation and new deposits, and keeps each period's return on its own basis",()=>{
   const position={instrument:"A",ticker:"TEST",uid:"u1",kind:"share",quantity:"2",price:"55",currency:"rub",gainPercent:"10"};
   const source:Balance={...account("broker:one",130), observed_at:"2026-11-27T10:00:00Z",positions:[position],income_since:"2026-10-01",
@@ -236,4 +236,32 @@ it("values foreign holdings without a broker RUB quote, including bond accrued i
   const [book] = portfolioBook([],new Map(),[source],{RUB:1,USD:100});
   expect(book.items.map(i => i.unpriced ? null : i.valueRub)).toEqual([700,500,null]);
   expect(book.totalRub).toBe(1200);
+});
+
+it("combines only current-year receipts and upcoming payments over total portfolio value", () => {
+  const today = new Date("2026-11-28T09:00:00Z");
+  const rubles = (value: number, currency: string) => currency.toLowerCase() === "rub" ? value : null;
+  const source: Balance = {
+    id:"broker:test", name:"Test", origin:"broker", amount:1000, observed_at:today.toISOString(),
+    asset_id:null, account_type:null, income_since:"2025-01-01",
+    payouts:[
+      {month:"2025-12", amount:500, currency:"rub", instrument_key:null, ticker:""},
+      {month:"2026-10", amount:40, currency:"rub", instrument_key:null, ticker:""},
+    ],
+    positions:[{
+      instrument:"bond", kind:"bond", quantity:"10", price:"100", currency:"rub",
+      annualPayouts:{asOf:"2026-11-28", amounts:{rub:"100"}, calendarYear:{complete:true, payments:[
+        {day:"2026-11-01", amounts:{rub:"20"}},
+        {day:"2026-12-15", amounts:{rub:"6"}},
+        {day:"2027-01-01", amounts:{rub:"20"}},
+      ]}},
+    }],
+  };
+  const [first] = portfolioBook([], new Map(), [source], {RUB:1});
+  const second = {...first, totalRub:3000, source:{...source, payouts:[], positions:[]}};
+  expect(calendarYearPayoutReturn([first], rubles, today)).toMatchObject({amount:100, percent:10, complete:true});
+  expect(calendarYearPayoutReturn([first, second], rubles, today))
+    .toEqual({year:"2026", amount:100, percent:2.5, complete:true});
+  expect(calendarYearPayoutReturn([first], rubles, new Date("2026-12-15T12:00:00Z")))
+    .toMatchObject({amount:40, percent:4, complete:false});
 });

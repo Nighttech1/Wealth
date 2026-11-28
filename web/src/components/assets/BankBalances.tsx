@@ -4,7 +4,7 @@ import { usePortfolio } from "../../context/PortfolioContext";
 import type { AssetCategory } from "../../types/asset";
 import { useAssetList } from "./AssetListTools";
 
-export type AnnualPayouts = { asOf: string; amounts: Record<string, string> };
+export type AnnualPayouts = { asOf: string; amounts: Record<string, string>; calendarYear?: { complete: boolean; payments: { day: string; amounts: Record<string, string> }[] } };
 export type Position={annualPayouts?:AnnualPayouts;averagePrice?:string;accrued?:string;priceGain?:string;gainPercent?:string;name?:string|null;ticker?:string|null;valueRub?:string;figi?:string;uid?:string;instrument:string|null;kind:string;quantity:string;price:string|null;currency:string|null};
 export type Payout = {day?:string; kind?:string; month:string; instrument_key:string|null; ticker:string; currency:string|null; amount:number|string|null};
 export type MonthEnd = {amount:number|string; positions:Position[]|null};

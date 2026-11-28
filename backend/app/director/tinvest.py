@@ -196,15 +196,19 @@ def annual_payouts(api, instrument, kind, end):
         method, rows_key, date_key, amount_key = "GetDividends", "dividends", "recordDate", "dividendNet"
     else:
         method, rows_key, date_key, amount_key = "GetBondCoupons", "events", "couponDate", "payOneBond"
+    moscow = ZoneInfo("Europe/Moscow")
+    year_end = datetime(day.year + 1, 1, 1, tzinfo=moscow).astimezone(timezone.utc)
     data = call(api, "InstrumentsService/" + method, {
-        "instrumentId": instrument, "from": start.isoformat(), "to": end.isoformat(),
+        "instrumentId": instrument, "from": start.isoformat(), "to": year_end.isoformat(),
     })
     totals = {}
+    scheduled = {}
+    incomplete = False
     for row in data.get(rows_key, []):
         if row.get("dividendType", "").strip().casefold() in {"cancelled", "canceled", "return of capital"}:
             continue
         stamp = datetime.fromisoformat(row[date_key].replace("Z", "+00:00"))
-        if not start <= stamp <= end:
+        if not start <= stamp < year_end:
             continue
         payment = row[amount_key]
         currency = payment["currency"].upper()
@@ -213,8 +217,33 @@ def annual_payouts(api, instrument, kind, end):
         amount = money(payment)
         if not amount.is_finite() or amount < 0:
             raise ValueError("Invalid per-security payout")
-        totals[currency] = totals.get(currency, Decimal(0)) + amount
-    return {"asOf": day.isoformat(), "amounts": {c: str(v) for c, v in totals.items()}}
+        if stamp <= end:
+            totals[currency] = totals.get(currency, Decimal(0)) + amount
+        if kind == "share":
+            payment_date = row.get("paymentDate")
+            if not payment_date:
+                incomplete |= stamp > end
+                continue
+            pay_day = datetime.fromisoformat(payment_date.replace("Z", "+00:00")).astimezone(moscow).date()
+        else:
+            pay_day = stamp.astimezone(moscow).date()
+        if not day < pay_day or pay_day.year != day.year:
+            continue
+        # Today's holdings cannot establish entitlement to a past record date.
+        if kind == "share" and stamp <= end:
+            incomplete = True
+            continue
+        daily = scheduled.setdefault(pay_day.isoformat(), {})
+        daily[currency] = daily.get(currency, Decimal(0)) + amount
+    return {
+        "asOf": day.isoformat(),
+        "amounts": {c: str(v) for c, v in totals.items()},
+        "calendarYear": {
+            "complete": not incomplete,
+            "payments": [{"day": d, "amounts": {c: str(v) for c, v in amounts.items()}}
+                         for d, amounts in sorted(scheduled.items())],
+        },
+    }
 
 
 def add_annual_payouts(api, positions, cache, attempted, end):
@@ -226,7 +255,7 @@ def add_annual_payouts(api, positions, cache, attempted, end):
         if not instrument or kind not in {"share", "bond"}:
             continue
         snapshot = cache.get(instrument)
-        if instrument not in attempted and (not snapshot or snapshot["asOf"] != day.isoformat()):
+        if instrument not in attempted and (not snapshot or snapshot["asOf"] != day.isoformat() or "calendarYear" not in snapshot):
             attempted.add(instrument)
             try:
                 snapshot = annual_payouts(api, instrument, kind, end)

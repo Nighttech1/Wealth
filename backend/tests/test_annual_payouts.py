@@ -7,7 +7,8 @@ from app.director import tinvest as bank
 def test_annual_dividends_are_per_share_and_shared_across_accounts(monkeypatch):
     end = datetime(2026, 11, 28, 12, tzinfo=timezone.utc)
     def dividend(day, amount, kind="Regular Cash"):
-        return {"recordDate": day + "T00:00:00Z", "dividendType": kind,
+        return {"recordDate": day + "T00:00:00Z", "paymentDate": day + "T00:00:00Z",
+                "dividendType": kind,
                 "dividendNet": {"units": amount, "currency": "rub"}}
 
     calls = []
@@ -24,7 +25,10 @@ def test_annual_dividends_are_per_share_and_shared_across_accounts(monkeypatch):
     for quantity in ("5", "10"):
         positions = [{"uid": "share", "kind": "share", "quantity": quantity}]
         bank.add_annual_payouts(None, positions, cache, attempted, end)
-        assert positions[0]["annualPayouts"] == {"asOf": "2026-11-28", "amounts": {"RUB": "100"}}
+        assert positions[0]["annualPayouts"] == {
+            "asOf": "2026-11-28", "amounts": {"RUB": "100"},
+            "calendarYear": {"complete": True, "payments": [{"day": "2026-12-01", "amounts": {"RUB": "30"}}]},
+        }
     assert calls == [("InstrumentsService/GetDividends", "share")]
 
 
