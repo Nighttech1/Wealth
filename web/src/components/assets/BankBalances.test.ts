@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { mockPortfolio } from "../../data/mockAssets";
 import type { Balance } from "./BankBalances";
 import { resolveBalances } from "./BankBalances";
@@ -86,7 +86,7 @@ it("keeps security and cash rows distinct and reconciles without inventing posit
   expect(groups.reduce((sum,g)=>sum+g.totalRub,0)).toBe(970);
 });
 
-import { brokerMetrics, portfolioSummary, forecastPositionIncome, holdingIncome } from "./portfolioPerformance";
+import { brokerMetrics, portfolioSummary, forecastPositionIncome, holdingIncome, holdingReceipts, holdingPerformance, aggregateHoldingReturn } from "./portfolioPerformance";
 it("separates payments, revaluation and new deposits, and keeps each period's return on its own basis",()=>{
   const position={instrument:"A",ticker:"TEST",uid:"u1",kind:"share",quantity:"2",price:"55",currency:"rub",gainPercent:"10"};
   const source:Balance={...account("broker:one",130), observed_at:"2026-11-27T10:00:00Z",positions:[position],income_since:"2026-10-01",
@@ -132,6 +132,84 @@ describe("annual payouts for today's position", () => {
       .toMatchObject({amount:40, yieldOnCost:null});
     expect(forecastPositionIncome(book, [{...holding, currency:"XXX"}], rubles, today))
       .toMatchObject({amount:40, yieldOnCost:null});
+  });
+
+  it("combines signed price change, paid income and the next year's estimate on a common purchase basis", () => {
+    const result = holdingPerformance(book, [holding], rubles, today);
+    expect(result.basis).toBe(400);
+    expect(result.price).toEqual({amount:400, percent:100});
+    expect(result.actual.amount).toBe(147);
+    expect(result.forecast).toEqual({amount:40, percent:10});
+    expect(result.total.amount).toBe(587);
+    expect(result.total.percent).toBeCloseTo(146.75);
+    const afterSale = holdingPerformance(book, [{...holding, price:"80", quantity:"1"}], rubles, today);
+    expect(afterSale.price).toEqual({amount:-20, percent:-20});
+    expect(afterSale.actual).toEqual({amount:147, percent:147});
+    expect(afterSale.forecast).toEqual({amount:10, percent:10});
+    expect(afterSale.total).toEqual({amount:137, percent:137});
+  });
+
+  it("requires all components for the total but keeps verified amounts if the cost basis is unknown", () => {
+    const withoutCalendar = holdingPerformance(book, [{...holding, annualPayouts:undefined}], rubles, today);
+    expect(withoutCalendar.actual.amount).toBe(147);
+    expect(withoutCalendar.total).toEqual({amount:null, percent:null});
+    const noBasis = holdingPerformance(book, [{...holding, averagePrice:undefined, priceGain:"-30"}], rubles, today);
+    expect(noBasis.total).toEqual({amount:157, percent:null});
+    const noHistory = {...book, source:{...source, payouts:[], income_since:null}};
+    expect(holdingPerformance(noHistory, [holding], rubles, today).actual.amount).toBeNull();
+    const unknownPart = {...holding, id:"uncovered"};
+    expect(holdingPerformance(book, [holding, unknownPart], rubles, today).actual.amount).toBeNull();
+    const zero = holdingPerformance({...book, source:{...source, payouts:[]}}, [holding], rubles, today);
+    expect(zero.actual).toEqual({amount:0, percent:0});
+    expect(zero.total.amount).toBe(440);
+  });
+
+  it("shows exactly which positions support a weighted portfolio return", () => {
+    const secondSource: Balance = {...source, id:"broker:second", positions:[{
+      ...stock, uid:"b", currency:"usd", averagePrice:"1", price:"0.5", quantity:"2",
+      annualPayouts:{asOf:"2026-11-28", amounts:{usd:"0.05"}},
+    }], payouts:[]};
+    const [second] = portfolioBook([], new Map(), [secondSource]);
+    const uncovered = {...holding, id:"unknown", annualPayouts:undefined};
+    const partial = aggregateHoldingReturn([{...book,items:[holding,uncovered]}, second], rubles, today);
+    // First position: +587 on 400 RUB; second: -90 on 200 RUB.
+    expect(partial).toMatchObject({amount:497, covered:2, count:3});
+    expect(partial.percent).toBeCloseTo(100*497/600);
+    expect(aggregateHoldingReturn([{...book, items:[uncovered]}], rubles, today))
+      .toEqual({amount:null, percent:null, covered:0, count:1});
+  });
+
+  it("trusts a reconciled manual investment and withdrawal, but not an opening valuation or missing month", () => {
+    const row = (period: string, fact: number, contributionFact: number, growthFact: number) =>
+      ({period, granularity:"month", fact, contributionFact, growthFact, plan:0, growthPlan:0, contributionPlan:0});
+    const first = row("Сен 2026", 100, 100, 0);
+    const last = row("Окт 2026", 95, -10, 5);
+    const profitRows = [
+      {period:"Окт 2026",granularity:"month",plan:0,fact:4},
+      {period:"Янв 2027",granularity:"month",plan:3,fact:0},
+    ];
+    let valueRows = [first, last];
+    vi.stubGlobal("localStorage", {getItem: () => JSON.stringify({manual:{valueRows,profitRows}})});
+    try {
+      const item = {...holding, id:"manual", valueRub:95};
+      const calc = () => holdingPerformance({...book,source:undefined}, [item], rubles, today);
+      const receipts = holdingReceipts({...book,source:undefined}, [item], "2026-11");
+      expect(receipts).toEqual([{month:"2026-10", amount:4, currency:"rub", kind:"MANUAL", instrument_key:"manual", ticker:""}]);
+      expect(receipts.reduce((sum, r) => sum + Number(r.amount), 0)).toBe(calc().actual.amount);
+      expect(calc().basis).toBe(90);
+      expect(calc().price.amount).toBe(5);
+      expect(calc().total.amount).toBe(12);
+      expect(calc().total.percent).toBeCloseTo(100*12/90);
+      valueRows = [{...first, contributionFact:0}, last];
+      expect(calc().basis).toBeNull();
+      expect(calc().total.amount).toBeNull();
+      expect(calc().actual.amount).toBe(4);
+      expect(calc().forecast.amount).toBe(3);
+      valueRows = [{...first, period:"Авг 2026"}, last];
+      expect(calc().basis).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("distinguishes a confirmed empty calendar from missing rates, missing coverage and stale data", () => {

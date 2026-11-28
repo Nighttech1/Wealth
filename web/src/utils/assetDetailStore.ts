@@ -32,7 +32,7 @@ function saveStore(store: Store): void {
   }
 }
 
-export function loadAssetDetail(assetId: string): AssetDetailData | null {
+export function loadAssetDetail(assetId: string, profitMetric?: "plan" | "fact"): AssetDetailData | null {
   const data = loadStore()[assetId];
   const entries = directorValues().filter(v=>v.target===assetId);
   if (!data && !entries.length) return null;
@@ -40,7 +40,7 @@ export function loadAssetDetail(assetId: string): AssetDetailData | null {
   return {
     valueRows: mergePeriods(data?.valueRows ?? [],entries.filter(v=>v.scope==="value"),
       {...blank,contributionPlan:0,contributionFact:0,growthPlan:0,growthFact:0}),
-    profitRows: mergePeriods(data?.profitRows ?? [],entries.filter(v=>v.scope==="profit"),blank),
+    profitRows: mergePeriods(data?.profitRows ?? [],entries.filter(v=>v.scope==="profit" && (!profitMetric || v.metric===profitMetric)),blank),
     valueDisplayGranularity: data?.valueDisplayGranularity,
   };
 }

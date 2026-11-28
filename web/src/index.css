@@ -131,8 +131,15 @@
 .wealth-settings-content > section,.wealth-settings-content #backup > section {border:1px solid #354457;border-radius:1rem;background:#101723}
 .wealth-settings-content > :first-child {margin-top:0}
 .wealth-settings-content [id],.wealth-settings-content > div {scroll-margin-top:5rem}
-.wealth-holdings [data-column="income"] {min-width:calc(17ch + 2.5rem);white-space:nowrap}
-.wealth-receipts ul {white-space:normal}
+.wealth-holdings [data-column="totalReturn"], .wealth-holdings [data-column="income"] {min-width:calc(17ch + 2.5rem);white-space:nowrap}
+.wealth-holdings th[data-column="totalReturn"] {color:#9fe5df}
+.wealth-holdings td[data-column="totalReturn"] {font-weight:650}
+.wealth-column-unit {display:block;margin-top:.2rem;font-size:.65rem;font-weight:500;color:#99c5ca}
+.wealth-receipts ul, .wealth-return-details {white-space:normal}
+.wealth-return-details {margin-top:.4rem;max-width:20rem;padding:.55rem;border:1px solid #334155;border-radius:.4rem;text-align:left;font-size:.74rem;font-weight:400;color:#b6c5d5}
+.wealth-return-details dl {margin:.5rem 0}
+.wealth-return-details dl div {display:flex;justify-content:space-between;align-items:baseline;gap:.7rem;padding:.2rem 0}
+.wealth-return-details dd {flex-shrink:0;color:#e3ebf5}
 .wealth-receipts summary {color:#8fe7f4;cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}
 .wealth-receipts ul {text-align:left;font-size:.72rem;padding:.45rem;line-height:1.6;border:1px solid #334155;border-radius:.4rem}
 @media(min-width:850px){.wealth-settings-layout{grid-template-columns:12rem minmax(0,1fr)}.wealth-settings-nav{position:sticky;top:5rem;flex-direction:column}}

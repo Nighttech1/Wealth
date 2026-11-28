@@ -46,15 +46,22 @@ function addAmount(totals:Amounts, currency:string, amount:number) {
   totals.set(key,(totals.get(key)??0)+amount);
 }
 
-function manualIncome(id:string, through:string): Amounts | null {
-  const totals:Amounts=new Map();
-  for (const row of loadAssetDetail(id)?.profitRows??[]) {
-    const [label,year]=row.period.split(" ");
-    const index=months.indexOf(label);
-    if (index>=0 && year && year+"-"+String(index+1).padStart(2,"0")<=through)
-      addAmount(totals,"rub",row.fact);
+function manualReceipts(id: string, through: string) {
+  const receipts: (Payout & {amount: number})[] = [];
+  for (const row of loadAssetDetail(id, "fact")?.profitRows ?? []) {
+    const [label, year] = row.period.split(" ");
+    const index = months.indexOf(label);
+    if (index < 0 || !/^\d{4}$/.test(year ?? "") || !Number.isFinite(row.fact)) continue;
+    const month = year + "-" + String(index + 1).padStart(2, "0");
+    if (month <= through) receipts.push({month, amount:row.fact, currency:"rub", kind:"MANUAL", instrument_key:id, ticker:""});
   }
-  return totals.size ? totals : null;
+  return receipts;
+}
+
+function manualIncome(id: string, through: string): Amounts | null {
+  const receipts = manualReceipts(id, through);
+  if (!receipts.length) return null;
+  return new Map([["rub", receipts.reduce((sum, row) => sum + row.amount, 0)]]);
 }
 
 export function holdingIncome(portfolio:BookPortfolio, items:Holding[], through=observedMonth(new Date())): Amounts | null {
@@ -66,14 +73,19 @@ export function holdingIncome(portfolio:BookPortfolio, items:Holding[], through=
     const ids=new Set(items.map(i=>i.id));
     const selected=all.filter(p=>ids.has(source.id+"/"+key(p)));
     let unassigned=false;
+    const withReceipts = new Set<Position>();
     for (const row of source.payouts??[]) {
       if (row.month>through) continue;
       if (!row.instrument_key && !row.ticker) {unassigned=true;continue;}
-      if (!belongs(row,selected,all)) continue;
-      if (row.amount==null || !row.currency) return null;
+      const position = selected.find(p => belongs(row, [p], all));
+      if (!position) continue;
+      withReceipts.add(position);
+      if (row.amount==null || !row.currency || !Number.isFinite(Number(row.amount))) return null;
       addAmount(totals,row.currency,Number(row.amount));
     }
-    if (!totals.size && (!source.income_since || !selected.length || unassigned)) return null;
+    if (selected.length !== ids.size) return null;
+    const covered = source.income_since && source.income_since.slice(0, 7) <= through;
+    if (withReceipts.size < selected.length && (!covered || unassigned)) return null;
   } else {
     for (const item of items) {
       const amounts=manualIncome(item.id,through);
@@ -84,13 +96,15 @@ export function holdingIncome(portfolio:BookPortfolio, items:Holding[], through=
   return totals;
 }
 
-export function holdingReceipts(portfolio:BookPortfolio, items:Holding[]) {
+export function holdingReceipts(portfolio:BookPortfolio, items:Holding[], through=observedMonth(new Date())): Payout[] {
   const source=portfolio.source;
-  const all=source?.positions??[];
+  if (source?.origin !== "broker") {
+    return items.flatMap(item => manualReceipts(item.id, through)).sort((a,b) => a.month.localeCompare(b.month));
+  }
+  const all=source.positions??[];
   const ids=new Set(items.map(i=>i.id));
-  const selected=all.filter(p=>ids.has(source?.id+"/"+key(p)));
-  const month=observedMonth(new Date());
-  return (source?.payouts??[]).filter(row=>row.month<=month && belongs(row,selected,all));
+  const selected=all.filter(p=>ids.has(source.id+"/"+key(p)));
+  return (source.payouts??[]).filter(row=>row.month<=through && belongs(row,selected,all));
 }
 
 function manualForecast(items: Holding[], today: Date): number | null {
@@ -99,7 +113,7 @@ function manualForecast(items: Holding[], today: Date): number | null {
   const end=String(year+1)+"-"+String(month).padStart(2,"0");
   let total=0;
   for (const item of items) {
-    const plans=(loadAssetDetail(item.id)?.profitRows??[]).filter(r=>{
+    const plans=(loadAssetDetail(item.id, "plan")?.profitRows??[]).filter(r=>{
       const [label,y]=r.period.split(" ");
       const period=y+"-"+String(months.indexOf(label)+1).padStart(2,"0");
       return period>current && period<=end && Number.isFinite(r.plan);
@@ -111,47 +125,150 @@ function manualForecast(items: Holding[], today: Date): number | null {
 }
 
 type Convert = (value: number, from: string) => number | null;
+export type ReturnMetric = { amount: number | null; percent: number | null };
+export type HoldingPerformance = {
+  basis: number | null;
+  price: ReturnMetric;
+  actual: ReturnMetric;
+  forecast: ReturnMetric;
+  total: ReturnMetric;
+  asOf?: string;
+};
 type IncomeForecast = { amount: number | null; yieldOnCost: number | null; asOf?: string };
-const noForecast: IncomeForecast = { amount: null, yieldOnCost: null };
 const moscowDay = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Moscow" });
 
-export function forecastPositionIncome(
-  portfolio: BookPortfolio, items: Holding[], convert: Convert, today = new Date(),
-): IncomeForecast {
-  if (!items.length) return noForecast;
-  if (portfolio.source?.origin !== "broker") {
-    const planned = manualForecast(items, today);
-    return { amount: planned == null ? null : convert(planned, "RUB"), yieldOnCost: null };
-  }
-
+function projectedPayments(items: Holding[], convert: Convert, today: Date) {
   let amount = 0;
-  let cost: number | null = 0;
   let oldestDate: string | undefined;
   const valuationDay = Date.parse(moscowDay.format(today));
   for (const item of items) {
     const calendar = item.annualPayouts;
     const units = Number(item.quantity);
-    if (!calendar || !Number.isFinite(units) || units <= 0) return noForecast;
+    if (!calendar || !Number.isFinite(units) || units <= 0) return null;
     const ageDays = (valuationDay - Date.parse(calendar.asOf)) / 86_400_000;
-    if (!Number.isFinite(ageDays) || ageDays < 0 || ageDays > 7) return noForecast;
+    if (!Number.isFinite(ageDays) || ageDays < 0 || ageDays > 7) return null;
     if (!oldestDate || calendar.asOf < oldestDate) oldestDate = calendar.asOf;
 
     for (const [currency, perUnit] of Object.entries(calendar.amounts)) {
       const payment = Number(perUnit);
-      if (!currency || !perUnit.trim() || !Number.isFinite(payment) || payment < 0) return noForecast;
+      if (!currency || !perUnit.trim() || !Number.isFinite(payment) || payment < 0) return null;
       const converted = convert(units * payment, currency);
-      if (converted == null || !Number.isFinite(converted)) return noForecast;
+      if (converted == null || !Number.isFinite(converted)) return null;
       amount += converted;
     }
+  }
+  return { amount, asOf: oldestDate };
+}
 
-    if (cost != null) {
-      const price = Number(item.averagePrice);
-      const basis = item.currency && Number.isFinite(price) && price > 0
-        ? convert(units * price, item.currency) : null;
-      cost = basis != null && Number.isFinite(basis) && basis > 0 ? cost + basis : null;
+function sumKnown(values: (number | null)[]): number | null {
+  if (!values.length) return null;
+  let total = 0;
+  for (const value of values) {
+    if (value === null || !Number.isFinite(value)) return null;
+    total += value;
+  }
+  return total;
+}
+
+function manualBasis(item: Holding, currentMonth: string): number | null {
+  // A first observed market value alone says nothing about what the owner invested.
+  // Accept only a ledger starting with an explicit investment and reconciled through
+  // the last observed balance. Contributions can be negative for withdrawals.
+  const rows = (loadAssetDetail(item.id)?.valueRows ?? []).map(row => {
+    const [label, year] = row.period.split(" ");
+    const month = months.indexOf(label) + 1;
+    return { row, period: month && year ? year + "-" + String(month).padStart(2, "0") : "" };
+  });
+  if (rows.some(({row, period}) => !period || row.granularity !== "month")) return null;
+  const recorded = rows.filter(entry => entry.period <= currentMonth).sort((a,b) => a.period.localeCompare(b.period));
+  if (!recorded.length || recorded[0].row.contributionFact <= 0) return null;
+  let previousValue = 0;
+  let previousPeriod: string | undefined;
+  let basis = 0;
+  for (const {row, period} of recorded) {
+    if (previousPeriod && previousMonth(period) !== previousPeriod) return null;
+    if (![row.fact, row.contributionFact, row.growthFact].every(Number.isFinite)) return null;
+    const impliedGrowth = row.fact - previousValue - row.contributionFact;
+    if (Math.abs(impliedGrowth - row.growthFact) > 0.011) return null;
+    basis += row.contributionFact;
+    if (basis <= 0) return null;
+    previousValue = row.fact;
+    previousPeriod = period;
+  }
+  return !item.unpriced && Math.abs(previousValue - item.valueRub) < 0.011 ? basis : null;
+}
+
+function amountAndPercent(amount: number | null, basis: number | null): ReturnMetric {
+  return {amount, percent: amount != null && basis != null && basis > 0 ? amount / basis * 100 : null};
+}
+
+export function holdingPerformance(
+  portfolio: BookPortfolio, items: Holding[], convert: Convert, today = new Date(),
+): HoldingPerformance {
+  const broker = portfolio.source?.origin === "broker";
+  const manual = !portfolio.source;
+  const through = observedMonth(today);
+  const bases: (number | null)[] = [];
+  const gains: (number | null)[] = [];
+  for (const item of items) {
+    if (manual) {
+      const basis = manualBasis(item, through);
+      bases.push(basis == null ? null : convert(basis, "rub"));
+      gains.push(basis == null ? null : convert(item.valueRub - basis, "rub"));
+      continue;
+    }
+    const units = Number(item.quantity);
+    const average = Number(item.averagePrice);
+    const pricedUnits = broker && item.currency && Number.isFinite(units) && units > 0;
+    const knownBasis = pricedUnits && Number.isFinite(average) && average > 0;
+    bases.push(knownBasis ? convert(units * average, item.currency!) : null);
+    const price = item.price == null ? null : Number(item.price);
+    const gain = knownBasis && price != null && Number.isFinite(price) && price >= 0
+      ? units * (price - average) : item.priceGain == null ? null : Number(item.priceGain);
+    gains.push(pricedUnits && gain != null && Number.isFinite(gain) ? convert(gain, item.currency!) : null);
+  }
+
+  const basis = sumKnown(bases);
+  const priceGain = sumKnown(gains);
+  const income = holdingIncome(portfolio, items, through);
+  const actual = income === null ? null : income.size === 0 ? 0
+    : sumKnown([...income].map(([currency, value]) => convert(value, currency)));
+  const calendar = broker && items.length ? projectedPayments(items, convert, today) : null;
+  const plan = !broker && items.length ? manualForecast(items, today) : null;
+  const forecast = calendar?.amount ?? (plan == null ? null : convert(plan, "rub"));
+  return {
+    basis,
+    price: amountAndPercent(priceGain, basis),
+    actual: amountAndPercent(actual, basis),
+    forecast: amountAndPercent(forecast, basis),
+    total: amountAndPercent(sumKnown([priceGain, actual, forecast]), basis),
+    asOf: calendar?.asOf,
+  };
+}
+
+export function aggregateHoldingReturn(portfolios: BookPortfolio[], convert: Convert, today = new Date()) {
+  let amount = 0;
+  let basis = 0;
+  let covered = 0;
+  let count = 0;
+  for (const portfolio of portfolios) {
+    for (const item of portfolio.items) {
+      count += 1;
+      const result = holdingPerformance(portfolio, [item], convert, today);
+      if (result.basis == null || result.basis <= 0 || result.total.amount == null) continue;
+      covered += 1;
+      amount += result.total.amount;
+      basis += result.basis;
     }
   }
-  return { amount, yieldOnCost: cost != null && cost > 0 ? 100 * amount / cost : null, asOf: oldestDate };
+  return {...amountAndPercent(covered ? amount : null, basis), covered, count};
+}
+
+export function forecastPositionIncome(
+  portfolio: BookPortfolio, items: Holding[], convert: Convert, today = new Date(),
+): IncomeForecast {
+  const { forecast, asOf } = holdingPerformance(portfolio, items, convert, today);
+  return { amount: forecast.amount, yieldOnCost: forecast.percent, asOf };
 }
 
 export function portfolioSummary(book:BookPortfolio[], now=new Date()) {
