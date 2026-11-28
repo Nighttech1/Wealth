@@ -8,6 +8,7 @@ from pathlib import Path
 import secrets
 import subprocess
 import sys
+import time
 
 import httpx
 from playwright.sync_api import sync_playwright, expect
@@ -281,7 +282,7 @@ def verify_linked_goal(page, require_car=False):
 
 def verify_live_calendar(page):
     # Migration 026 schedules an asynchronous import. Allow a five-minute broker retry.
-    ready = page.wait_for_function("""async () => {
+    read_calendar = """async () => {
         const response = await fetch('/api/v1/director/tinvest/balances', {cache:'no-store'});
         if (!response.ok) throw Error('Could not read valuation sources');
         const {items} = await response.json();
@@ -321,7 +322,16 @@ def verify_live_calendar(page):
         return {counts, id:sample.id, account:sample.account, kind:sample.kind,
             forecast: [fmt(sample.forecast),fmt(100*sample.forecast/sample.basis)],
             totalReturn: [fmt(sample.total),fmt(100*sample.total/sample.basis)]};
-    }""", timeout=390000, polling=5000).json_value()
+    }"""
+    deadline = time.monotonic() + 390
+    while True:
+        ready = page.evaluate(read_calendar)
+        if ready is not False:
+            break
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise AssertionError("The broker returned positions but no payout calendar within 390 seconds")
+        time.sleep(min(5, remaining))
     print("Instrument calendars loaded:", ready["counts"])
     if "id" not in ready:
         return

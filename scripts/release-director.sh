@@ -56,6 +56,15 @@ for sql in db/migrations/*.sql; do
   fi
 done
 "${compose[@]}" up -d --no-deps api tinvest
+# An outgoing worker can finish a scheduled refresh before its replacement
+# starts. Bring the first calendar import forward if it still has not run.
+"${psql[@]}" -qc "UPDATE tinvest_connections c SET next_sync=now()
+  WHERE c.error IS NULL AND c.next_sync > now()
+  AND EXISTS (SELECT 1 FROM tinvest_accounts a CROSS JOIN LATERAL jsonb_array_elements(a.positions) p
+    WHERE a.user_id=c.user_id AND a.active AND p->>'kind' IN ('share','bond')
+      AND coalesce(p->>'uid',p->>'figi') IS NOT NULL)
+  AND NOT EXISTS (SELECT 1 FROM tinvest_accounts a CROSS JOIN LATERAL jsonb_array_elements(a.positions) p
+    WHERE a.user_id=c.user_id AND a.active AND p ? 'annualPayouts');"
 for attempt in {1..30}; do curl -fsS http://127.0.0.1:81/health >/dev/null 2>&1 && break; sleep 1; done
 curl -fsS http://127.0.0.1:81/health
 test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:81/api/v1/director)" = 401
