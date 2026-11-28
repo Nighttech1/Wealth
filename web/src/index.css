@@ -99,9 +99,9 @@
   .wealth-child, table tr:has(> td) { animation: none; }
 }
 
-.wealth-performance {display:flex; flex-wrap:wrap; align-items:baseline; gap:.25rem 1rem; font-variant-numeric:tabular-nums}
-.wealth-performance dt {font-size:.68rem; color:#a8b5c8}
-.wealth-performance dd {font-size:.9rem; font-weight:600; color:#e0e9f3}
+.wealth-performance {display:flex; flex-wrap:wrap; align-items:start; gap:.4rem 1rem; font-variant-numeric:tabular-nums}
+.wealth-performance dt {display:flex;align-items:center;gap:.35rem;font-size:.73rem; color:#a8b5c8}
+.wealth-performance dd {margin:.15rem 0 0;font-size:.9rem; font-weight:600; color:#e0e9f3}
 .wealth-holdings {scrollbar-width:thin; scrollbar-color:#475569 #111827; overscroll-behavior-x:contain}
 .wealth-holdings table {border-collapse:separate; border-spacing:0; min-width:44rem}
 .wealth-holdings thead th {text-align:right; border-bottom:1px solid #334155; transition:background-color .16s}
@@ -115,11 +115,8 @@
 .wealth-holdings thead button:focus-visible {outline:2px solid #67e8f9; outline-offset:-3px}
 @media (prefers-reduced-motion:reduce) {.wealth-holdings thead th {transition:none}}
 
-.wealth-performance {margin-inline-start:auto; align-items:center; gap:.35rem .8rem}
-.wealth-performance > div {display:inline-flex; align-items:center; gap:.35rem; border-radius:.4rem}
 .wealth-performance svg {width:1rem; height:1rem; color:#69d9d0}
 .wealth-performance > div:last-child svg {color:#ac9cff}
-.wealth-performance dd {font-size:.8rem; margin:0}
 .wealth-subtotal {background:#192433; font-size:.78rem}
 .wealth-holdings .wealth-subtotal td {padding:.55rem .65rem; text-align:right; font-weight:600}
 .wealth-subtotal button {text-align:left; width:100%; min-height:2.5rem}
@@ -134,6 +131,8 @@
 .wealth-settings-content > section,.wealth-settings-content #backup > section {border:1px solid #354457;border-radius:1rem;background:#101723}
 .wealth-settings-content > :first-child {margin-top:0}
 .wealth-settings-content [id],.wealth-settings-content > div {scroll-margin-top:5rem}
+.wealth-holdings [data-column="income"] {min-width:calc(17ch + 2.5rem);white-space:nowrap}
+.wealth-receipts ul {white-space:normal}
 .wealth-receipts summary {color:#8fe7f4;cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}
 .wealth-receipts ul {text-align:left;font-size:.72rem;padding:.45rem;line-height:1.6;border:1px solid #334155;border-radius:.4rem}
 @media(min-width:850px){.wealth-settings-layout{grid-template-columns:12rem minmax(0,1fr)}.wealth-settings-nav{position:sticky;top:5rem;flex-direction:column}}

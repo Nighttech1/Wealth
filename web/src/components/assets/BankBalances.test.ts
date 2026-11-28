@@ -43,7 +43,7 @@ it("combines cash across brokers and banks and breaks down linked portfolios onc
   expect(groups.reduce((sum, g) => sum + g.totalRub, 0)).toBe(result.total);
 });
 
-import { portfolioBook, bookAllocation } from "./portfolioBook";
+import { portfolioBook, bookAllocation, type Holding } from "./portfolioBook";
 
 it("counts a saved copy of a connected portfolio once in the total, tables and allocation", () => {
   const template = mockPortfolio.categories[0]!;
@@ -86,7 +86,7 @@ it("keeps security and cash rows distinct and reconciles without inventing posit
   expect(groups.reduce((sum,g)=>sum+g.totalRub,0)).toBe(970);
 });
 
-import { brokerMetrics, portfolioSummary, forecastIncome, holdingIncome } from "./portfolioPerformance";
+import { brokerMetrics, portfolioSummary, forecastPositionIncome, holdingIncome } from "./portfolioPerformance";
 it("separates payments, revaluation and new deposits, and keeps each period's return on its own basis",()=>{
   const position={instrument:"A",ticker:"TEST",uid:"u1",kind:"share",quantity:"2",price:"55",currency:"rub",gainPercent:"10"};
   const source:Balance={...account("broker:one",130), observed_at:"2026-11-27T10:00:00Z",positions:[position],income_since:"2026-10-01",
@@ -101,15 +101,51 @@ it("separates payments, revaluation and new deposits, and keeps each period's re
   expect(brokerMetrics({...source,month_ends:{}},book[0].items,col)).toMatchObject({profit:3,profitability:10,roiBasis:"цена с покупки"});
 });
 
-it("keeps twelve complete months of cash flow distinct from lifetime receipts and other instruments",()=>{
-  const position={instrument:"X5",uid:"one",ticker:"X5",kind:"share",quantity:"4",price:"2500",currency:"rub"};
-  const pay=(month:string,amount:number,key="one")=>({month,amount,instrument_key:key,ticker:"X5",currency:"rub"});
-  const source:Balance={...account("broker:one",10000), observed_at:"2026-11-27T10:00:00Z",positions:[position],
-    income_since:"2024-01-01",payouts:[pay("2025-02",10),pay("2026-06",100),pay("2026-06",-13),pay("2026-11",50),pay("2026-12",35),pay("2026-06",200,"other")]};
-  const [book]=portfolioBook([],new Map(),[source]);
-  expect(holdingIncome(book,book.items,"2026-11")?.get("rub")).toBe(147);
-  expect(forecastIncome(book,book.items,new Date(source.observed_at))?.get("rub")).toBe(87);
-  expect(forecastIncome({...book,source:{...source,income_since:"2026-04-01"}},book.items,new Date(source.observed_at))).toBeNull();
+describe("annual payouts for today's position", () => {
+  const today = new Date("2026-11-28T12:00:00Z");
+  const stock = {instrument:"X5", uid:"x5", ticker:"X5", kind:"share", quantity:"4", price:"200",
+    averagePrice:"100", currency:"rub", annualPayouts:{asOf:"2026-11-27", amounts:{rub:"9", usd:"0.01"}}};
+  const source: Balance = {...account("broker:one", 800), observed_at:today.toISOString(), positions:[stock],
+    income_since:"2026-11-01", payouts:[{month:"2026-11", instrument_key:"x5", ticker:"X5", amount:147, currency:"rub"}]};
+  const [book] = portfolioBook([], new Map(), [source]);
+  const [holding] = book.items;
+  const rates: Record<string, number> = {rub:1, usd:100};
+  const rubles = (amount:number, currency:string) => {
+    const rate = rates[currency.toLowerCase()];
+    return rate ? amount * rate : null;
+  };
+
+  it("separates receipts from market payouts per share and uses cost rather than today's price", () => {
+    expect(holdingIncome(book, book.items, "2026-11")?.get("rub")).toBe(147);
+    expect(forecastPositionIncome(book, book.items, rubles, today)).toMatchObject({amount:40, yieldOnCost:10});
+    const addedShares = [{...holding, quantity:"10"}];
+    expect(forecastPositionIncome(book, addedShares, rubles, today)).toMatchObject({amount:100, yieldOnCost:10});
+    expect(forecastPositionIncome(book, addedShares, (n,c) => rubles(n,c)! / 100, today))
+      .toMatchObject({amount:1, yieldOnCost:10});
+  });
+
+  it("cost-weights subtotals and keeps a known forecast even without a reliable purchase price", () => {
+    const bond = {...holding, quantity:"2", averagePrice:"200", annualPayouts:{asOf:"2026-11-26", amounts:{rub:"40"}}};
+    expect(forecastPositionIncome(book, [holding, bond], rubles, today))
+      .toEqual({amount:120, yieldOnCost:15, asOf:"2026-11-26"});
+    expect(forecastPositionIncome(book, [{...holding, averagePrice:undefined}], rubles, today))
+      .toMatchObject({amount:40, yieldOnCost:null});
+    expect(forecastPositionIncome(book, [{...holding, currency:"XXX"}], rubles, today))
+      .toMatchObject({amount:40, yieldOnCost:null});
+  });
+
+  it("distinguishes a confirmed empty calendar from missing rates, missing coverage and stale data", () => {
+    const emptyCalendar = {...holding, annualPayouts:{asOf:"2026-11-28", amounts:{}}};
+    expect(forecastPositionIncome(book, [emptyCalendar], rubles, today)).toMatchObject({amount:0, yieldOnCost:0});
+    const unknown = {amount:null, yieldOnCost:null};
+    const incomplete: Holding[] = [
+      {...holding, annualPayouts:undefined}, {...holding, quantity:"0"},
+      {...holding, annualPayouts:{asOf:"2026-11-20", amounts:{rub:"50"}}},
+      {...holding, annualPayouts:{asOf:"2026-11-29", amounts:{rub:"50"}}},
+      {...holding, annualPayouts:{asOf:"2026-11-28", amounts:{xyz:"50"}}},
+    ];
+    for (const item of incomplete) expect(forecastPositionIncome(book, [holding, item], rubles, today)).toMatchObject(unknown);
+  });
 });
 
 it("values foreign holdings without a broker RUB quote, including bond accrued interest and cash", () => {

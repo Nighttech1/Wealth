@@ -2,9 +2,9 @@ import { Wallet } from "lucide-react";
 import type { AssetCategory, AssetItem } from "../../types/asset";
 import { classes } from "./AutomaticCategories";
 import { kindOf } from "./allocationByAssetType";
-import type { Balance, Position } from "./BankBalances";
+import type { AnnualPayouts, Balance, Position } from "./BankBalances";
 
-export type Holding = AssetItem & { averagePrice?:string; accrued?:string; priceGain?:string; gainPercent?:string; quantity?: string; price?: string | null; currency?: string | null; unpriced?: boolean };
+export type Holding = AssetItem & { annualPayouts?:AnnualPayouts; averagePrice?:string; accrued?:string; priceGain?:string; gainPercent?:string; quantity?: string; price?: string | null; currency?: string | null; unpriced?: boolean };
 export type BookPortfolio = Omit<AssetCategory,"items"> & {
   items: Holding[];
   source?: Balance;
@@ -56,7 +56,7 @@ function bankPortfolio(source: Balance, rates: Record<string, number>): BookPort
     const id = position.uid || position.figi || position.instrument || String(index);
     const name = cash ? (position.instrument ?? "Валюта") + " · " + source.name : label(position,kind);
     items.push({...item,id:source.id+"/"+id,name,assetKind:kind,valueRub:priced ? cents(rub)/100 : 0,
-      averagePrice:position.averagePrice,accrued:position.accrued,priceGain:position.priceGain,gainPercent:position.gainPercent,unpriced:!priced,quantity:position.quantity,price:position.price,currency:position.currency});
+      annualPayouts:position.annualPayouts, averagePrice:position.averagePrice,accrued:position.accrued,priceGain:position.priceGain,gainPercent:position.gainPercent,unpriced:!priced,quantity:position.quantity,price:position.price,currency:position.currency});
     totals.set(kind, (totals.get(kind) ?? 0) + (priced ? cents(rub) : 0));
   }
   // Class valuations may include coupons, FX and blocked amounts. A valuation is not a holding.

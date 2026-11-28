@@ -14,11 +14,13 @@ import {
 import type { FinancialGoal } from "../../data/mockFinancialGoals";
 import { useChartAnimation } from "../../hooks/useChartAnimation";
 import { buildGoalChartData, type GoalTimeRange } from "../../utils/goalChart";
+import { brokerGoalHistory, goalMonthId, type GoalAccount } from "../../utils/brokerGoalHistory";
 import { GoalTooltip } from "./GoalTooltip";
 
 interface GoalChartProps {
   goal: FinancialGoal;
   timeRange: GoalTimeRange;
+  account?: GoalAccount | null;
   height: number;
   /** Смена размера окна — новая отрисовка */
   remountKey: string;
@@ -31,11 +33,12 @@ export function GoalChart({
   height,
   remountKey,
   showLegend = true,
+  account,
 }: GoalChartProps) {
   const { convert } = useValuation();
   const chartData = useMemo(
-    () => buildGoalChartData(goal, timeRange),
-    [goal, timeRange],
+    () => account === undefined ? buildGoalChartData(goal, timeRange) : brokerGoalHistory(goal, account, timeRange),
+    [goal, account, timeRange],
   );
 
   const { chartInstanceKey, isAnimationActive } = useChartAnimation(
@@ -47,6 +50,7 @@ export function GoalChart({
 
   const containerKey = `${chartInstanceKey}-${remountKey}-${timeRange}-${height}`;
 
+  const lastObservation = account ? chartData.filter(point => point.cumulativeActual !== null).at(-1) : undefined;
   const pointCount = chartData.length;
   const denseLabels = pointCount > 7;
   const xInterval = pointCount <= 7 ? 0 : Math.max(1, Math.floor(pointCount / 7));
@@ -60,7 +64,9 @@ export function GoalChart({
   };
 
   return (
-    <div style={{ width: "100%", height }} className="min-h-0">
+    <div style={{ width: "100%", height }} className="min-h-0"
+      data-last-observed-period={lastObservation ? goalMonthId(lastObservation.month) : undefined}
+      data-last-observed-amount={lastObservation?.cumulativeActual ?? undefined}>
       <ResponsiveContainer key={containerKey} width="100%" height={height}>
         <ComposedChart
           data={chartData}
@@ -117,17 +123,18 @@ export function GoalChart({
             strokeWidth={2}
             strokeDasharray="6 4"
             fill={`url(#plannedGrad-${containerKey})`}
-            connectNulls
+            connectNulls={account === undefined}
             isAnimationActive={isAnimationActive}
             animationDuration={700}
           />
           <Area
             type="monotone"
             dataKey="cumulativeActual"
+            dot={account === undefined ? false : { r: 3, fill: "#22d3ee" }}
             stroke="#22d3ee"
             strokeWidth={2.5}
             fill={`url(#actualGrad-${containerKey})`}
-            connectNulls
+            connectNulls={account === undefined}
             isAnimationActive={isAnimationActive}
             animationDuration={700}
           />

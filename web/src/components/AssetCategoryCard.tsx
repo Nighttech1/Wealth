@@ -6,11 +6,11 @@ import { useValuation } from "../context/ValuationContext";
 import { useAssetList } from "./assets/AssetListTools";
 import { bookAllocation, type BookPortfolio, type Holding } from "./assets/portfolioBook";
 import { AssetItemSideMetrics } from "./assets/AssetItemSideMetrics";
-import { forecastIncome, holdingIncome, holdingReceipts } from "./assets/portfolioPerformance";
+import { forecastPositionIncome, holdingIncome, holdingReceipts } from "./assets/portfolioPerformance";
 import { DragScrollArea } from "./ui/DragScrollArea";
 import { PerformanceSummary } from "./assets/PerformanceSummary";
 
-const labels={name:"Позиция",quantity:"Кол-во",averagePrice:"Средняя покупка",price:"Цена сейчас",valueRub:"Стоимость",priceGain:"Прирост с покупки",gainPercent:"Темп прироста",income:"Прибыль",forecast:"Прогноз прибыли"};
+const labels={name:"Позиция",quantity:"Кол-во",averagePrice:"Средняя покупка",price:"Цена сейчас",valueRub:"Стоимость",priceGain:"Прирост с покупки",gainPercent:"Темп прироста",income:"Прибыль",forecast:"Прогноз выплат за год",forecastYield:"Годовая доходность к покупке"};
 type Column=keyof typeof labels;
 const columns=Object.keys(labels) as Column[];
 const number=new Intl.NumberFormat("ru-RU",{maximumFractionDigits:2});
@@ -20,6 +20,7 @@ function loadOrder(key:string):Column[] {
     if (Array.isArray(saved)) {
       const order:Column[]=[...new Set<Column>(saved.filter(c=>columns.includes(c)))];
       if (!order.includes("quantity")) order.splice(order.indexOf("name")+1,0,"quantity");
+      if (order.includes("forecast") && !order.includes("forecastYield")) order.splice(order.indexOf("forecast")+1,0,"forecastYield");
       return [...order,...columns.filter(c=>!order.includes(c))];
     }
   } catch { /* Storage may be unavailable in private mode. */ }
@@ -27,21 +28,29 @@ function loadOrder(key:string):Column[] {
 }
 const unavailable=<span title="Недостаточно данных для расчёта">—</span>;
 type Valuation=ReturnType<typeof useValuation>;
-function incomeCell(rows:Holding[],portfolio:BookPortfolio,fx:Valuation,forecast:boolean) {
-  const total=fx.total(forecast?forecastIncome(portfolio,rows):holdingIncome(portfolio,rows));
+function incomeCell(rows:Holding[],portfolio:BookPortfolio,fx:Valuation) {
+  const total=fx.total(holdingIncome(portfolio,rows));
   if(total==null) return unavailable;
   const display=number.format(total);
-  if(forecast) return display;
   const receipts=holdingReceipts(portfolio,rows);
   if(!receipts.length) return display;
-  return <details className="wealth-receipts"><summary aria-label={"Расшифровка прибыли "+display}>{display}</summary>
+  return <details className="wealth-receipts" data-no-drag-scroll><summary aria-label={"Расшифровка прибыли "+display}>{display}</summary>
     <ul>{receipts.map((r,index)=><li key={index}>{r.day??r.month} · {r.kind?.includes("TAX")?"Налог":r.kind?.includes("COUPON")?"Купон":r.kind?.includes("DIV")?"Дивиденды":"Выплата"} · {fx.plain(Number(r.amount),r.currency??"")}</li>)}</ul></details>;
 }
 function percent(n:number) {
   return <span className={n<0?"text-rose-300":n>0?"text-emerald-300":undefined}>{number.format(n)}</span>;
 }
 function aggregate(rows:Holding[], column:Column, portfolio:BookPortfolio, fx:Valuation) {
-  if (column==="income" || column==="forecast") return incomeCell(rows,portfolio,fx,column==="forecast");
+  if (column==="income") return incomeCell(rows,portfolio,fx);
+  if (column==="forecast" || column==="forecastYield") {
+    const prediction = forecastPositionIncome(portfolio, rows, fx.convert);
+    const value = column === "forecast" ? prediction.amount : prediction.yieldOnCost;
+    if (value == null) return unavailable;
+    const basis = prediction.asOf
+      ? "Календарь выплат за предыдущие 12 месяцев на " + prediction.asOf
+      : "План выплат по активу на следующие 12 месяцев";
+    return <span title={basis}>{number.format(value)}</span>;
+  }
   if (!rows.length) return unavailable;
   if (column==="quantity") {
     if (rows.some(i=>i.quantity==null)) return unavailable;
@@ -124,13 +133,13 @@ export function AssetCategoryCard({category}: {category:BookPortfolio}) {
         <div className="flex flex-wrap items-baseline gap-x-5 gap-y-2"><strong className="whitespace-nowrap text-xl tabular-nums text-cyan-300">{fx.money(category.totalRub)}</strong><PerformanceSummary portfolios={[category]}/></div>
       </div>
     </header>
-    <p className="mt-3 text-xs text-slate-400">Суммы в {fx.currency} · темп прироста и IRR в процентах</p>
+    <p className="mt-3 text-xs text-slate-400">Суммы в {fx.currency} · доходность, темп прироста, доходность к покупке и IRR в процентах</p>
     {list.controls}
     <DragScrollArea role="region" label={"Прокрутка позиций "+category.title} className="wealth-holdings max-h-[27.5rem] max-w-full overflow-auto rounded-xl border border-slate-800 focus-visible:outline-cyan-400">
       <table aria-label={"Позиции портфеля "+category.title} className="w-full text-xs tabular-nums sm:text-sm">
         <thead className="sticky top-0 z-10 bg-slate-950 text-slate-300"><tr>{order.map(c=>
           <motion.th layout={reduced?false:"position"} layoutDependency={order} transition={{duration:0.2}} key={c} scope="col" data-column={c} data-target={target===c || undefined}>
-            <button type="button" title={c==="forecast"?"Следующие 12 месяцев. Для брокера — выплаты за 12 полных прошлых месяцев при повторении истории, для ручного актива — введённый план.":c==="income"?"Исполненные выплаты и привязанные к бумаге удержания за историю счёта. Нажми на сумму для расшифровки.":"Перетащить столбец · Alt + ← / →"} aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight" aria-pressed={c==="gainPercent"?byGain:undefined}
+            <button type="button" title={c==="forecast"?"Годовые дивиденды или купоны на бумагу × текущее количество. Прогноз предполагает повторение выплат. Для ручного актива используется введённый план.":c==="forecastYield"?"Годовой прогноз выплат / стоимость покупки текущего пакета × 100. Личные налоговые удержания не моделируются.":c==="income"?"Исполненные выплаты и привязанные к бумаге удержания за историю счёта. Нажми на сумму для расшифровки.":"Перетащить столбец · Alt + ← / →"} aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight" aria-pressed={c==="gainPercent"?byGain:undefined}
               onKeyDown={e=>{if (e.altKey && (e.key==="ArrowLeft" || e.key==="ArrowRight")) {e.preventDefault();const to=order[order.indexOf(c)+(e.key==="ArrowLeft"?-1:1)];if(to) move(c,to);}}}
               onPointerDown={e=>{if (!e.isPrimary || e.button!==0) return;gesture.current={source:c,x:e.clientX,active:false};suppressClick.current=false;e.currentTarget.setPointerCapture(e.pointerId);}}
               onPointerMove={e=>{const g=gesture.current;if(!g) return;if(Math.abs(e.clientX-g.x)>6) g.active=true;if(g.active) setTarget(hit(e,true)??null);}}
@@ -151,7 +160,7 @@ export function AssetCategoryCard({category}: {category:BookPortfolio}) {
               </button></th>:
               <td key={c} data-column={c}>{c==="valueRub" ? list.filtered && rows.length ? (rows.some(i=>i.unpriced)?unavailable:fx.plain(rows.reduce((sum,i)=>sum+i.valueRub,0))) : fx.plain(group.totalRub) : aggregate(rows,c,category,fx)}</td>)}</tr>
             {open && !rows.length && <tr><td colSpan={order.length}>Брокер передал только общую оценку.</td></tr>}
-            {open && rows.map(i=><tr key={i.id} data-position className="wealth-child h-11 border-b border-slate-800">
+            {open && rows.map(i=><tr key={i.id} data-position={i.id} className="wealth-child h-11 border-b border-slate-800">
               {order.map(c=>c==="name"?<motion.th key={c} layout={reduced?false:"position"} layoutDependency={order} scope="row">{cell(i,c,category,fx)}</motion.th>:<motion.td data-column={c} key={c} layout={reduced?false:"position"} layoutDependency={order}>{cell(i,c,category,fx)}</motion.td>)}
             </tr>)}
           </tbody>;

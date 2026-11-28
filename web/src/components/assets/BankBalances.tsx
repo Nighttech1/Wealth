@@ -4,7 +4,8 @@ import { usePortfolio } from "../../context/PortfolioContext";
 import type { AssetCategory } from "../../types/asset";
 import { useAssetList } from "./AssetListTools";
 
-export type Position={averagePrice?:string;accrued?:string;priceGain?:string;gainPercent?:string;name?:string|null;ticker?:string|null;valueRub?:string;figi?:string;uid?:string;instrument:string|null;kind:string;quantity:string;price:string|null;currency:string|null};
+export type AnnualPayouts = { asOf: string; amounts: Record<string, string> };
+export type Position={annualPayouts?:AnnualPayouts;averagePrice?:string;accrued?:string;priceGain?:string;gainPercent?:string;name?:string|null;ticker?:string|null;valueRub?:string;figi?:string;uid?:string;instrument:string|null;kind:string;quantity:string;price:string|null;currency:string|null};
 export type Payout = {day?:string; kind?:string; month:string; instrument_key:string|null; ticker:string; currency:string|null; amount:number|string|null};
 export type MonthEnd = {amount:number|string; positions:Position[]|null};
 export type Trade = Omit<Payout,"amount"> & {purchases:number|string; proceeds:number|string};
@@ -68,8 +69,7 @@ export function resolveBalances(items:Balance[], categories:AssetCategory[], con
 export function goalPurpose(title:string) {
   return /ипотек/i.test(title)?"mortgage":/машин|автомобил/i.test(title)?"car":null;
 }
-export function goalSource(title:string, sources:Balance[]) {
-  const purpose=goalPurpose(title);
+export function goalSource(title:string, sources:Balance[], purpose=goalPurpose(title)) {
   if(!purpose) return undefined;
   const broker=sources.filter(s=>s.origin==="broker");
   const explicit=broker.find(s=>s.purpose===purpose);

@@ -4,9 +4,10 @@ import hmac
 import os
 import ssl
 from datetime import date, datetime, timedelta, timezone
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Literal
+from zoneinfo import ZoneInfo
 
 import httpx
 from fastapi import APIRouter, HTTPException
@@ -182,13 +183,74 @@ def read_holdings(api, portfolio, limits, catalog):
     return holdings
 
 
+def annual_payouts(api, instrument, kind, end):
+    """Per-security distributions over the trailing year, independent of account holdings."""
+    day = end.astimezone(ZoneInfo("Europe/Moscow")).date()
+    try:
+        anniversary = day.replace(year=day.year - 1)
+    except ValueError:  # Leap day.
+        anniversary = date(day.year - 1, 2, 28)
+    start = datetime.combine(anniversary + timedelta(days=1), datetime.min.time(),
+                             tzinfo=ZoneInfo("Europe/Moscow")).astimezone(timezone.utc)
+    if kind == "share":
+        method, rows_key, date_key, amount_key = "GetDividends", "dividends", "recordDate", "dividendNet"
+    else:
+        method, rows_key, date_key, amount_key = "GetBondCoupons", "events", "couponDate", "payOneBond"
+    data = call(api, "InstrumentsService/" + method, {
+        "instrumentId": instrument, "from": start.isoformat(), "to": end.isoformat(),
+    })
+    totals = {}
+    for row in data.get(rows_key, []):
+        if row.get("dividendType", "").strip().casefold() in {"cancelled", "canceled", "return of capital"}:
+            continue
+        stamp = datetime.fromisoformat(row[date_key].replace("Z", "+00:00"))
+        if not start <= stamp <= end:
+            continue
+        payment = row[amount_key]
+        currency = payment["currency"].upper()
+        if not currency or not ("units" in payment or "nano" in payment):
+            raise ValueError("Incomplete per-security payout")
+        amount = money(payment)
+        if not amount.is_finite() or amount < 0:
+            raise ValueError("Invalid per-security payout")
+        totals[currency] = totals.get(currency, Decimal(0)) + amount
+    return {"asOf": day.isoformat(), "amounts": {c: str(v) for c, v in totals.items()}}
+
+
+def add_annual_payouts(api, positions, cache, attempted, end):
+    day = end.astimezone(ZoneInfo("Europe/Moscow")).date()
+    earliest = (day - timedelta(days=7)).isoformat()
+    for position in positions:
+        instrument = position.get("uid") or position.get("figi")
+        kind = position["kind"]
+        if not instrument or kind not in {"share", "bond"}:
+            continue
+        snapshot = cache.get(instrument)
+        if instrument not in attempted and (not snapshot or snapshot["asOf"] != day.isoformat()):
+            attempted.add(instrument)
+            try:
+                snapshot = annual_payouts(api, instrument, kind, end)
+                cache[instrument] = snapshot
+            except (BrokerError, ValueError, KeyError, TypeError, InvalidOperation):
+                # Pricing and account balances still sync if the calendar is temporarily unavailable.
+                pass
+        if snapshot and earliest <= snapshot["asOf"] <= day.isoformat():
+            position["annualPayouts"] = snapshot
+
+
 def sync(conn, owner, api, previous):
     end = datetime.now(timezone.utc)
     available = accounts(api)
     conn.execute("UPDATE tinvest_accounts SET active=false WHERE user_id=%s", (owner,))
     catalog = {}
+    payout_cache = {}
+    attempted = set()
     for (saved,) in conn.execute("SELECT positions FROM tinvest_accounts WHERE user_id=%s", (owner,)):
         for row in saved:
+            key = row.get("uid") or row.get("figi")
+            snapshot = row.get("annualPayouts")
+            if key and snapshot and snapshot["asOf"] > payout_cache.get(key, {}).get("asOf", ""):
+                payout_cache[key] = snapshot
             if row.get("name") and row.get("ticker"):
                 catalog[row.get("uid") or row.get("figi")] = {"name": row["name"], "ticker": row["ticker"]}
     for account in available:
@@ -200,6 +262,7 @@ def sync(conn, owner, api, previous):
         start = min(previous, existing[0]) - timedelta(days=7) if previous and existing else end - timedelta(days=90)
         limits = call(api, "OperationsService/GetPositions", {"accountId": aid})
         positions = read_holdings(api, portfolio, limits, catalog)
+        add_annual_payouts(api, positions, payout_cache, attempted, end)
         conn.execute("""INSERT INTO tinvest_accounts(user_id,account_id,name,total,currency,synced_at,account_type,positions,asset_classes)
             VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(user_id,account_id) DO UPDATE SET
             name=excluded.name,total=excluded.total,currency=excluded.currency,active=true,synced_at=excluded.synced_at,account_type=excluded.account_type,positions=excluded.positions,asset_classes=excluded.asset_classes""",

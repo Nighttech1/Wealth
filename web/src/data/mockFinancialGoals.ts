@@ -20,6 +20,7 @@ export interface FinancialGoal {
   target: number;
   history: GoalHistoryRow[];
   description?: string;
+  brokerPurpose?: "mortgage" | "car";
 }
 
 function legacyRows(

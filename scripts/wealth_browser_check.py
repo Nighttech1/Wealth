@@ -45,23 +45,31 @@ def verify_asset_tables(page, width):
         account = next(i for i in data["items"] if i["id"] == "broker:qa-car")
         account["positions"] = [
             {"instrument": "QA-B", "name":"Тестовая облигация", "gainPercent":"-5", "priceGain":"-1500", "ticker":"BOND-QA-B", "kind": "bond", "quantity": "3", "price": "10000", "currency": "rub"},
-            {"instrument": "QA-A", "name":"Тестовая акция", "gainPercent":"25", "priceGain":"2000", "ticker":"SHARE-QA-A", "kind": "share", "quantity": "10", "price": "1000", "currency": "rub"},
+            {"instrument": "QA-A", "name":"Тестовая акция", "gainPercent":"25", "priceGain":"2000", "ticker":"SHARE-QA-A", "kind": "share", "quantity": "5", "price": "1250", "averagePrice": "1000", "currency": "rub",
+             "annualPayouts": {"asOf": "2026-11-27", "amounts": {"rub": "100"}}},
         ]
         account["positions"].extend({"instrument": f"QA-{n:02}", "kind": "share", "quantity": "1",
                                      "price": "100", "currency": "rub"} for n in range(12))
         account["payouts"] = [{"month":"2026-01","instrument_key":None,"ticker":"SHARE-QA-A","currency":"rub","amount":75},
                               {"month":"2026-06","instrument_key":None,"ticker":"SHARE-QA-A","currency":"rub","amount":25}]
+        account["positions"][2].update(name="Длинная выплата", ticker="FIXTURE-LONG")
+        account["payouts"].append({"day":"2026-10-15","month":"2026-10","kind":"OPERATION_TYPE_DIVIDEND",
+                                  "instrument_key":None,"ticker":"FIXTURE-LONG","currency":"rub","amount":"12345678.91"})
         account["income_since"]="2020-01-01"
         account["observed_at"]="2026-11-27T12:00:00+03:00"
+        account["month_ends"] = {"2026-07": {"amount": 0, "positions": []},
+                                "2026-09": {"amount": 15000, "positions": []},
+                                "2026-11": {"amount": 36000, "positions": []}}
         account["payouts"].extend([
             {"month":"2024-02","day":"2024-02-19","kind":"OPERATION_TYPE_DIVIDEND","instrument_key":None,"ticker":"SHARE-QA-A","currency":"rub","amount":20},
             {"month":"2026-06","day":"2026-06-17","kind":"OPERATION_TYPE_DIVIDEND_TAX","instrument_key":None,"ticker":"SHARE-QA-A","currency":"rub","amount":-13},
             {"month":"2099-01","instrument_key":None,"ticker":"SHARE-QA-A","currency":"rub","amount":9999}])
-        account["amount"] = 41200
-        account["asset_classes"]["shares"] = "11200"
+        account["amount"] = 37450
+        account["asset_classes"]["shares"] = "7450"
         tab.clock.install(time="2026-11-27T12:00:00+03:00")
         tab.route("**/api/v1/director/tinvest/balances", lambda route: route.fulfill(json=data))
         tab.reload(wait_until="domcontentloaded")
+        verify_linked_goal(tab, require_car=True)
         category = tab.get_by_role("table", name="Позиции портфеля Тестовый портфель")
         category.get_by_role("button",name=re.compile("Вид не определён")).click()
         expect(category.get_by_role("rowheader", name=re.compile("Первый актив"))).to_be_visible()
@@ -81,11 +89,21 @@ def verify_asset_tables(page, width):
         assert holdings.evaluate("t=>{const scroller=t.parentElement; scroller.scrollLeft=120; return scroller.scrollLeft>0}")
         expect(holdings.get_by_role("columnheader", name="Прирост с покупки")).to_be_visible()
         stock = holdings.locator("tr[data-position]").filter(has_text="QA-A")
-        expect(stock.locator('[data-column="quantity"]')).to_have_text("10")
+        expect(stock.locator('[data-column="quantity"]')).to_have_text("5")
+        expect(stock.locator('[data-column="forecast"]')).to_have_text("500")
+        expect(stock.locator('[data-column="forecastYield"]')).to_have_text("10")
         expect(stock.locator('[data-column="income"] summary')).to_have_text("107")
+        wide_value = holdings.locator('tr[data-position] [data-column="income"] summary').filter(has_text=re.compile(r"^12\s345\s678,91$"))
+        expect(wide_value).to_have_text(re.compile(r"^12\s345\s678,91$"))
+        assert wide_value.evaluate("""cell => {
+            const text = document.createRange();
+            text.selectNodeContents(cell);
+            const bounds = text.getBoundingClientRect(), box = cell.closest("td").getBoundingClientRect();
+            return text.getClientRects().length === 1 && bounds.left >= box.left - 1 && bounds.right <= box.right + 1;
+        }"""), "Full eight-digit amount must fit on one line, including its fractional part"
         subtotal = holdings.locator("tr.wealth-subtotal").filter(has_text="Акции")
-        expect(subtotal.locator('[data-column="valueRub"]')).to_have_text(re.compile(r"^11\s*200$"))
-        expect(subtotal.locator('[data-column="income"] summary')).to_have_text("107")
+        expect(subtotal.locator('[data-column="valueRub"]')).to_have_text(re.compile(r"^7\s*450$"))
+        expect(subtotal.locator('[data-column="income"] summary')).to_have_text(re.compile(r"^12\s345\s785,91$"))
         scroller=holdings.locator("..")
         scroller.evaluate("el=>{el.scrollIntoView({block:'center'});el.scrollLeft=0;el.scrollTop=0}")
         box=scroller.bounding_box()
@@ -126,8 +144,8 @@ def verify_asset_tables(page, width):
         expect(holdings.locator("tr[data-position]")).to_have_count(14)
         assert holdings.evaluate("t=>t.parentElement.scrollHeight > t.parentElement.clientHeight && t.parentElement.clientHeight <= t.querySelector('tr[data-position]').offsetHeight * 10 + 2")
         account["positions"][1]["price"] = "1100"
-        account["asset_classes"]["shares"] = "12200"
-        account["amount"] = 42200
+        account["asset_classes"]["shares"] = "6700"
+        account["amount"] = 36700
         with tab.expect_response(lambda r:r.url.endswith("/tinvest/balances")):
             tab.clock.fast_forward(61000)
         expect(holdings.get_by_role("row").filter(has_text="QA-A")).to_contain_text(re.compile(r"1\s*100"))
@@ -148,16 +166,168 @@ def verify_asset_tables(page, width):
         holdings.get_by_role("button",name=re.compile("Акции")).click()
         stock=holdings.locator("tr[data-position]").filter(has_text="QA-A")
         expect(stock.locator('[data-column="income"] summary')).to_have_text("1,07")
-        expect(stock.locator('[data-column="forecast"]')).to_have_text("0,87")
+        expect(stock.locator('[data-column="forecast"]')).to_have_text("5")
+        expect(stock.locator('[data-column="forecastYield"]')).to_have_text("10")
         stock.locator('[data-column="income"] summary').click()
         expect(stock.locator('[data-column="income"]')).to_contain_text("Налог · -0,13")
         expect(stock.locator('[data-column="price"]')).to_have_text("11")
-        expect(holdings.get_by_role("columnheader",name="Прогноз прибыли")).to_be_visible()
+        expect(holdings.locator('thead [data-column="forecastYield"]')).to_be_visible()
         tab.goto(SITE+"/settings#valuation")
         expect(tab.get_by_label("Валюта портфеля")).to_have_value("USD")
         with tab.expect_response(lambda r:r.request.method=="PUT" and r.url.endswith("/valuation/RUB")) as reset:
             tab.get_by_label("Валюта портфеля").select_option("RUB")
         assert reset.value.ok
+
+
+def verify_linked_goal(page, require_car=False):
+    # Compare the displayed history to the same account used for the goal card.
+    card = page.get_by_role("region", name="Финансовые цели").get_by_role("button").filter(
+        has=page.locator("[data-goal-balance]")).filter(has_text=re.compile("машин|авто", re.I)).first
+    if require_car:
+        expect(card).to_be_visible()
+    elif not card.count():
+        has_source = page.evaluate("""async () => {
+            const {items} = await (await fetch('/api/v1/director/tinvest/balances')).json();
+            return items.some(i=>i.origin==='broker' && (i.purpose==='car' || !i.purpose && /на (машину|авто)/i.test(i.name)));
+        }""")
+        assert not has_source, "Found the car account but no linked goal card"
+        print("Car goal verification: no matching broker account")
+        return
+    source_id = card.locator("[data-goal-balance]").get_attribute("data-goal-balance")
+    source = page.evaluate("""async id => {
+        const {items} = await (await fetch('/api/v1/director/tinvest/balances')).json();
+        const fx = await (await fetch('/api/v1/director/valuation')).json();
+        const account = items.find(i=>i.id===id);
+        const month = new Intl.DateTimeFormat('sv-SE',{year:'numeric',month:'2-digit',timeZone:'Europe/Moscow'}).format(new Date(account.observed_at));
+        const balances = Object.fromEntries(Object.entries(account.month_ends ?? {}).filter(([key])=>key<month)
+            .map(([key,snapshot])=>[key,Number(snapshot.amount)]));
+        balances[month] = Number(account.amount);
+        const expected = Object.fromEntries(Object.entries(balances).map(([key,n])=>[key,new Intl.NumberFormat('ru-RU',
+            {maximumFractionDigits:2}).format(n/fx.rates[fx.currency])]));
+        return {expected, month, latest:Number(account.amount)};
+    }""", source_id)
+    card.click()
+    dialog = page.get_by_role("dialog")
+    history = dialog.get_by_role("table", name="История брокерского счёта")
+    expect(history).to_be_visible()
+    chart = dialog.locator("[data-last-observed-period]")
+    expect(chart).to_have_attribute("data-last-observed-period", source["month"])
+    assert float(chart.get_attribute("data-last-observed-amount")) == source["latest"]
+    correct = history.evaluate("""(table,expected)=>{
+        const rows = Array.from(table.querySelectorAll('tbody tr[data-period]'));
+        const seen = new Set(rows.map(row=>row.dataset.period));
+        return Object.keys(expected).every(period=>seen.has(period)) &&
+            rows.every(row=>row.lastElementChild.textContent===(expected[row.dataset.period]??'—'));
+    }""", source["expected"])
+    assert correct, "Goal history must contain exactly the reported balances; unknown facts stay blank"
+    dialog.get_by_role("button",name="Закрыть",exact=True).click()
+    print("Car goal chart and table match observed account balances")
+
+
+def verify_live_calendar(page):
+    # Migration 026 schedules an asynchronous import. Allow a five-minute broker retry.
+    ready = page.wait_for_function("""async () => {
+        const response = await fetch('/api/v1/director/tinvest/balances', {cache:'no-store'});
+        if (!response.ok) throw Error('Could not read valuation sources');
+        const {items} = await response.json();
+        const counts = {share:0,bond:0}, eligible = [];
+        for (const account of items.filter(a=>a.origin==='broker' && a.asset_id!=='@skip')) {
+            for (const p of account.positions??[]) {
+                if (!Object.hasOwn(counts,p.kind) || !(Number(p.quantity)>0) || !(p.uid || p.figi)) continue;
+                eligible.push({account,p});
+                if (p.annualPayouts) counts[p.kind]++;
+            }
+        }
+        if (!eligible.length) return {counts};
+        const loaded = eligible.filter(({p})=>p.annualPayouts);
+        if (!loaded.length) return false;
+        const fx = await (await fetch('/api/v1/director/valuation')).json();
+        const convert = (n,c)=>c?.toUpperCase()===fx.currency ? n : n*fx.rates[c?.toUpperCase()]/fx.rates[fx.currency];
+        const number = new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2});
+        const examples = loaded.map(({account,p})=>{
+            const units = Number(p.quantity);
+            const amount = Object.entries(p.annualPayouts.amounts).reduce((sum,[code,n])=>sum+convert(units*Number(n),code),0);
+            const basis = convert(units*Number(p.averagePrice),p.currency);
+            return {id:account.id+'/'+(p.uid||p.figi),account:account.name,kind:p.kind,amount,basis};
+        }).filter(p=>Number.isFinite(p.amount));
+        const sample = examples.find(p=>p.amount>0 && p.basis>0) ?? examples[0];
+        if (!sample) throw Error('No position with a convertible payout calendar');
+        return {counts, id:sample.id, account:sample.account, kind:sample.kind, amount:number.format(sample.amount),
+            yield:sample.basis>0 ? number.format(100*sample.amount/sample.basis) : '—'};
+    }""", timeout=390000, polling=5000).json_value()
+    print("Instrument calendars loaded:", ready["counts"])
+    if "id" not in ready:
+        return
+    page.reload(wait_until="domcontentloaded")
+    table = page.get_by_role("table", name="Позиции портфеля "+ready["account"], exact=True)
+    group = table.get_by_role("button",name=re.compile("Акции" if ready["kind"]=="share" else "Облигации"))
+    group.click()
+    matches = table.locator("tr[data-position]").evaluate_all("""(rows,sample)=>{
+        const row = rows.find(r=>r.dataset.position===sample.id);
+        return !!row && row.querySelector('[data-column="forecast"]').textContent===sample.amount &&
+            row.querySelector('[data-column="forecastYield"]').textContent===sample.yield;
+    }""", ready)
+    assert matches, "Live position forecast and yield must agree with the instrument calendar and average purchase price"
+    print("Live position annual cash flow and yield agree with the broker calendar")
+
+
+def locate_reported_balance(page):
+    # Report only the meaning of the owner's queried figure; balances and transactions stay on the VPS.
+    return page.evaluate(r"""async () => {
+        const [balances, fx] = await Promise.all(
+            ['/tinvest/balances', '/valuation'].map(async suffix => {
+                const response = await fetch('/api/v1/director' + suffix, {cache:'no-store'});
+                if (!response.ok) throw Error('Cannot verify reported amount');
+                return response.json();
+            }));
+        const items = balances.items.filter(i => i.asset_id !== '@skip');
+        const matches = new Set();
+        const target = 37284;
+        const renderMatch = n => Math.round(Math.abs(n)) === target;
+        const month = new Intl.DateTimeFormat('sv-SE', {year:'numeric',month:'2-digit',timeZone:'Europe/Moscow'}).format(new Date());
+        const previous = new Date(month + '-15T12:00:00Z');
+        previous.setUTCMonth(previous.getUTCMonth()-1);
+        const prev = previous.toISOString().slice(0,7);
+        for (const el of document.querySelectorAll('main *')) {
+            if (el.children.length || !el.checkVisibility() || !el.getClientRects().length) continue;
+            const value = el.textContent.replace(/\s/g,'').replace(/[^\d,.+−-]/g,'').replace(',','.');
+            if (!value || !renderMatch(Number(value.replace('−','-')))) continue;
+            const article = el.closest('article');
+            const title = article?.querySelector('h3')?.textContent;
+            const scope = article ? items.filter(i=>i.name===title) : items;
+            const role = article ? 'portfolio' : 'dashboard';
+            let kind = 'other asset value', reference = null;
+            if (el.closest('[data-goal-balance]')) {
+                kind = 'linked goal balance';
+                reference = Number(items.find(i=>i.id===el.closest('[data-goal-balance]').dataset.goalBalance)?.amount);
+            } else if (el.closest('dd')) {
+                const label = el.closest('dd').parentElement.querySelector('dt')?.textContent ?? '';
+                if (/прибыл|выплат|доход/i.test(label)) {
+                    kind = role + ' cash payouts';
+                    reference = scope.flatMap(i=>i.payouts??[]).filter(p=>p.month<=month).reduce(
+                        (sum,p)=>sum+Number(p.amount)*fx.rates[p.currency?.toUpperCase()],0);
+                } else if (/месяц/i.test(label)) {
+                    kind = role + ' change since previous month';
+                    if(scope.length && scope.every(i=>i.month_ends?.[prev]))
+                        reference = scope.reduce((s,i)=>s+Number(i.amount)-Number(i.month_ends[prev].amount),0);
+                }
+            } else if (el.closest('[data-testid="portfolio-total"]')) {
+                kind = 'total capital';
+                reference = items.reduce((s,i)=>s+Number(i.amount),0);
+            } else if (el.closest('[aria-label="Портфели"]') || article && el.closest('header')) {
+                kind = 'account valuation';
+                reference = Number(scope.find(i=>renderMatch(Number(i.amount)/fx.rates[fx.currency]))?.amount);
+            } else if (el.closest('td[data-column]')) {
+                kind = 'holdings column ' + el.closest('td').dataset.column;
+            } else if (el.closest('table')) {
+                kind = 'table ' + (el.closest('table').getAttribute('aria-label')?.startsWith('Динамика')?'period dynamics':'asset values');
+            } else if (el.closest('[aria-label="Распределение активов"]')) kind = 'asset type allocation';
+            const verified = reference!==null && Number.isFinite(reference)
+                ? (renderMatch(reference/fx.rates[fx.currency]) ? 'matches source' : 'differs from source') : 'display only';
+            matches.add(kind+' ('+verified+')');
+        }
+        return [...matches];
+    }""")
 
 
 def select_budget_month(page, month):
@@ -177,7 +347,7 @@ def verify(context, width):
         token = secrets.token_urlsafe(32)
         proof = hashlib.sha256(token.encode()).hexdigest()
         # The browser credential stays in process memory. Only its digest reaches the VPS.
-        cmd = """sudo -n docker exec -i "$(sudo -n docker ps -q --filter label=com.docker.compose.project=wealth --filter label=com.docker.compose.service=api)" python -c 'from app.director.sessions import authorize; import sys; authorize(sys.stdin.readline().strip(),"browser",3)'"""
+        cmd = """sudo -n docker exec -i "$(sudo -n docker ps -q --filter label=com.docker.compose.project=wealth --filter label=com.docker.compose.service=api)" python -c 'from app.director.sessions import authorize; import sys; authorize(sys.stdin.readline().strip(),"browser",10)'"""
         subprocess.run(["ssh","wealth-target",cmd], input=proof+"\n", text=True, check=True)
         context.add_cookies([{"name":"__Host-wealth-session","value":token,"url":SITE,
                               "secure":True,"httpOnly":True,"sameSite":"Strict"}])
@@ -358,10 +528,13 @@ def verify(context, width):
             return {independent, rateDate:fx.date, rateCount:Object.keys(fx.rates).length, stale:fx.stale, expected: new Intl.NumberFormat('ru-RU', {style:'currency',currency:fx.currency,
                     maximumFractionDigits:fx.currency==='RUB'?0:2}).format(total/fx.rates[fx.currency])};
         }""")
+        verify_linked_goal(page)
+        print("Reported 37 284 on current assets dashboard:", locate_reported_balance(page) or "no current match")
         print("Reference rates on VPS:",reconciliation["rateDate"],"currencies",reconciliation["rateCount"],"fallback",reconciliation["stale"])
         if not reconciliation["independent"]:
             assert page.get_by_test_id("portfolio-total").inner_text().strip() == reconciliation["expected"]
             print("Live assets agree with the included account balances")
+        verify_live_calendar(page)
         print("T-Bank SMS present:", page.evaluate("""async()=>{const r=await fetch('/api/v1/director/sms/recent?bank=tbank');
             if(!r.ok) throw Error('SMS history unavailable');return (await r.json()).items.length>0}"""))
     if not LIVE:

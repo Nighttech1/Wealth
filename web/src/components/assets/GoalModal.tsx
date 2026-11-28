@@ -8,7 +8,11 @@ import type { GoalTimeRange } from "../../utils/goalChart";
 import { buildGoalChartData } from "../../utils/goalChart";
 import { GoalChart } from "../charts/GoalChart";
 
+import { brokerGoalHistory, type GoalAccount } from "../../utils/brokerGoalHistory";
+import { BrokerGoalHistoryTable } from "./BrokerGoalHistoryTable";
+
 interface GoalModalProps {
+  account?: GoalAccount | null;
   goal: FinancialGoal | null;
   onClose: () => void;
   onEdit?: (goal: FinancialGoal) => void;
@@ -21,13 +25,14 @@ const TIME_RANGES: { id: GoalTimeRange; label: string }[] = [
   { id: "all", label: "Всё" },
 ];
 
-export function GoalModal({ goal, onClose, onEdit }: GoalModalProps) {
+export function GoalModal({ goal, account, onClose, onEdit }: GoalModalProps) {
   const { money } = useValuation();
   const [expanded, setExpanded] = useState(false);
   const [timeRange, setTimeRange] = useState<GoalTimeRange>("all");
 
+  const goalId = goal?.id;
   useEffect(() => {
-    if (!goal) return;
+    if (!goalId) return;
     setExpanded(false);
     setTimeRange("all");
     const prev = document.body.style.overflow;
@@ -35,13 +40,13 @@ export function GoalModal({ goal, onClose, onEdit }: GoalModalProps) {
     return () => {
       document.body.style.overflow = prev;
     };
-  }, [goal]);
+  }, [goalId]);
 
   if (!goal) return null;
 
-  const chartData = buildGoalChartData(goal, timeRange);
+  const chartData = account === undefined ? buildGoalChartData(goal, timeRange) : brokerGoalHistory(goal, account);
   const remaining = Math.max(0, goal.target - goal.saved);
-  const progress = Math.min(100, (goal.saved / goal.target) * 100);
+  const progress = goal.target > 0 ? Math.max(0, Math.min(100, (goal.saved / goal.target) * 100)) : 0;
   const plannedTotal = chartData
     .filter((p) => p.isFuture && p.plannedMonthly)
     .reduce((s, p) => s + (p.plannedMonthly ?? 0), 0);
@@ -106,11 +111,11 @@ export function GoalModal({ goal, onClose, onEdit }: GoalModalProps) {
           <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3">
             <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-3">
               <p className="text-xs text-slate-500">Собрано</p>
-              <p className="mt-1 font-mono text-lg text-emerald-400">{money(goal.saved)}</p>
+              <p className="mt-1 font-mono text-lg text-emerald-400">{account === null ? "—" : money(goal.saved)}</p>
             </div>
             <div className="rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-3">
               <p className="text-xs text-slate-500">Осталось</p>
-              <p className="mt-1 font-mono text-lg text-cyan-400">{money(remaining)}</p>
+              <p className="mt-1 font-mono text-lg text-cyan-400">{account === null || !goal.target ? "—" : money(remaining)}</p>
             </div>
             <div className="col-span-2 rounded-xl border border-amber-500/20 bg-amber-500/5 p-3 sm:col-span-1">
               <p className="text-xs text-slate-500">Планируемые поступления</p>
@@ -118,7 +123,7 @@ export function GoalModal({ goal, onClose, onEdit }: GoalModalProps) {
             </div>
           </div>
           <p className="mt-2 font-mono text-xs text-slate-500">
-            Цель: {money(goal.target)} · {progress.toFixed(1)}%
+            {goal.target > 0 ? `Цель: ${money(goal.target)}${account === null ? "" : " · " + progress.toFixed(1) + "%"}` : "Целевая сумма пока не указана"}
           </p>
           <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-800">
             <div
@@ -152,14 +157,16 @@ export function GoalModal({ goal, onClose, onEdit }: GoalModalProps) {
           <div className="mt-3">
             <GoalChart
               goal={goal}
+              account={account}
               timeRange={timeRange}
               height={chartHeight}
               remountKey={`${chartRemountKey}-${timeRange}`}
             />
           </div>
           <p className="mt-2 text-xs text-slate-500">
-            Сплошная заливка — факт; пунктир — план до цели.
+            {account === undefined ? "Сплошная заливка — факт; пунктир — план до цели." : "Точки показывают последний известный остаток в каждом месяце. Пунктир учитывает запланированные пополнения."}
           </p>
+          {account !== undefined && <BrokerGoalHistoryTable points={chartData}/>}
         </DragScrollArea>
       </div>
     </div>

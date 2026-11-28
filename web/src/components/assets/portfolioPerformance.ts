@@ -93,30 +93,65 @@ export function holdingReceipts(portfolio:BookPortfolio, items:Holding[]) {
   return (source?.payouts??[]).filter(row=>row.month<=month && belongs(row,selected,all));
 }
 
-// An annual cash-flow estimate uses twelve complete months, excluding the current partial month.
-export function forecastIncome(portfolio:BookPortfolio,items:Holding[],today=new Date()): Amounts|null {
+function manualForecast(items: Holding[], today: Date): number | null {
   const current=observedMonth(today);
   const [year,month]=current.split("-").map(Number);
-  const start=String(year-1)+current.slice(4);
-  const source=portfolio.source;
-  if (!items.length) return null;
-  if (source?.origin==="broker") {
-    if (!source.income_since || source.income_since>start+"-01" || observedMonth(source.observed_at)<current) return null;
-    const payouts=(source.payouts??[]).filter(p=>p.month>=start && p.month<current);
-    return holdingIncome({...portfolio,source:{...source,payouts}},items,current);
-  }
   const end=String(year+1)+"-"+String(month).padStart(2,"0");
   let total=0;
   for (const item of items) {
     const plans=(loadAssetDetail(item.id)?.profitRows??[]).filter(r=>{
       const [label,y]=r.period.split(" ");
       const period=y+"-"+String(months.indexOf(label)+1).padStart(2,"0");
-      return period>current && period<=end && Number.isFinite(r.plan) && r.plan!==0;
+      return period>current && period<=end && Number.isFinite(r.plan);
     });
     if (!plans.length) return null;
     total+=plans.reduce((sum,r)=>sum+r.plan,0);
   }
-  return new Map([["rub",total]]);
+  return total;
+}
+
+type Convert = (value: number, from: string) => number | null;
+type IncomeForecast = { amount: number | null; yieldOnCost: number | null; asOf?: string };
+const noForecast: IncomeForecast = { amount: null, yieldOnCost: null };
+const moscowDay = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Moscow" });
+
+export function forecastPositionIncome(
+  portfolio: BookPortfolio, items: Holding[], convert: Convert, today = new Date(),
+): IncomeForecast {
+  if (!items.length) return noForecast;
+  if (portfolio.source?.origin !== "broker") {
+    const planned = manualForecast(items, today);
+    return { amount: planned == null ? null : convert(planned, "RUB"), yieldOnCost: null };
+  }
+
+  let amount = 0;
+  let cost: number | null = 0;
+  let oldestDate: string | undefined;
+  const valuationDay = Date.parse(moscowDay.format(today));
+  for (const item of items) {
+    const calendar = item.annualPayouts;
+    const units = Number(item.quantity);
+    if (!calendar || !Number.isFinite(units) || units <= 0) return noForecast;
+    const ageDays = (valuationDay - Date.parse(calendar.asOf)) / 86_400_000;
+    if (!Number.isFinite(ageDays) || ageDays < 0 || ageDays > 7) return noForecast;
+    if (!oldestDate || calendar.asOf < oldestDate) oldestDate = calendar.asOf;
+
+    for (const [currency, perUnit] of Object.entries(calendar.amounts)) {
+      const payment = Number(perUnit);
+      if (!currency || !perUnit.trim() || !Number.isFinite(payment) || payment < 0) return noForecast;
+      const converted = convert(units * payment, currency);
+      if (converted == null || !Number.isFinite(converted)) return noForecast;
+      amount += converted;
+    }
+
+    if (cost != null) {
+      const price = Number(item.averagePrice);
+      const basis = item.currency && Number.isFinite(price) && price > 0
+        ? convert(units * price, item.currency) : null;
+      cost = basis != null && Number.isFinite(basis) && basis > 0 ? cost + basis : null;
+    }
+  }
+  return { amount, yieldOnCost: cost != null && cost > 0 ? 100 * amount / cost : null, asOf: oldestDate };
 }
 
 export function portfolioSummary(book:BookPortfolio[], now=new Date()) {

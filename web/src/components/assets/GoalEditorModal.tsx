@@ -9,7 +9,11 @@ import { MoneyInput } from "../ui/MoneyInput";
 import { PlanFactTable } from "./PlanFactTable";
 import { toggleYearInSet } from "../../utils/yearRowGroups";
 
+import { brokerGoalHistory, type GoalAccount } from "../../utils/brokerGoalHistory";
+import { BrokerGoalHistoryTable } from "./BrokerGoalHistoryTable";
+
 interface GoalEditorModalProps {
+  account?: GoalAccount | null;
   open: boolean;
   onClose: () => void;
   onSave: (goal: FinancialGoal) => void;
@@ -27,7 +31,7 @@ function defaultRows(): GoalHistoryRow[] {
   return [];
 }
 
-export function GoalEditorModal({ open, onClose, onSave, initialGoal }: GoalEditorModalProps) {
+export function GoalEditorModal({ open, onClose, onSave, initialGoal, account }: GoalEditorModalProps) {
   const isEdit = Boolean(initialGoal);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -60,8 +64,8 @@ export function GoalEditorModal({ open, onClose, onSave, initialGoal }: GoalEdit
   }, [open, initialGoal]);
 
   const previewGoal = useMemo(
-    () => previewGoalFromRows(title, target, description, rows),
-    [title, target, description, rows],
+    () => account !== undefined && initialGoal ? { ...initialGoal, title, target, history: rows } : previewGoalFromRows(title, target, description, rows),
+    [title, target, description, rows, account, initialGoal],
   );
 
   const saveGoal = useMemo(
@@ -139,14 +143,14 @@ export function GoalEditorModal({ open, onClose, onSave, initialGoal }: GoalEdit
               className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
             />
           </label>
-          <PlanFactTable
+          {account !== undefined && previewGoal ? <BrokerGoalHistoryTable points={brokerGoalHistory(previewGoal, account)}/> : <PlanFactTable
             title="Накопления · план и факт"
             rows={rows}
             granularity={inputGranularity}
             lockPeriod
             expandedYears={expandedYears}
             onToggleYear={(year) => setExpandedYears((prev) => toggleYearInSet(prev, year))}
-          />
+          />}
 
           {previewGoal && (
             <div>
@@ -170,6 +174,7 @@ export function GoalEditorModal({ open, onClose, onSave, initialGoal }: GoalEdit
               <div className="mt-2">
                 <GoalChart
                   goal={previewGoal}
+                  account={account}
                   timeRange={chartRange}
                   height={240}
                   remountKey={`editor-${chartRange}-${rows.length}-${inputGranularity}`}
