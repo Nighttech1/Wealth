@@ -318,11 +318,10 @@ def verify_asset_tables(page, width):
         expect(eur.locator('[data-column="priceGain"]')).to_have_text("—")
 
         # A retained 8,000 RUB gain and a 20,000 RUB contribution are distinct budget flows.
-        account.update(amount=128000, budget_cash={"2026-11":{"deposit":20000}}, roi_flows=[{
+        broker.update(amount=128000, budget_cash={"2026-11":{"deposit":20000}}, roi_flows=[{
             "at":"2026-11-20T10:00:00Z","kind":"deposit","amount":20000,"currency":"rub","ticker":"","instrument_key":None}])
-        account["month_ends"]={"2026-10":{"amount":100000,"positions":[],"observed_at":"2026-10-31T20:00:00Z"}}
-        account["observed_at"]="2026-11-27T12:00:00+03:00"
-        tab.route("**/api/v1/director/tinvest/balances",lambda route:route.fulfill(json=data))
+        broker["month_ends"]={"2026-10":{"amount":100000,"positions":[],"observed_at":"2026-10-31T20:00:00Z"}}
+        broker["observed_at"]="2026-11-27T12:00:00+03:00"
         tab.get_by_role("button",name="Добавить портфель").click()
         dialog=tab.get_by_role("dialog")
         dialog.get_by_label("Название",exact=True).fill("Резерв QA")
