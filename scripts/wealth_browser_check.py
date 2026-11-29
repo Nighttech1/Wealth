@@ -121,7 +121,11 @@ def verify_asset_tables(page, width):
                     return label?.getBoundingClientRect().width <= 1 && !!dt.querySelector('svg');
                 }"""), "Screen-reader labels must not occupy visible space"
             boxes = [metric.bounding_box() for metric in metrics.all()]
-            assert len({round(box["x"]) for box in boxes}) == (1 if width == 390 else 2), "Metric grid column count"
+            columns = 2 if width >= 640 else (4 if section == overview_header else 1)
+            assert len({round(box["x"]) for box in boxes}) == columns, "Metric grid column count"
+            if columns == 4:
+                assert len({round(box["y"]) for box in boxes}) == 1
+                assert metrics.evaluate_all("nodes => nodes.every(n => n.scrollWidth <= n.clientWidth + 1)")
             annual = section.locator('[data-metric="annual"]')
             expect(annual.locator("dd").first).to_contain_text("%")
             expect(annual.locator("dd").nth(1)).to_contain_text("₽")
@@ -1324,10 +1328,16 @@ def verify(context, width):
         verify_preview_sms_sources(page, width, device_token)
     page.goto(SITE + "/")
     stamp = page.get_by_test_id("last-synchronization")
-    expect(stamp).to_contain_text("Последняя синхронизация")
+    expect(stamp.locator("svg")).to_be_visible()
+    expect(stamp.locator(".sr-only")).to_contain_text("Последняя синхронизация")
+    summary = page.locator(".wealth-assets-overview [data-metric]")
+    expect(summary).to_have_count(4)
+    if width < 640:
+        assert summary.evaluate_all("nodes => new Set(nodes.map(n=>Math.round(n.getBoundingClientRect().top))).size === 1")
     sync_state = page.evaluate("""async () => {const r = await fetch("/api/v1/settings/synchronization");
         if (!r.ok) throw Error("Synchronization unavailable"); return r.json();}""")
     if sync_state["last_success"]:
+        expect(stamp.locator("time")).to_have_text(re.compile(r"^\d{2}\.\d{2}\.\d{4},?\s+\d{2}:\d{2}$"))
         expect(stamp.locator("time")).to_have_attribute("datetime",sync_state["last_success"])
     else:
         expect(stamp).to_contain_text("Ожидается первое обновление")

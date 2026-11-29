@@ -1,3 +1,4 @@
+import { RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { useSynchronization } from "../../context/SynchronizationContext";
 
@@ -5,10 +6,13 @@ export function LastSynchronization() {
   const {schedule,error} = useSynchronization();
   const date = schedule?.last_success;
   return <div className="text-right text-xs text-slate-400" data-testid="last-synchronization">
-    <span className="block">Последняя синхронизация</span>
+    <span className="inline-flex items-center gap-1.5" title="Последняя синхронизация · московское время">
+      <RefreshCw aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+      <span className="sr-only">Последняя синхронизация по московскому времени</span>
     {date ? <time dateTime={date} className="text-slate-200">{new Date(date).toLocaleString("ru-RU",{
-      day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Moscow"})} МСК</time>
+      day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Moscow"})}</time>
       : <span>{schedule ? "Ожидается первое обновление" : error ? "Статус недоступен" : "Загрузка…"}</span>}
+    </span>
     {schedule?.error && <p className="text-amber-300">Повтор через 5 мин · {schedule.error}</p>}
     {error && <p className="text-amber-300">{error}</p>}
   </div>;

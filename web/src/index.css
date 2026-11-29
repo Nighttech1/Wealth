@@ -121,6 +121,26 @@
 @media(min-width:640px) {
   @container (min-width:18rem) {.wealth-performance > div:nth-child(even) .wealth-metric-tip {left:auto; right:0}}
 }
+@media (max-width: 639px) {
+  .wealth-assets-overview .wealth-performance {
+    position: relative;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    max-width: none;
+    gap: .25rem;
+  }
+  .wealth-assets-overview .wealth-performance > div { align-items: center; text-align: center; }
+  .wealth-assets-overview .wealth-performance dd { max-width: 100%; overflow-wrap: anywhere; }
+  .wealth-assets-overview .wealth-performance dd:not(.wealth-metric-tip, .wealth-coverage) {
+    font-size: clamp(.72rem, 3.25cqw, .84rem);
+    line-height: 1.25;
+  }
+  .wealth-assets-overview .wealth-performance .wealth-metric-tip { text-align: left; max-width: none; }
+  .wealth-assets-overview .wealth-performance > div:nth-child(n+3) .wealth-metric-tip { right: 0; left: auto; }
+  .wealth-assets-overview .wealth-performance > div:nth-child(2) .wealth-metric-tip,
+  .wealth-assets-overview .wealth-performance > div:nth-child(3) .wealth-metric-tip {
+    width: min(17rem, 72cqw);
+  }
+}
 .wealth-holdings {scrollbar-width:thin; scrollbar-color:#475569 #111827; overscroll-behavior-x:contain}
 .wealth-holdings table {border-collapse:separate; border-spacing:0; min-width:44rem}
 .wealth-holdings thead th {text-align:right; border-bottom:1px solid #334155; transition:background-color .16s}
