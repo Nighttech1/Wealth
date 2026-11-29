@@ -1,11 +1,14 @@
+import { usePortfolio } from "../context/PortfolioContext";
+import { useDirectorValues } from "../services/directorValues";
+import { resolveBalances, useBalances } from "./assets/BankBalances";
+import { portfolioBook } from "./assets/portfolioBook";
+import { portfolioBudgetLines, portfolioFacts, withPortfolioLines } from "./budget/portfolioBudget";
 import { useMemo } from "react";
 import { BUDGET_MONTHS } from "../data/budget2025";
 import { buildCashFlowFromBudget } from "../data/cashFlowExtended";
 import { useBudget } from "../context/BudgetContext";
 import type { CashFlowBudget } from "../types/budget";
-import { operationHistoryUrl } from "./budget/bankFactLines";
 import { budgetMonthKey, useOperationFact } from "./budget/useOperationFact";
-import { formatRub } from "../utils/format";
 import { Budget2025Table } from "./budget/Budget2025Table";
 import { BudgetSummaryHeader } from "./budget/BudgetSummaryHeader";
 import { CashFlowChart } from "./budget/CashFlowChart";
@@ -40,11 +43,29 @@ export function BudgetDashboard() {
 
   const month = budgetMonthKey(selectedYear, selectedMonthIndex);
   const label = BUDGET_MONTHS[selectedMonthIndex] + " " + month.slice(0, 4) + " г.";
-  const fact = useOperationFact(month);
+  const bankFact = useOperationFact(month);
+  const balances = useBalances();
+  const {portfolio, assetDetailsRevision} = usePortfolio();
+  const director = useDirectorValues();
+  const currentMonth = new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Moscow",year:"numeric",month:"2-digit"}).format(new Date());
+  const book = useMemo(() => {
+    const {valued, linked, separate, pending} = resolveBalances(balances.items,portfolio.categories,balances.confirmed);
+    return portfolioBook(valued.filter(c => !pending.some(p => p.id === c.id) || c.items.length),linked,separate);
+  },[balances.items,balances.confirmed,portfolio.categories]);
+  const yearsWithPortfolios = useMemo(() => Object.fromEntries(years.map(year => {
+    const lines = portfolioBudgetLines(book, year, currentMonth);
+    return [year, withPortfolioLines(rowsByYear[String(year)] ?? [], lines)];
+  })), [years,rowsByYear,book,currentMonth,assetDetailsRevision,director]);
+  const rows = yearsWithPortfolios[selectedYear] ?? [];
+  const lines = rows.filter(row => row.id.startsWith("portfolio:"));
+  const additions=portfolioFacts(lines,selectedMonthIndex);
+  const extra=(incoming:boolean) => additions.filter(a => a.incoming === incoming).reduce((sum,a) => sum+a.kopecks,0)/100;
+  const fact = {...bankFact, rows:bankFact.rows ? [...bankFact.rows,...additions] : null,
+    income:bankFact.income+extra(true), expense:bankFact.expense+extra(false)};
 
   const cashFlowHistory = useMemo(
-    () => buildCashFlowFromBudget(rowsByYear, years),
-    [rowsByYear, years],
+    () => buildCashFlowFromBudget(yearsWithPortfolios, years),
+    [yearsWithPortfolios, years],
   );
 
   const summaryData = useMemo(() => {
@@ -71,20 +92,12 @@ export function BudgetDashboard() {
         history={cashFlowHistory}
         currentMonthLabel={label}
       />}
-      <section aria-label="Факт из операций" className="glass-card p-5">
-        <h2 className="text-xl font-semibold">Факт из операций · {label}</h2>
-        <p className="py-2 text-sm text-slate-400">Банковские SMS за месяц. Переводы между своими счетами исключены. Ручные записи и выписки ведутся отдельно.</p>
-        {!fact.rows && !fact.error && <p>Загрузка операций…</p>}
-        {fact.rows?.length===0 && <p>За месяц операций пока нет.</p>}
-        {fact.rows?.map(r=><div key={(r.category??"unknown")+r.incoming} className="flex justify-between gap-3 border-t border-slate-800 py-2">
-          <a className="text-cyan-200 underline decoration-cyan-800 underline-offset-4" href={operationHistoryUrl(month,r.incoming,r.category)}>{r.name} · {r.count}</a><b className={r.incoming?"text-emerald-300":"text-slate-200"}>{r.incoming?"+":"−"}{formatRub(r.kopecks/100)}</b></div>)}
-        <a href="/transactions" className="inline-block pt-3 text-cyan-300 underline">Открыть историю операций</a>
-      </section>
-      <Budget2025Table />
+      {balances.status && <p role="status" className="text-sm text-slate-400">{balances.status}</p>}
+      <Budget2025Table rows={rows} fact={fact} />
 
       <div className="grid items-stretch gap-6 lg:grid-cols-12">
         <div className="lg:col-span-8">
-          <CashFlowChart />
+          <CashFlowChart rowsByYear={yearsWithPortfolios} />
         </div>
         <div className="lg:col-span-4">
           <UpcomingTransactions

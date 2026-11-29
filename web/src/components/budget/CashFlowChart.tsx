@@ -29,8 +29,10 @@ const RANGE_OPTIONS: { months: CashFlowChartRange; label: string }[] = [
   { months: 60, label: "5 лет" },
 ];
 
-export function CashFlowChart() {
-  const { years, rowsByYear, selectedYear, setSelectedYear } = useBudget();
+import type { BudgetTableRow } from "../../data/budget2025";
+
+export function CashFlowChart({rowsByYear}:{rowsByYear:Record<string,BudgetTableRow[]>}) {
+  const { years, selectedYear, setSelectedYear } = useBudget();
   const [range, setRange] = useState<CashFlowChartRange>(6);
   const minYear = Math.min(...years);
   const maxYear = Math.max(...years);

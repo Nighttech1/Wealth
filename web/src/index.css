@@ -176,3 +176,10 @@
 .wealth-receipts summary {color:#8fe7f4;cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}
 .wealth-receipts ul {text-align:left;font-size:.72rem;padding:.45rem;line-height:1.6;border:1px solid #334155;border-radius:.4rem}
 @media(min-width:850px){.wealth-settings-layout{grid-template-columns:12rem minmax(0,1fr)}.wealth-settings-nav{position:sticky;top:5rem;flex-direction:column}}
+
+.budget-grid :is(th, td) { text-align: center; vertical-align: middle; }
+.budget-grid tbody tr[data-budget-row] > td { overflow: hidden; text-overflow: ellipsis; }
+.budget-grid tbody tr[data-budget-row]:is(:focus-visible, [data-selected="true"]) > td {
+  background-color: #11323d;
+}
+.budget-grid tbody tr[data-budget-row] { cursor: pointer; }

@@ -317,6 +317,18 @@ def verify_asset_tables(page, width):
         expect(eur.locator('[data-column="valueRub"]')).to_have_text("220")
         expect(eur.locator('[data-column="priceGain"]')).to_have_text("—")
 
+        tab.get_by_role("button",name="Добавить портфель").click()
+        dialog=tab.get_by_role("dialog")
+        dialog.get_by_role("textbox").fill("Резерв QA")
+        dialog.get_by_role("button",name="Создать").click()
+        tab.get_by_role("link",name="Бюджет",exact=True).first.click()
+        budget=tab.get_by_role("table",name="Бюджет по статьям")
+        for direction, fallback in [("in","inc-unmapped"),("out","exp-unmapped")]:
+            lines=budget.locator(f'tr[data-budget-row^="portfolio:{direction}:"]')
+            expect(lines.filter(has_text="Резерв QA")).to_have_count(1)
+            expect(lines.filter(has_text="На машину")).to_have_count(1)
+            expect(budget.locator(f'tr[data-budget-row^="portfolio:{direction}:"] + tr[data-budget-row="{fallback}"]')).to_have_count(1)
+
 
 def verify_linked_goal(page, require_car=False):
     # Compare the displayed history to the same account used for the goal card.
@@ -1133,7 +1145,7 @@ def verify(context, width):
     print("Purchase timing scenarios verified",width)
     nav.get_by_role("link",name="Бюджет",exact=True).click()
     fact=page.get_by_role("region",name="Факт из операций")
-    expect(fact).to_be_visible()
+    expect(fact).to_have_count(0)
     with page.expect_response(lambda r: "/sms/budget-fact?" in r.url) as paid:
         page.reload(wait_until="domcontentloaded")
     assert paid.value.ok
@@ -1170,6 +1182,12 @@ def verify(context, width):
         }""", paid.value.url)
         balance = page.locator('tr[data-budget-row="budget:balance"] td').nth(1)
         net = sum(item["kopecks"] * (1 if item["incoming"] else -1) for item in response["items"])
+        # The cash-flow balance also includes the measured portfolio lines.
+        extra = page.locator('tr[data-budget-row^="portfolio:"]').evaluate_all(r"""rows => rows.reduce((sum,r) => {
+          const raw=r.cells[1].textContent.replace(/\s/g,'').replace(',','.');
+          return sum+(r.dataset.budgetRow.startsWith('portfolio:in:') ? 1 : -1)*(Math.round(Number(raw)*100)||0);
+        },0)""")
+        net += extra
         expect(balance).to_have_text(page.evaluate("n => new Intl.NumberFormat('ru-RU', {maximumFractionDigits:2}).format(n/100)",net))
         observed, observed_counts = Counter(), Counter()
         for row in response["items"]:
@@ -1187,9 +1205,8 @@ def verify(context, width):
     print("Monthly SMS history and displayed budget categories reconciled", width)
 
     select_budget_month(page, "Октябрь")
-    expect(fact.get_by_role("heading")).to_contain_text("Октябрь")
+    expect(page.get_by_role("button",name="Месяц Октябрь",exact=True)).to_have_attribute("aria-pressed","true")
     if not LIVE and "month=2026-" in paid.value.url:
-        print("Selected fixture month", fact.get_by_role("heading").inner_text(), "budget tables", page.locator('table[aria-label="Бюджет по статьям"]').count())
         print("Fixture month table",page.locator('table[aria-label="Бюджет по статьям"]').evaluate_all("(ts)=>ts.map(t=>t.innerText.slice(0,320))"))
         october_amount = page.get_by_role("table",name="Бюджет по статьям").get_by_role("link",name="85,75",exact=True)
         october_amount.click()
@@ -1200,12 +1217,12 @@ def verify(context, width):
         expect(october.get_by_role("combobox")).to_have_value("medicine")
         nav.get_by_role("link",name="Бюджет",exact=True).click()
     select_budget_month(page, "Ноябрь")
-    expect(fact.get_by_role("heading")).to_contain_text("Ноябрь")
+    expect(page.get_by_role("button",name="Месяц Ноябрь",exact=True)).to_have_attribute("aria-pressed","true")
     if not LIVE and "month=2026-11" in paid.value.url:
         table = page.get_by_role("table",name="Бюджет по статьям")
-        expect(table.locator('th[scope="col"]').filter(has_text="Факт по банкам")).to_contain_text("Ноябрь")
+        expect(table.locator('th[scope="col"]').filter(has_text="Факт за месяц")).to_contain_text("Ноябрь")
         expect(table.get_by_text("350",exact=True).first).to_be_attached()
-        row=fact.locator("a[href*='direction=out']").first
+        row=table.get_by_role("link",name="350",exact=True).first
         expect(row).to_be_visible()
         row.click()
         expect(page.get_by_role("table",name="Операции по SMS").locator("tbody tr")).to_have_count(1)
@@ -1371,7 +1388,24 @@ def verify(context, width):
         expect(section.get_by_text("Расходы QA",exact=True)).to_be_visible()
         balance = table.locator('[data-budget-row="budget:balance"]')
         expect(balance.get_by_text("Баланс",exact=True)).to_be_visible()
-        section.get_by_title("Добавить новую категорию").click()
+        toolbar=page.get_by_role("group",name="Управление таблицей бюджета")
+        expect(table.get_by_title("Добавить новую категорию")).to_have_count(0)
+        header=table.get_by_role("separator",name="Ширина столбца «Статья»")
+        if width == 1440:
+            header.scroll_into_view_if_needed()
+            box=header.bounding_box()
+            initial=int(header.get_attribute("aria-valuenow"))
+            x,y=box["x"]+box["width"]/2,box["y"]+box["height"]/2
+            page.mouse.move(x,y)
+            page.mouse.down()
+            page.mouse.move(x+40,y,steps=4)
+            page.mouse.up()
+            expect(header).to_have_attribute("aria-valuenow",str(initial+40))
+            assert page.evaluate("JSON.parse(localStorage.getItem('wealth-budget-column-widths'))['Статья']") == initial+40
+        assert table.locator('thead th, tr[data-budget-row] td').evaluate_all(
+            "cells => cells.every(c => getComputedStyle(c).textAlign === 'center' && getComputedStyle(c).whiteSpace === 'nowrap')")
+        section.locator("td").nth(1).click()
+        toolbar.get_by_role("button",name="Добавить новую категорию").click()
         expect(table.locator('[data-budget-row="expenses"] + tr input')).to_be_focused()
         table.get_by_label("Название новой категории").fill(category_name)
         with page.expect_response(lambda r:r.request.method=="POST" and r.url.endswith("/sms/categories")) as created:
@@ -1380,7 +1414,8 @@ def verify(context, width):
         line_id = created.value.json()["id"]
         row = table.locator(f'[data-budget-row="{line_id}"]')
         expect(row).to_have_count(1)
-        row.get_by_title("Добавить подкатегорию").click()
+        row.locator("td").first.click()
+        toolbar.get_by_role("button",name="Добавить подкатегорию").click()
         expect(table.locator(f'[data-budget-row="{line_id}"] + tr input')).to_be_focused()
         table.get_by_label("Название новой категории").fill("Дочерняя " + category_name)
         with page.expect_response(lambda r:r.request.method=="POST" and r.url.endswith("/sms/categories")) as child:
@@ -1412,7 +1447,8 @@ def verify(context, width):
         expect(op).to_have_value(line_id)
         event_id = op.locator("xpath=ancestor::tr").get_attribute("data-event-id")
         nav.get_by_role("link",name="Бюджет",exact=True).click()
-        row.get_by_role("button",name=f"Удалить категорию «{renamed}»").click()
+        row.locator("td").first.click()
+        toolbar.get_by_role("button",name="Удалить выбранную категорию").click()
         with page.expect_response(lambda r:r.request.method=="DELETE" and r.url.endswith("/categories/"+line_id)) as removed:
             table.get_by_role("button",name="Удалить",exact=True).click()
         assert removed.value.ok

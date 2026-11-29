@@ -599,6 +599,26 @@ def balances():
                     kind = "deposit" if row["amount"] > 0 else "withdrawal"
                 row["kind"] = kind
                 source["roi_flows"].append(row)
+        # Budget funding crosses the brokerage boundary. Trades, including cash
+        # transfers between brokerage accounts, never reach the personal budget.
+        external_types = [kind for kind, flow in ROI_FLOW_KINDS.items() if flow in ("deposit", "withdrawal")]
+        cash = cur.execute("""SELECT 'broker:'||m.account_id AS id,
+                to_char(m.occurred_at AT TIME ZONE 'Europe/Moscow','YYYY-MM') AS month,
+                m.operation_type, CASE WHEN count(*)=count(amount_rub) THEN sum(abs(amount_rub)) END AS total
+            FROM (SELECT m.*, CASE WHEN lower(m.currency)='rub' THEN m.amount
+                      ELSE m.amount*(fx.rates->>upper(m.currency))::numeric END AS amount_rub
+                  FROM tinvest_movements m LEFT JOIN wealth_historical_fx fx
+                    ON fx.requested_day=(m.occurred_at AT TIME ZONE 'Europe/Moscow')::date
+                  WHERE m.user_id=%s AND m.occurred_at<=now() AND m.operation_type=ANY(%s)) m
+            GROUP BY id,month,m.operation_type""", (owner,external_types))
+        for row in cash:
+            source = by_id.get(row["id"])
+            if source is None:
+                continue
+            month = source.setdefault("budget_cash", {}).setdefault(row["month"], {})
+            key = ROI_FLOW_KINDS[row["operation_type"]]
+            previous = month.get(key, 0)
+            month[key] = previous + row["total"] if previous is not None and row["total"] is not None else None
         payouts = cur.execute("""SELECT 'broker:'||account_id AS id,
               to_char(occurred_at AT TIME ZONE 'Europe/Moscow','YYYY-MM') AS month,
               instrument_key,ticker,lower(currency) AS currency,amount,

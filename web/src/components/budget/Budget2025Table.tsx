@@ -1,7 +1,7 @@
 import { useDirectorValues } from "../../services/directorValues";
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useEffect, useRef, useMemo, useState } from "react";
 import { Check, Plus, Trash2, X } from "lucide-react";
-import { BUDGET_MONTHS } from "../../data/budget2025";
+import { BUDGET_MONTHS, type BudgetTableRow } from "../../data/budget2025";
 import { useBudget } from "../../context/BudgetContext";
 import { deleteBudgetCategory, saveBudgetCategory } from "../../services/budgetCatalog";
 import { getCurrentBudgetContext } from "../../utils/budgetMonth";
@@ -26,14 +26,16 @@ function formatCell(value: number | null): string {
 import { bankFactLines, operationHistoryUrl } from "./bankFactLines";
 import { budgetMonthKey, useOperationFact } from "./useOperationFact";
 
-export function Budget2025Table() {
+import { useBudgetColumns } from "./BudgetColumns";
+
+export function Budget2025Table({rows, fact}:{rows:BudgetTableRow[]; fact:ReturnType<typeof useOperationFact>}) {
   const {
     catalog, years,
     selectedYear,
     setSelectedYear,
     selectedMonthIndex,
     setSelectedMonthIndex,
-    rows,
+    rows: planRows,
 
     renameBudgetRow,
     catalogStatus,
@@ -42,9 +44,22 @@ export function Budget2025Table() {
   const [parent,setParent] = useState<string|null>(null);
   const [title,setTitle] = useState("");
   const [deleting,setDeleting] = useState<string|null>(null);
+  const confirmation = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (deleting) confirmation.current?.focus(); },[deleting]);
   const [saving,setSaving] = useState(false);
   const [error,setError] = useState("");
   const sectionFor = (id:string) => rows.slice(0,rows.findIndex(r=>r.id===id)+1).reverse().find(r=>r.kind==="section")?.id;
+
+  const [selectedId, setSelectedId] = useState<string|null>(null);
+  const selected = rows.find(r => r.id === selectedId);
+  const columns = useBudgetColumns();
+  const canAdd = selected && !selected.id.startsWith("portfolio:") && rowCanHaveSubLines(selected) && ["income","expenses"].includes(sectionFor(selected.id) ?? "");
+  const canDelete = selected && !selected.id.startsWith("portfolio:") && selected.kind !== "section" && !["inc-unmapped","exp-unmapped","plan-inc-unmapped","plan-exp-unmapped"].includes(selected.id);
+  const addLabel = selected?.kind === "section" ? "Добавить новую категорию" : "Добавить подкатегорию";
+  function select(id:string) {
+    if (saving || id === selectedId) return;
+    setSelectedId(id); setParent(null); setDeleting(null); setError("");
+  }
 
   const currentCtx = getCurrentBudgetContext();
   const isCurrentFiscalYear = currentCtx !== null && currentCtx.fiscalYear === selectedYear;
@@ -52,13 +67,12 @@ export function Budget2025Table() {
   const monthKey=budgetMonthKey(selectedYear,selectedMonthIndex);
   const hasDirectorPlan = useDirectorValues().some(v=>v.scope==="budget" && v.metric==="plan" && v.month===monthKey);
   const monthDonuts = useMemo(
-    () => buildBudgetMonthDonutDataForContext(selectedYear, selectedMonthIndex, rows, hasDirectorPlan),
-    [selectedYear, selectedMonthIndex, rows, hasDirectorPlan],
+    () => buildBudgetMonthDonutDataForContext(selectedYear, selectedMonthIndex, planRows, hasDirectorPlan),
+    [selectedYear, selectedMonthIndex, planRows, hasDirectorPlan],
   );
-  const fact=useOperationFact(monthKey);
   const adjusted = fact.rows?.some(r=>r.director);
-  const factTitle = adjusted ? "Факт со сверкой" : "Факт по банкам";
-  const useBank=monthKey>="2026-11" || !!adjusted;
+  const factTitle = adjusted ? "Факт со сверкой" : "Факт за месяц";
+  const useBank=monthKey>="2026-11" || !!adjusted || !!fact.rows?.some(row => row.portfolio);
   const hasFactColumn = useBank || Boolean(fact.rows?.length);
   const categoryFact = bankFactLines(rows, fact.rows ?? []);
   const bankSlices=(incoming:boolean)=>(fact.rows??[]).filter(r=>r.incoming===incoming).map((r,i)=>({name:r.name,value:r.kopecks/100,color:["#22d3ee","#4ade80","#a78bfa","#fbbf24","#fb7185"][i%5]!}));
@@ -77,7 +91,7 @@ export function Budget2025Table() {
   const handleMonthClick = (index: number) => {
     setSelectedMonthIndex(index);
     if (isCurrentFiscalYear && currentCtx && index === currentCtx.monthIndex) {
-      ensurePlanSnapshot(selectedYear, index, rows);
+      ensurePlanSnapshot(selectedYear, index, planRows);
     }
   };
 
@@ -85,6 +99,7 @@ export function Budget2025Table() {
   const maxBudgetYear = Math.max(...years);
 
   const handleYearChange = (year: number) => {
+    setSelectedId(null); setParent(null); setDeleting(null);
     setSelectedYear(year);
     const ctx = getCurrentBudgetContext();
     if (ctx && ctx.fiscalYear === year) {
@@ -94,35 +109,51 @@ export function Budget2025Table() {
     }
   };
 
+  const keys = ["Статья", ...(hasFactColumn ? ["Факт"] : []), ...BUDGET_MONTHS];
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <p className="text-xs text-slate-500">
-          Двойной клик по названию — переименовать. «+» добавляет категорию или подкатегорию. Суммы в рублях.
+          Выбери строку для добавления или удаления. Двойной клик по названию — переименовать. Суммы в рублях.
         </p>
         <label className="flex items-center gap-2 text-sm text-slate-300 lg:hidden">Месяц бюджета
           <select value={selectedMonthIndex} onChange={event => handleMonthClick(Number(event.target.value))} className="rounded-lg border border-slate-700 bg-slate-950 p-2">
             {BUDGET_MONTHS.map((month, index) => <option key={month} value={index}>{month}</option>)}
           </select>
         </label>
+        <div className="ml-auto flex items-center gap-2" role="group" aria-label="Управление таблицей бюджета">
+          <button type="button" title={addLabel} aria-label={addLabel} disabled={!canAdd || saving || !!catalogStatus}
+            className="rounded-lg border border-slate-700 p-2 text-cyan-300 disabled:opacity-30"
+            onClick={() => {
+              if (!selected) return;
+              setParent(selected.id); setDeleting(null); setTitle(""); setError("");
+              setCollapsed(prev => { const next=new Set(prev); next.delete(selected.id); return next; });
+            }}><Plus size={18}/></button>
+          <button type="button" title="Удалить категорию" aria-label="Удалить выбранную категорию" disabled={!canDelete || saving || !!catalogStatus}
+            className="rounded-lg border border-slate-700 p-2 text-rose-300 disabled:opacity-30"
+            onClick={() => { setParent(null); setDeleting(selectedId); setError(""); }}><Trash2 size={18}/></button>
         <YearStepper
           year={selectedYear}
           onYearChange={handleYearChange}
           minYear={minBudgetYear}
           maxYear={maxBudgetYear}
         />
+        </div>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-12">
         <DragScrollArea className="min-w-0 lg:col-span-8">
-          <table role="table" aria-label="Бюджет по статьям" className="w-full min-w-[900px] border-collapse text-sm">
+          <table role="table" aria-label="Бюджет по статьям" data-no-drag-scroll className="budget-grid table-fixed border-collapse whitespace-nowrap text-center text-sm"
+            style={{width:keys.reduce((sum,k) => sum+columns.width(k),0)}}>
+            <colgroup>{keys.map(key => <col key={key} style={{width:columns.width(key)}}/>)}</colgroup>
             <thead>
               <tr className="border-b border-slate-800">
-                <th className="lg:sticky lg:left-0 z-10 bg-slate-950 px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">
-                  Статья
+                <th className="relative lg:sticky lg:left-0 z-10 bg-slate-950 px-3 py-2 text-center text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Статья{columns.handle("Статья")}
                 </th>
-                {hasFactColumn && <th scope="col" aria-label={`${factTitle} · ${BUDGET_MONTHS[selectedMonthIndex]}`} className="min-w-28 px-2 text-right text-xs text-cyan-200">
-                  {factTitle} · {BUDGET_MONTHS[selectedMonthIndex]}
+                {hasFactColumn && <th scope="col" aria-label={`${factTitle} · ${BUDGET_MONTHS[selectedMonthIndex]}`} className="relative px-2 text-center text-xs text-cyan-200">
+                  {factTitle} · {BUDGET_MONTHS[selectedMonthIndex]}{columns.handle("Факт")}
                 </th>}
                 {BUDGET_MONTHS.map((month, index) => {
                   const isCurrent =
@@ -130,7 +161,7 @@ export function Budget2025Table() {
                     currentCtx?.monthIndex === index;
                   const selected = index === selectedMonthIndex;
                   return (
-                    <th key={month} className="px-1 py-2 text-center">
+                    <th key={month} className="relative px-1 py-2 text-center">
                       <button
                         type="button"
                         onClick={() => handleMonthClick(index)}
@@ -145,7 +176,7 @@ export function Budget2025Table() {
                         aria-label={`Месяц ${month}`}
                       >
                         {month}
-                      </button>
+                      </button>{columns.handle(month)}
                     </th>
                   );
                 })}
@@ -156,7 +187,6 @@ export function Budget2025Table() {
                 if (!isBudgetRowVisible(rows, rowIndex, collapsed)) return null;
                 const isBalance = row.id === BALANCE_ROW_ID;
                 const collapsible = !isBalance && isBudgetRowCollapsible(row);
-                const addLabel = row.kind === "section" ? "Добавить новую категорию" : "Добавить подкатегорию";
                 const flow = sectionFor(row.id) === "income" ? "income" : "expense";
                 const fallbackId = flow === "income" ? "inc-unmapped" : "exp-unmapped";
                 const fallbackTitle = catalog.find(c => c.id === fallbackId)?.title ?? (flow === "income" ? "Неразмеченный доход" : "Неразмеченный расход");
@@ -171,7 +201,9 @@ export function Budget2025Table() {
 
                 return (
                   <Fragment key={row.id}>
-                  <tr data-budget-row={row.id}
+                  <tr data-budget-row={row.id} data-selected={selectedId === row.id} tabIndex={0}
+                    onFocus={() => select(row.id)} onClick={() => select(row.id)}
+                    onKeyDown={e => { if (e.target === e.currentTarget && (e.key === " " || e.key === "Enter")) {e.preventDefault(); select(row.id);} }}
                     className={`border-b border-slate-800/40 ${
                       row.highlight ? "bg-cyan-500/5" : ""
                     }`}
@@ -181,7 +213,7 @@ export function Budget2025Table() {
                         className={`lg:sticky lg:left-0 z-10 cursor-text bg-slate-950 px-3 py-1.5 ${
                         row.highlight ? "bg-cyan-500/5" : ""
                       }`}
-                      style={{ paddingLeft: `${12 + row.indent * 16}px` }}
+                      title={row.label}
                     >
                       <span className="inline-flex items-center gap-1">
                         {collapsible ? (
@@ -198,7 +230,7 @@ export function Budget2025Table() {
                           <span className="inline-block w-4" />
                         )}
 
-                        <EditableBudgetLabel
+                        {row.id.startsWith("portfolio:") ? <span className={labelClassName} title={row.id.startsWith("portfolio:in:") ? "Выведенная прибыль за месяц, ₽" : "Пополнения портфеля за месяц, ₽"}>{row.label}</span> : <EditableBudgetLabel
                           row={row}
                           className={labelClassName}
                           onRename={async (id, label) => {
@@ -206,36 +238,11 @@ export function Budget2025Table() {
                             if (linked) await saveBudgetCategory(label, linked.flow, id, true);
                             else renameBudgetRow(id, label);
                           }}
-                        />
-                        {rowCanHaveSubLines(row) && ["income","expenses"].includes(sectionFor(row.id) ?? "") && (
-                          <button
-                            type="button"
-                            title={addLabel}
-                            disabled={saving}
-                            onClick={() => {
-                              setDeleting(null); setParent(row.id); setTitle(""); setError("");
-                              setCollapsed(previous => { const next = new Set(previous); next.delete(row.id); return next; });
-                            }}
-                            className="ml-1 rounded p-0.5 text-slate-600 hover:text-cyan-400"
-                          >
-                            <Plus className="h-3.5 w-3.5" />
-                          </button>
-                        )}
-                        {row.kind !== "section" && !["inc-unmapped","exp-unmapped","plan-inc-unmapped","plan-exp-unmapped"].includes(row.id) && (
-                          <button
-                            type="button"
-                            title="Удалить категорию" aria-label={"Удалить категорию «" + row.label + "»"}
-                            disabled={saving || !!catalogStatus}
-                            onClick={() => { setParent(null); setDeleting(row.id); setError(""); }}
-                            className="ml-0.5 inline-flex min-h-8 min-w-8 items-center justify-center rounded text-slate-400 hover:bg-rose-950 hover:text-rose-300"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        )}
+                        />}
                       </span>
                     </td>
-                    {hasFactColumn && <td className="px-2 py-1 text-right tabular-nums text-cyan-200">
-                      {isBalance ? (fact.rows ? formatCell(fact.income - fact.expense) : "—") : directFact && !directFact.director && categoryFact.totals.get(row.id) === directFact.kopecks ?
+                    {hasFactColumn && <td className="px-2 py-1 text-center tabular-nums text-cyan-200">
+                      {isBalance ? (fact.rows ? formatCell(fact.income - fact.expense) : "—") : row.id.startsWith("portfolio:") ? formatCell(row.months[selectedMonthIndex] ?? null) : directFact && !directFact.director && categoryFact.totals.get(row.id) === directFact.kopecks ?
                         <a className="underline" href={operationHistoryUrl(monthKey, directFact.incoming, directFact.category)}>
                           {(directFact.kopecks / 100).toLocaleString("ru-RU")}</a> :
                         categoryFact.totals.has(row.id) ? (categoryFact.totals.get(row.id)! / 100).toLocaleString("ru-RU") : "—"}
@@ -243,17 +250,17 @@ export function Budget2025Table() {
                     {row.months.map((value, monthIndex) => (
                       <td
                         key={monthIndex}
-                        className="px-2 py-1 text-right font-mono tabular-nums text-slate-300"
+                        className="px-2 py-1 text-center font-mono tabular-nums text-slate-300"
                       >
                         {formatCell(value)}
                       </td>
                     ))}
                   </tr>
                   {deleting === row.id && <tr><td colSpan={1 + BUDGET_MONTHS.length + Number(hasFactColumn)} className="bg-slate-950 p-3">
-                    <div className="max-w-xs space-y-2 text-sm">
+                    <div className="sticky left-0 max-w-xs whitespace-normal space-y-2 text-sm">
                       <p>Удалить «{row.label}»{rows[rowIndex+1] && rows[rowIndex+1]!.indent > row.indent ? " с подкатегориями" : ""}?
                         {" "}Операции и суммы перейдут в «{fallbackTitle}».</p>
-                      <button type="button" disabled={saving} className="rounded bg-rose-950 px-3 py-1.5 text-rose-200" onClick={async () => {
+                      <button type="button" ref={confirmation} disabled={saving} className="rounded bg-rose-950 px-3 py-1.5 text-rose-200" onClick={async () => {
                         if (saving) return;
                         setSaving(true); setError("");
                         try {
@@ -300,7 +307,7 @@ export function Budget2025Table() {
                     {entry.name} · {entry.incoming ? "доход" : "расход"}
                   </a>
                 </td>
-                <td className="px-2 text-right tabular-nums"><a className="underline" href={operationHistoryUrl(monthKey, entry.incoming, entry.category)}>
+                <td className="px-2 text-center tabular-nums"><a className="underline" href={operationHistoryUrl(monthKey, entry.incoming, entry.category)}>
                   {(entry.kopecks / 100).toLocaleString("ru-RU")}</a></td>
                 <td colSpan={12}></td>
               </tr>)}
@@ -312,7 +319,7 @@ export function Budget2025Table() {
           <PlanFactDonut
             title={`Доходы · ${BUDGET_MONTHS[selectedMonthIndex]}`}
             planLabel="План"
-            factLabel={adjusted?"Факт · сверено директором":useBank?"Факт · SMS":"Факт"}
+            factLabel={adjusted?"Факт · сверено директором":useBank?"Факт":"Факт"}
             planTotal={monthDonuts.income.planTotal}
             factTotal={useBank?fact.income:monthDonuts.income.factTotal}
             planSlices={toDonutSlices(monthDonuts.income.slices, "plan")}
@@ -324,7 +331,7 @@ export function Budget2025Table() {
           <PlanFactDonut
             title={`Расходы · ${BUDGET_MONTHS[selectedMonthIndex]}`}
             planLabel="План"
-            factLabel={adjusted?"Факт · сверено директором":useBank?"Факт · SMS":"Факт"}
+            factLabel={adjusted?"Факт · сверено директором":useBank?"Факт":"Факт"}
             planTotal={monthDonuts.expense.planTotal}
             factTotal={useBank?fact.expense:monthDonuts.expense.factTotal}
             planSlices={toDonutSlices(monthDonuts.expense.slices, "plan")}
