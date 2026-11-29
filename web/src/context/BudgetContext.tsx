@@ -23,12 +23,11 @@ import { useAppRestore } from "./AppRestoreContext";
 import {
   addLineUnderRow,
   addSubLineUnderRow,
-  removeBudgetRow,
   renameBudgetRow,
 } from "../utils/budgetRowOps";
 import { recalculateBudgetRollups } from "../utils/budgetRollups";
 
-import { applyCatalog, catalogEndpoint, watchFinanceChanges, type BudgetCategory } from "../services/budgetCatalog";
+import { budgetLayout, type DeletedCategories, catalogEndpoint, watchFinanceChanges, type BudgetCategory } from "../services/budgetCatalog";
 
 const STORAGE_KEY = "finance-budget-store";
 const UPCOMING_KEY = "finance-budget-upcoming";
@@ -107,7 +106,6 @@ interface BudgetContextValue {
   addBudgetLine: (parentRowId: string, label?: string) => void;
   addBudgetSubLine: (parentRowId: string, label?: string) => void;
   renameBudgetRow: (rowId: string, label: string) => void;
-  removeBudgetRowById: (rowId: string) => void;
   upcoming: ScheduledTransaction[];
   updateUpcoming: (items: ScheduledTransaction[]) => void;
   addUpcoming: () => void;
@@ -119,6 +117,7 @@ const BudgetContext = createContext<BudgetContextValue | null>(null);
 export function BudgetProvider({ children }: { children: ReactNode }) {
   const [rawStore, setStore] = useState<BudgetStore>(loadStore);
   const [catalog, setCatalog] = useState<BudgetCategory[]>([]);
+  const [deleted, setDeleted] = useState<DeletedCategories>({});
   const [catalogStatus, setCatalogStatus] = useState("Загрузка категорий…");
   useEffect(() => {
     let current: AbortController;
@@ -132,6 +131,7 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
         if (!request.signal.aborted) {
           const overrides = new Set<string>(data.updated_ids);
           setCatalog((data.categories as BudgetCategory[]).map(entry => ({ ...entry, customized: overrides.has(entry.id) })));
+          setDeleted(data.deleted ?? {});
           setCatalogStatus("");
         }
       } catch { if (!request.signal.aborted) setCatalogStatus("Не удалось загрузить категории."); }
@@ -145,7 +145,7 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
     const plans = new Map(director.filter(v => v.scope === "budget" && v.metric === "plan")
       .map(v => [v.target + "/" + v.month, v.amount]));
     const rowsByYear = Object.fromEntries(Object.entries(rawStore.rowsByYear).map(([year, rows]) => {
-      const updated = applyCatalog(rows, catalog).map(row => ({
+      const updated = budgetLayout(rows, catalog, deleted).map(row => ({
         ...row,
         months: row.months.map((amount, i) => {
           const month = i === 11 ? (Number(year)+1) + "-01" : year + "-" + String(i+2).padStart(2,"0");
@@ -155,7 +155,7 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
       return [year, recalculateBudgetRollups(updated)];
     }));
     return {...rawStore, rowsByYear};
-  }, [rawStore, catalog, director]);
+  }, [rawStore, catalog, deleted, director]);
   const [selectedYear, setSelectedYear] = useState(() => {
     const now = new Date();
     const fiscal = now.getMonth() === 0 ? now.getFullYear() - 1 : now.getFullYear();
@@ -240,7 +240,7 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
       setStore((prev) => {
         const yearKey = String(fiscalYear);
         const raw =
-          applyCatalog(prev.rowsByYear[yearKey] ?? cloneRows(getBudgetRowsForYear(fiscalYear)), catalog);
+          budgetLayout(prev.rowsByYear[yearKey] ?? cloneRows(getBudgetRowsForYear(fiscalYear)), catalog, deleted);
         const next = recalculateBudgetRollups(
           raw.map((r) => {
             if (r.id !== rowId) return r;
@@ -256,7 +256,7 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
         };
       });
     },
-    [catalog],
+    [catalog, deleted],
   );
 
   const updateNote = useCallback(
@@ -293,19 +293,6 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
     [selectedYear, updateRows],
   );
 
-  const removeBudgetRowById = useCallback(
-    (rowId: string) => {
-      try {
-        const raw =
-          store.rowsByYear[String(selectedYear)] ?? cloneRows(getBudgetRowsForYear(selectedYear));
-        updateRows(selectedYear, removeBudgetRow(raw, rowId));
-      } catch (e) {
-        window.alert(e instanceof Error ? e.message : "Не удалось удалить строку");
-      }
-    },
-    [store.rowsByYear, selectedYear, updateRows],
-  );
-
   const addBudgetLine = useCallback(
     (parentRowId: string, label = "Новая строка") => {
       const raw =
@@ -330,11 +317,11 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
         const key = String(selectedYear);
         const original = previous.rowsByYear[key] ?? getBudgetRowsForYear(selectedYear);
         const raw = original.some(row => row.id === rowId) ? original :
-          recalculateBudgetRollups(applyCatalog(original, catalog));
+          recalculateBudgetRollups(budgetLayout(original, catalog, deleted));
         return { ...previous, rowsByYear: { ...previous.rowsByYear, [key]: renameBudgetRow(raw, rowId, label) } };
       });
     },
-    [selectedYear, catalog],
+    [selectedYear, catalog, deleted],
   );
 
   const addYear = useCallback((year: number) => {
@@ -394,7 +381,6 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
       addBudgetLine,
       addBudgetSubLine,
       renameBudgetRow: renameBudgetRowById,
-      removeBudgetRowById,
       upcoming,
       updateUpcoming,
       addUpcoming,
@@ -415,7 +401,6 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
       addBudgetLine,
       addBudgetSubLine,
       renameBudgetRowById,
-      removeBudgetRowById,
       upcoming,
       updateUpcoming,
       addUpcoming,

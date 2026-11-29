@@ -176,8 +176,7 @@ def upsert_mapping(
     if not raw_bank_category:
         raise ValueError("Пустая категория банка")
     flow = sms_flow(raw_bank_category)
-    if flow:
-        lock_classification(conn, user_id)
+    lock_classification(conn, user_id)
     if internal_budget_line_id is not None:
         target = owner_budget_categories(conn, user_id).get(internal_budget_line_id)
         if target is None:

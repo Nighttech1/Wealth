@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { BudgetTableRow } from "../data/budget2025";
-import { applyCatalog, type BudgetCategory } from "./budgetCatalog";
+import { applyCatalog, budgetLayout, type BudgetCategory } from "./budgetCatalog";
 
 const row = (id:string,label:string,indent:number,kind:BudgetTableRow["kind"]):BudgetTableRow => ({
   id,label,indent,kind,months:Array(12).fill(null),
@@ -16,4 +16,18 @@ it("restores a child once under its saved parent, including already-persisted du
   const saved=applyCatalog([root,parent,child,row("server","Для дома",1,"line")],[custom]);
   expect(saved.map(r=>r.id)).toEqual(["expenses","food","server"]);
   expect(saved[2]!.months[0]).toBe(25);
+});
+
+it("переносит план удалённой группы один раз при повторной загрузке старого бюджета", () => {
+  const expense=row("expenses","Расходы",0,"section");
+  const parent=row("old","Развлечения",1,"group");
+  const child=row("child","Кино",2,"line");
+  const fallback=row("exp-unmapped","Неразмеченный расход",1,"line");
+  parent.months[1]=250; child.months[1]=250; fallback.months[1]=50;
+  const catalog:BudgetCategory[]=[{id:fallback.id,title:fallback.label,flow:"expense"}];
+  const deleted={old:"expense",child:"expense"} as const;
+  const output=budgetLayout([expense,parent,child,fallback],catalog,deleted);
+  expect(output.map(x=>x.id)).toEqual([expense.id,fallback.id]);
+  expect(output[1]!.months[1]).toBe(300);
+  expect(budgetLayout(output,catalog,deleted)).toEqual(output);
 });

@@ -72,4 +72,6 @@ def owner_budget_categories(conn, owner) -> dict[str, dict[str, str]]:
         catalog[line_id] = {"id": line_id, "title": title, "flow": flow}
         if parent_id:
             catalog[line_id]["parent_id"] = parent_id
+    for (deleted,) in conn.execute("SELECT line_id FROM deleted_budget_categories WHERE user_id=%s", (owner,)):
+        catalog.pop(deleted, None)
     return catalog

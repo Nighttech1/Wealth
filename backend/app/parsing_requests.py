@@ -8,6 +8,7 @@ from psycopg import Connection
 from psycopg.rows import dict_row
 from pydantic import BaseModel, Field
 
+from app.director.sms_sources import lock_classification
 from app.bank_constants import BANK_KEY_VTB
 from app.bank_category_mapping import ensure_unmapped_row, get_mapping
 from app.budget_categories_catalog import owner_budget_categories
@@ -167,6 +168,7 @@ def create_request_from_transactions(
     transactions: list[TransactionModel],
     raw_items: list[dict],
 ) -> UUID:
+    lock_classification(conn, user_id)
     counts = {"total": 0, "new": 0, "duplicate": 0, "skipped": 0}
     request_row = conn.execute(
         """
@@ -374,6 +376,7 @@ def get_request_detail(
 def approve_request(
     conn: Connection, user_id: UUID, request_id: UUID
 ) -> tuple[ParsingRequestOut | None, list[BudgetCellChangeOut]]:
+    lock_classification(conn, user_id)
     conn.execute("SELECT id FROM public.parsing_requests WHERE user_id=%s AND id=%s FOR UPDATE",
                  (user_id, request_id))
     detail = get_request_detail(conn, user_id, request_id)

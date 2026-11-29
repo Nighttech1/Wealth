@@ -12,6 +12,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationInfo
 
 from app.budget_categories_catalog import BudgetFlow, owner_budget_categories
 from app.director import sms_sources as sources
+from app.director.budget_category_deletion import delete_categories
 from app.director.history import Direction, Offset, Search, Sort, history_window, order_by, where
 from app.db import db_connection
 from app.user_context import get_or_create_default_user_id
@@ -118,6 +119,8 @@ def receive(body: Event, authorization: str = Header(default="")):
         if not own:
             label = get_budget_category_title(fallback) if fallback else None
             raw = "SMS · " + (label or (f"MCC {body.mcc}" if body.mcc else None) or body.bank_label or ("Прочие поступления" if body.kopecks > 0 else "Прочие списания"))
+            if fallback and fallback not in owner_budget_categories(conn, owner):
+                fallback = "inc-unmapped" if body.kopecks > 0 else "exp-unmapped"
             conn.execute("""INSERT INTO bank_category_mapping(user_id,bank_key,raw_bank_category,internal_budget_line_id)
                 VALUES (%s,%s,%s,%s) ON CONFLICT(user_id,bank_key,raw_bank_category) DO NOTHING""",
                 (owner, body.bank, raw, fallback))
@@ -186,6 +189,7 @@ def categories():
     with db_connection() as conn:
         return {
             "categories": list(owner_budget_categories(conn, owner).values()),
+            "deleted": dict(conn.execute("SELECT line_id,flow FROM deleted_budget_categories WHERE user_id=%s",(owner,)).fetchall()),
             "updated_ids": [row[0] for row in conn.execute(
                 "SELECT line_id FROM public.owner_budget_categories WHERE user_id=%s", (owner,)
             ).fetchall()],
@@ -195,6 +199,7 @@ def categories():
 def save_category(line_id: str, title: str, new_flow: BudgetFlow | None, parent_id: str | None = None):
     owner = get_or_create_default_user_id()
     with db_connection() as conn:
+        sources.lock_classification(conn, owner)
         # Serialize catalog changes per owner, including collisions with built-in labels.
         conn.execute("SELECT id FROM public.users WHERE id=%s FOR UPDATE", (owner,))
         catalog = owner_budget_categories(conn, owner)
@@ -203,6 +208,9 @@ def save_category(line_id: str, title: str, new_flow: BudgetFlow | None, parent_
                 raise HTTPException(404, "Статья не найдена")
             flow = catalog[line_id]["flow"]
         else:
+            if conn.execute("SELECT 1 FROM deleted_budget_categories WHERE user_id=%s AND line_id=ANY(%s)",
+                            (owner, [key for key in (line_id, parent_id) if key])).fetchone():
+                raise HTTPException(409, "Категория была удалена. Обнови таблицу.")
             if line_id in catalog:
                 raise HTTPException(409, "Такой идентификатор уже используется")
             if line_id in {"income", "expenses", "own-transfer", "uncategorized", "rent", "environment"} or line_id.endswith("-gr") or line_id.startswith("group-"):
@@ -227,6 +235,18 @@ def create_category(body: CategoryCreate):
 @router.put("/categories/{line_id}")
 def rename_category(line_id: str, body: CategoryTitle):
     return save_category(line_id, body.title, None)
+
+
+class CategoryDeletion(BaseModel):
+    flow: BudgetFlow
+    descendants: list[Annotated[str, Field(min_length=1, max_length=120)]] = Field(default_factory=list, max_length=2000)
+
+
+@router.delete("/categories/{line_id}")
+def remove_category(line_id: str, body: CategoryDeletion):
+    owner = get_or_create_default_user_id()
+    with db_connection() as conn:
+        return delete_categories(conn, owner, line_id, body.flow, body.descendants)
 
 
 @router.put("/events/{event_id}/category")

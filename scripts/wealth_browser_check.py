@@ -1409,6 +1409,17 @@ def verify(context, width):
         amount.click()
         expect(page.get_by_role("table",name="Операции по SMS").locator("tbody tr")).to_have_count(1)
         expect(op).to_have_value(line_id)
+        event_id = op.locator("xpath=ancestor::tr").get_attribute("data-event-id")
+        nav.get_by_role("link",name="Бюджет",exact=True).click()
+        row.get_by_role("button",name=f"Удалить категорию «{renamed}»").click()
+        with page.expect_response(lambda r:r.request.method=="DELETE" and r.url.endswith("/categories/"+line_id)) as removed:
+            table.get_by_role("button",name="Удалить",exact=True).click()
+        assert removed.value.ok
+        expect(row).to_have_count(0)
+        expect(table.locator(f'[data-budget-row="{child.value.json()["id"]}"]')).to_have_count(0)
+        nav.get_by_role("link",name="Операции").click()
+        op = page.locator(f'tr[data-event-id="{event_id}"] select')
+        expect(op).to_have_value("exp-unmapped")
         with page.expect_response(lambda r: r.request.method=="PUT" and r.url.endswith("/category")) as restored:
             op.select_option("food")
         assert restored.value.ok

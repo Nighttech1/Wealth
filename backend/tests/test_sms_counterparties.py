@@ -166,3 +166,36 @@ def test_concurrent_save_and_ingestion(bridge):
     rows = client.get(BASE+"/recent",auth=owner).json()["items"]
     assert len(rows)==2
     assert all(row["line_id"]=="transport" for row in rows)
+
+
+@pytest.mark.parametrize("flow,amount,default,fallback", [
+    ("expense",-35000,"food","exp-unmapped"), ("income",50000,"income-gip","inc-unmapped"),
+])
+def test_remove_used_category_tree(bridge, db_user_id, flow, amount, default, fallback):
+    from app.db import db_connection
+    client, owner, phone = bridge
+    url = BASE + "/categories"
+    child = client.post(url, auth=owner, json={"title":"Дочерняя","flow":flow,"parent_id":default}).json()["id"]
+    sms_event = event(kopecks=amount, category=default, counterparty="Север", counterparty_kind="merchant")
+    assert client.post(BASE+"/events", headers=phone, json=sms_event).is_success
+    rule = group("Север",child,direction="incoming" if amount>0 else "outgoing")
+    assert client.put(BASE+"/sources",auth=owner,json={"changes":[rule]}).is_success
+    with db_connection() as conn:
+        conn.execute("""INSERT INTO director_period_values(user_id,scope,target,month,metric,amount) VALUES
+            (%s,'budget',%s,'2026-11-01','fact',601),(%s,'budget',%s,'2026-11-01','plan',730)""",
+            (db_user_id,child,db_user_id,default))
+    for attempt in range(2):
+        response=client.request("DELETE",url+"/"+default,auth=owner,json={"flow":flow})
+        assert response.is_success, response.text
+    result=client.get(url,auth=owner).json()
+    assert default not in [x["id"] for x in result["categories"]]
+    assert result["deleted"] == {default:flow,child:flow}
+    assert client.post(BASE+"/events",headers=phone,json=sms_event).is_success
+    history=client.get(BASE+"/recent",auth=owner).json()["items"]
+    assert [(item["id"],item["line_id"],item["kopecks"]) for item in history]==[(sms_event["event_id"],fallback,amount)]
+    assert client.get(BASE+"/budget-fact?month=2026-11",auth=owner).json()["items"][0]["kopecks"]==60100
+    with db_connection() as conn:
+        assert conn.execute("SELECT target,amount FROM director_period_values WHERE user_id=%s AND metric='plan'",(db_user_id,)).fetchone()==(fallback,730)
+    assert client.request("DELETE",url+"/"+fallback,auth=owner,json={"flow":flow}).status_code==422
+    assert client.post(url, auth=owner,json={"flow":flow,"title":"Новая","parent_id":child}).status_code==409
+    assert client.post(url, auth=owner,json={"flow":flow,"title":"Дочерняя"}).is_success

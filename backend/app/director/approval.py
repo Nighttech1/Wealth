@@ -7,6 +7,7 @@ from decimal import Decimal
 from fastapi import HTTPException
 from app.director.statement import MOSCOW
 from app.db import db_connection
+from app.director.sms_sources import lock_classification
 from app.parsing_requests import approve_request, get_request_detail
 
 
@@ -49,6 +50,7 @@ def update_budget(store, change):
 
 def confirm(user, rid, code):
     with db_connection() as conn:
+        lock_classification(conn, user)
         conn.execute("SELECT id FROM public.parsing_requests WHERE user_id=%s AND id=%s FOR UPDATE", (user, rid))
         detail = get_request_detail(conn, user, rid)
         if not detail or detail.source != "director" or len(detail.items) != 1:

@@ -8,6 +8,7 @@ from fastapi import HTTPException
 
 from app.budget_categories_catalog import owner_budget_categories
 from app.db import db_connection
+from app.director.sms_sources import lock_classification
 
 SCOPES = {"бюджет": "budget", "цель": "goal", "стоимость": "value", "прибыль": "profit"}
 METRICS = {"план": "plan", "факт": "fact", "пополнение-план": "contributionPlan",
@@ -52,6 +53,7 @@ def targets(conn, owner):
 
 def command(owner, event_id, text):
     with db_connection() as conn:
+        lock_classification(conn, owner)
         choices = targets(conn, owner)
         if text.casefold() == "список":
             groups = [f"{name}: " + ", ".join(f"{v} [{k}]" for k, v in choices[scope].items())

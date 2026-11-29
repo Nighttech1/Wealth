@@ -3,7 +3,7 @@ import { Fragment, useMemo, useState } from "react";
 import { Check, Plus, Trash2, X } from "lucide-react";
 import { BUDGET_MONTHS } from "../../data/budget2025";
 import { useBudget } from "../../context/BudgetContext";
-import { saveBudgetCategory } from "../../services/budgetCatalog";
+import { deleteBudgetCategory, saveBudgetCategory } from "../../services/budgetCatalog";
 import { getCurrentBudgetContext } from "../../utils/budgetMonth";
 import { isBudgetRowCollapsible, isBudgetRowVisible } from "../../utils/budgetGrouping";
 import {
@@ -11,7 +11,7 @@ import {
   toDonutSlices,
 } from "../../utils/budgetMonthDonuts";
 import { ensurePlanSnapshot, shouldShowFactDonut } from "../../utils/budgetPlanSnapshots";
-import { rowCanHaveSubLines } from "../../utils/budgetRowOps";
+import { findLastDescendantIndex, rowCanHaveSubLines } from "../../utils/budgetRowOps";
 import { BALANCE_ROW_ID } from "../../utils/budgetRollups";
 import { DragScrollArea } from "../ui/DragScrollArea";
 import { EditableBudgetLabel } from "./EditableBudgetLabel";
@@ -36,11 +36,12 @@ export function Budget2025Table() {
     rows,
 
     renameBudgetRow,
-    removeBudgetRowById,
+    catalogStatus,
   } = useBudget();
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const [parent,setParent] = useState<string|null>(null);
   const [title,setTitle] = useState("");
+  const [deleting,setDeleting] = useState<string|null>(null);
   const [saving,setSaving] = useState(false);
   const [error,setError] = useState("");
   const sectionFor = (id:string) => rows.slice(0,rows.findIndex(r=>r.id===id)+1).reverse().find(r=>r.kind==="section")?.id;
@@ -156,6 +157,9 @@ export function Budget2025Table() {
                 const isBalance = row.id === BALANCE_ROW_ID;
                 const collapsible = !isBalance && isBudgetRowCollapsible(row);
                 const addLabel = row.kind === "section" ? "Добавить новую категорию" : "Добавить подкатегорию";
+                const flow = sectionFor(row.id) === "income" ? "income" : "expense";
+                const fallbackId = flow === "income" ? "inc-unmapped" : "exp-unmapped";
+                const fallbackTitle = catalog.find(c => c.id === fallbackId)?.title ?? (flow === "income" ? "Неразмеченный доход" : "Неразмеченный расход");
                 const isCollapsed = collapsed.has(row.id);
                 const directFact = factByCategory.get(row.id);
                 const labelClassName =
@@ -209,7 +213,7 @@ export function Budget2025Table() {
                             title={addLabel}
                             disabled={saving}
                             onClick={() => {
-                              setParent(row.id); setTitle(""); setError("");
+                              setDeleting(null); setParent(row.id); setTitle(""); setError("");
                               setCollapsed(previous => { const next = new Set(previous); next.delete(row.id); return next; });
                             }}
                             className="ml-1 rounded p-0.5 text-slate-600 hover:text-cyan-400"
@@ -217,12 +221,13 @@ export function Budget2025Table() {
                             <Plus className="h-3.5 w-3.5" />
                           </button>
                         )}
-                        {row.kind !== "section" && !catalog.some(entry => entry.id === row.id) && (
+                        {row.kind !== "section" && !["inc-unmapped","exp-unmapped","plan-inc-unmapped","plan-exp-unmapped"].includes(row.id) && (
                           <button
                             type="button"
-                            title="Удалить"
-                            onClick={() => removeBudgetRowById(row.id)}
-                            className="ml-0.5 rounded p-0.5 text-slate-600 hover:text-rose-400"
+                            title="Удалить категорию" aria-label={"Удалить категорию «" + row.label + "»"}
+                            disabled={saving || !!catalogStatus}
+                            onClick={() => { setParent(null); setDeleting(row.id); setError(""); }}
+                            className="ml-0.5 inline-flex min-h-8 min-w-8 items-center justify-center rounded text-slate-400 hover:bg-rose-950 hover:text-rose-300"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
@@ -244,6 +249,24 @@ export function Budget2025Table() {
                       </td>
                     ))}
                   </tr>
+                  {deleting === row.id && <tr><td colSpan={1 + BUDGET_MONTHS.length + Number(hasFactColumn)} className="bg-slate-950 p-3">
+                    <div className="max-w-xs space-y-2 text-sm">
+                      <p>Удалить «{row.label}»{rows[rowIndex+1] && rows[rowIndex+1]!.indent > row.indent ? " с подкатегориями" : ""}?
+                        {" "}Операции и суммы перейдут в «{fallbackTitle}».</p>
+                      <button type="button" disabled={saving} className="rounded bg-rose-950 px-3 py-1.5 text-rose-200" onClick={async () => {
+                        if (saving) return;
+                        setSaving(true); setError("");
+                        try {
+                          const end = findLastDescendantIndex(rows, rowIndex);
+                          await deleteBudgetCategory(row.id, flow, rows.slice(rowIndex+1, end+1).map(child => child.id));
+                          setDeleting(null);
+                        } catch (err) { setError(err instanceof Error ? err.message : "Не удалось удалить категорию"); }
+                        finally { setSaving(false); }
+                      }}>Удалить</button>
+                      <button type="button" disabled={saving} className="ml-2 px-3 py-1.5" onClick={() => setDeleting(null)}>Отмена</button>
+                      {error && <p role="alert" className="text-rose-300">{error}</p>}
+                    </div>
+                  </td></tr>}
                   {parent === row.id && <tr data-budget-draft={row.id} className="border-b border-cyan-900/50 bg-cyan-950/20">
                     <td data-no-drag-scroll className="bg-slate-950 py-2 pr-2 lg:sticky lg:left-0" style={{paddingLeft: 12 + (row.indent + 1) * 16}}>
                       <form className="flex items-center gap-1" onSubmit={async event => {

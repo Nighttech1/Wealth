@@ -1,3 +1,4 @@
+import { watchFinanceChanges } from "./budgetCatalog";
 import { useSyncExternalStore } from "react";
 import { goalCalendarRows } from "../utils/goalCalendarRows";
 import type { GoalHistoryRow } from "../data/mockFinancialGoals";
@@ -13,6 +14,7 @@ const listeners = new Set<() => void>();
 let values: DirectorValue[] = [];
 let timer: ReturnType<typeof setInterval> | undefined;
 let request: AbortController | undefined;
+let stopWatching: (() => void) | undefined;
 async function refresh() {
   request?.abort();
   const active = request = new AbortController();
@@ -30,15 +32,14 @@ function subscribe(notify: () => void) {
   if (listeners.size === 1) {
     void refresh();
     timer = setInterval(refresh, 45000);
-    window.addEventListener("wealth-synchronization",refresh);
-    window.addEventListener("focus", refresh);
+    stopWatching = watchFinanceChanges(refresh);
   }
   return () => {
     listeners.delete(notify);
     if (!listeners.size) {
       clearInterval(timer);
       request?.abort();
-      window.removeEventListener("wealth-synchronization",refresh); window.removeEventListener("focus", refresh);
+      stopWatching?.();
     }
   };
 }

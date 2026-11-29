@@ -37,6 +37,59 @@ export async function saveBudgetCategory(title: string, flow: BudgetCategory["fl
   return saved;
 }
 
+export type DeletedCategories = Record<string, BudgetCategory["flow"]>;
+
+export async function deleteBudgetCategory(id: string, flow: BudgetCategory["flow"], descendants: string[]) {
+  const response = await fetch(catalogEndpoint + "/" + encodeURIComponent(id), {
+    method: "DELETE", headers: {"Content-Type":"application/json"}, body: JSON.stringify({flow, descendants}),
+  });
+  if (!response.ok) {
+    const data = await response.json().catch(() => null);
+    throw Error(typeof data?.detail === "string" ? data.detail : "Не удалось удалить категорию");
+  }
+  announceFinanceChange();
+}
+
+/** Apply server deletions to each saved fiscal year, including an older device's snapshot. */
+export function budgetLayout(rows: BudgetTableRow[], catalog: BudgetCategory[], deleted: DeletedCategories) {
+  if (!Object.keys(deleted).length) return applyCatalog(rows, catalog);
+  const transfers = new Map<string, (number | null)[]>();
+  const kept: BudgetTableRow[] = [];
+  const removedLevels: number[] = [];
+  for (const row of rows) {
+    while (removedLevels.length && removedLevels[removedLevels.length - 1]! >= row.indent) removedLevels.pop();
+    const flow = deleted[row.id] ?? (row.id.startsWith("plan-") ? deleted[row.id.slice(5)] : undefined);
+    if (!flow) {
+      kept.push(removedLevels.length ? {...row, indent: row.indent - removedLevels.length} : row);
+      continue;
+    }
+    removedLevels.push(row.indent);
+    if (row.kind !== "line") continue; // Group totals are already in the children.
+    const id = flow === "income" ? "inc-unmapped" : "exp-unmapped";
+    const sums = transfers.get(id) ?? Array<number | null>(BUDGET_MONTHS.length).fill(null);
+    row.months.forEach((value, i) => { if (value != null) sums[i] = (sums[i] ?? 0) + value; });
+    transfers.set(id, sums);
+  }
+  const result = applyCatalog(kept, catalog).slice();
+  for (const [id, sums] of transfers) {
+    const index = result.findIndex(row => row.id === id);
+    if (index < 0 || !sums.some(v => v != null)) continue;
+    let target = index;
+    const base = result[index]!;
+    if (base.kind === "group") {
+      target = result.findIndex(row => row.id === "plan-" + id);
+      if (target < 0) {
+        target = index + 1;
+        result.splice(target, 0, {...base, id:"plan-"+id, label:"Основной план", kind:"line",
+          indent:base.indent+1, months:Array<number | null>(BUDGET_MONTHS.length).fill(null)});
+      }
+    }
+    const row = result[target]!;
+    result[target] = {...row, months:row.months.map((v,i) => sums[i] == null ? v : (v ?? 0) + sums[i]!)};
+  }
+  return result;
+}
+
 export function applyCatalog(rows: BudgetTableRow[], catalog: BudgetCategory[]): BudgetTableRow[] {
   if (!catalog.length) return rows;
   const entries = new Map(catalog.map(entry => [entry.id, entry]));
