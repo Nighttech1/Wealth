@@ -36,7 +36,7 @@ public class ParserTest {
     assertNull(Parser.parse("Перевод клиенту 100 RUB, комиссия 10 RUB"));
     assertNull(Parser.parse("Код 123456. Перевод клиенту 100 RUB"));
     assertEquals("не определено направление операции",Parser.inspect("Перевод СБП 100 ₽").status);
-    assertNull(Parser.parse("Вам перевели 100 ₽"));
+    assertEquals(Long.valueOf(10000),Parser.parse("Вам перевели 100 ₽"));
  }
  @Test public void vtbBookedPersonTransfer() {
     String receipt="Перевод 12500р Счет*7310\nАнна К. Баланс 8132.55р 23:43";

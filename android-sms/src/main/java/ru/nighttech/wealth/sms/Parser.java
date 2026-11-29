@@ -12,22 +12,25 @@ final class Parser {
         System.arraycopy(VTB,0,SENDERS,0,VTB.length);
         System.arraycopy(TBANK,0,SENDERS,VTB.length,TBANK.length);
     }
-    private static final Pattern CREDIT=Pattern.compile("зарплата|заработная плата|пополнени[ея]|зачислен[оаие]|поступлени[ея]|поступил[оиа]|входящий перевод|перевод от|возврат");
+    private static final Pattern PHONE = Pattern.compile("\\+7[ (.-]*[0-9]{3}[ ).-]*[0-9]{3}[ .-]*[0-9]{2}[ .-]*[0-9]{2}(?![0-9])");
+    private static final Pattern IDENTIFIED_PAYER = Pattern.compile("(?iu)(?<!\\p{L})(?:(?:отправитель|плательщик)\\s*[:=]|от\\s+\\p{L})");
+    private static final Pattern IDENTIFIED_PAYEE = Pattern.compile("(?iu)(?<!\\p{L})(?:получатель|кому)\\s*[:=]");
+    private static final Pattern CREDIT=Pattern.compile("зарплата|заработная плата|пополнени[ея]|зачислен[оаие]|поступлени[ея]|поступил[оиа]|входящий перевод|перевод от|возврат|вам (?:успешно )?перевели");
     private static final Pattern DEBIT=Pattern.compile("покупка|оплата|списани[ея]|списано|снятие|плат[её]ж|исходящий перевод|перевод по сбп на|перевод на карту");
-    private static final Pattern SENT = Pattern.compile("(?iu)\\b(?:вы (?:успешно )?перевели|перевод (?:клиенту|получателю)|отправлен перевод|перевод отправлен)\\b");
-    private static final Pattern TRANSFER = Pattern.compile("(?iu)\\bперевод\\b");
-    private static final Pattern MONEY=Pattern.compile("(?<![\\d.,])([0-9]{1,3}(?: [0-9]{3})+|[0-9]+)([.,][0-9]{2})?\\s*(?:₽|руб(?:лей|ля|ль)?\\.?|р\\.|р(?![\\p{L}0-9])|rub\\b|rur\\b)");
-    private static final Pattern IGNORE=Pattern.compile("код|пароль|подтверд|отказ|отклон|недостаточ|заявк|попытк|запрос|отмен|получател[ья] подтверд|запланирован|предстоит|ожидается|будет зачислен|будет выплачен|будет списан|не выполн|не провед|неуспеш|не прош|не соверш|не отправлен|не перевед[её]н|будет отправлен|планируете|можете (?:совершить|сделать|отправить)|otp|password|code");
-    private static final Pattern MCC = Pattern.compile("(?iu)\\b(?:mcc|мсс)(?:[-\\s]+код)?\\s*[:=#-]?\\s*(\\d{4})\\b");
+    private static final Pattern SENT = Pattern.compile("(?iu)(?<![\\p{L}\\d])(?:вы (?:успешно )?перевели|перевод (?:клиенту|получателю)|отправлен перевод|перевод отправлен)(?![\\p{L}\\d])");
+    private static final Pattern TRANSFER = Pattern.compile("(?iu)(?<![\\p{L}\\d])перевод(?![\\p{L}\\d])");
+    static final Pattern MONEY=Pattern.compile("(?iu)(?<![\\d.,])([0-9]{1,3}(?: [0-9]{3})+|[0-9]+)([.,][0-9]{2})?\\s*(?:₽|руб(?:лей|ля|ль)?\\.?|р\\.|р(?![\\p{L}0-9])|rub\\b|rur\\b)");
+    private static final Pattern IGNORE=Pattern.compile("код|пароль|подтверд|отказ|отклон|недостаточ|заявк|попытк|запрос|отмен|получател[ья] подтверд|запланирован|предстоит|ожидается|будет зачислен|будет выплачен|будет списан|не выполн|не провед|неуспеш|не прош|не соверш|не отправлен|не перевед[её]н|будет отправлен|планируете|можете (?:совершить|сделать|отправить)|если вам|как перевести|otp|password|code");
+    private static final Pattern MCC = Pattern.compile("(?iu)(?<![\\p{L}\\d])(?:mcc|мсс)(?:[-\\s]+код)?\\s*[:=#-]?\\s*(\\d{4})(?![\\p{L}\\d])");
     private static final Pattern[] LABELS = {
         Pattern.compile("(?iu)(?<![\\p{L}\\d])(?:супермаркеты?|продукты|продуктовые магазины|пят[её]рочка|pyaterochka|perekrestok|перекр[её]сток|вкусвилл|vkusvill)(?![\\p{L}\\d])"),
         Pattern.compile("(?iu)(?<![\\p{L}\\d])(?:кафе|рестораны?|fast food|фастфуд|вкусно и точка)(?![\\p{L}\\d])"),
         Pattern.compile("(?iu)(?<![\\p{L}\\d])(?:аптека|аптеки|apteka|pharmacy)(?![\\p{L}\\d])"),
         Pattern.compile("(?iu)(?<![\\p{L}\\d])(?:транспорт|яндекс[ ._-]*такси|yandex[ ._-]*taxi|мосгортранс)(?![\\p{L}\\d])"),
-        Pattern.compile("(?iu)категория\\s*[:=-]\\s*одежда\\b"),
+        Pattern.compile("(?iu)категория\\s*[:=-]\\s*одежда(?![\\p{L}\\d])"),
         Pattern.compile("(?iu)\\bбассейн\\b"),
-        Pattern.compile("(?iu)\\b(?:спортзал|world class|фитнес-клуб)\\b"),
-        Pattern.compile("(?iu)\\b(?:tele2|теле2)\\b"),
+        Pattern.compile("(?iu)(?<![\\p{L}\\d])(?:спортзал|world class|фитнес-клуб)(?![\\p{L}\\d])"),
+        Pattern.compile("(?iu)(?<![\\p{L}\\d])(?:tele2|теле2)(?![\\p{L}\\d])"),
         Pattern.compile("(?iu)\\bантикафе\\b")
     };
     private static final String[] LINES = {"food", "restaurants", "medicine", "transport", "clothes", "pool", "gym", "tele2", "anticafe"};
@@ -115,11 +118,23 @@ final class Parser {
         s=s.split("баланс|остаток|доступно|доступный лимит",2)[0];
         boolean credit=CREDIT.matcher(s).find(), debit=DEBIT.matcher(s).find();
         if(!credit && !debit) debit=vtbPayeeTransfer || SENT.matcher(s).find();
+        if(!credit && !debit && TRANSFER.matcher(s).find()) {
+            credit=IDENTIFIED_PAYER.matcher(s).find();
+            debit=IDENTIFIED_PAYEE.matcher(s).find();
+        }
         if(credit && debit) return new Result(null,"противоречивое направление операции");
+        Matcher original=MONEY.matcher(s);
+        String beforePhoneRemoval=original.find() ? original.group() : null;
+        s=PHONE.matcher(s).replaceAll(" ");
         Matcher m=MONEY.matcher(s);
         if(!m.find()) return new Result(null,"не найдена сумма операции в рублях");
+        // The established delivery ID includes the amount. Ambiguous phone digits must
+        // never produce a second booking at another amount when an old receipt is replayed.
+        if(!m.group().equals(beforePhoneRemoval)) return new Result(null,"нельзя однозначно определить сумму");
+        char sign=m.start()>0 ? s.charAt(m.start()-1) : ' ';
+        if (credit && (sign=='-' || sign=='−') || debit && sign=='+')
+            return new Result(null,"противоречивое направление операции");
         if(!credit && !debit) {
-            char sign=m.start()>0 ? s.charAt(m.start()-1) : ' ';
             if(TRANSFER.matcher(s).find() && (sign=='-' || sign=='−' || sign=='+')) {
                 credit=sign=='+';
             } else return new Result(null,"не определено направление операции");
