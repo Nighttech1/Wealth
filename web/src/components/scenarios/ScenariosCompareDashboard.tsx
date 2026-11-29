@@ -60,7 +60,7 @@ export function ScenariosCompareDashboard() {
               Прогноз
             </h1>
             <p className="mt-2 max-w-2xl text-sm text-slate-400">
-              Выбери сценарий, чтобы увидеть, как изменятся твой капитал и месячный бюджет.
+              Сравни даты покупки и условия кредита по чистому капиталу, долгу и остаткам каждого портфеля.
             </p>
           </div>
         </div>
@@ -70,7 +70,7 @@ export function ScenariosCompareDashboard() {
 
       <section className="glass-card mt-6 border border-slate-800/80 p-5 shadow-glow-sm">
         <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-400">
-          Новое сравнение
+          Ручное сравнение вклада, квартиры и автомобиля
         </h2>
         <div className="mt-3 flex flex-wrap gap-2">
           <input

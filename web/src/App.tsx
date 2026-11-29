@@ -1,7 +1,7 @@
 import { SynchronizationProvider } from "./context/SynchronizationContext";
 import { ValuationProvider } from "./context/ValuationContext";
 import { useEffect } from "react";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { TInvestPage } from "./components/TInvestPage";
 import { TransactionsPage } from "./components/TransactionsPage";
 import { AppRestoreProvider } from "./context/AppRestoreContext";
@@ -20,6 +20,10 @@ import {
   loadAutoBackupInterval,
   runAutoBackupIfDue,
 } from "./services/appBackup";
+
+function ForecastRedirect() {
+  return <Navigate to={{pathname:"/forecast", search:useLocation().search}} replace />;
+}
 
 function AutoBackupRunner() {
   useEffect(() => {
@@ -57,7 +61,7 @@ export default function App() {
             <Route path="/budget" element={<BudgetDashboard />} />
             <Route path="/parsing" element={<Navigate to="/transactions" replace />} />
             <Route path="/forecast" element={<ScenariosCompareDashboard />} />
-            <Route path="/scenarios/compare" element={<Navigate to="/forecast" replace />} />
+            <Route path="/scenarios/compare" element={<ForecastRedirect />} />
             <Route path="/scenarios/compare/:sessionId" element={<ComparisonWorkspacePage />} />
             <Route path="/settings" element={<SettingsDashboard />} />
             <Route path="*" element={<Navigate to="/" replace />} />

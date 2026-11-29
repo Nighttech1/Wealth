@@ -47,7 +47,7 @@ def asset_rows(categories, bank):
                        (normalize(i["name"]) == name or single_iis and is_iis(source) and IIS.search(i["name"]))]
             if len(matches) == 1 and sum(normalize(s["name"]) == name for s in sources) == 1:
                 used.add(matches[0])
-        result.append(dict(name=source["name"], value=str(money(source["amount"])), origin=source["origin"]))
+        result.append(dict(portfolio_id=source["id"], portfolio_name=source["name"], name=source["name"], value=str(money(source["amount"])), origin=source["origin"]))
     for c in categories:
         if c["id"] not in bank["confirmed_categories"] and (template(c) or
             (c["id"] in {"акции","облигации","фондовый_рынок_прочее"} and c["items"] and
@@ -58,9 +58,9 @@ def asset_rows(categories, bank):
             continue
         for i in c["items"]:
             if i["id"] not in used:
-                result.append(dict(name=i["name"], value=str(money(i["valueRub"])), origin="manual"))
-        if not c["items"] and c["totalRub"]:
-            result.append(dict(name=c["title"], value=str(money(c["totalRub"])), origin="manual"))
+                result.append(dict(portfolio_id="manual:"+c["id"], portfolio_name=c["title"], name=i["name"], value=str(money(i["valueRub"])), origin="manual"))
+        if not c["items"] and (c["totalRub"] or c["id"] in bank["confirmed_categories"]):
+            result.append(dict(portfolio_id="manual:"+c["id"], portfolio_name=c["title"], name=c["title"], value=str(money(c["totalRub"])), origin="manual"))
     return result
 
 
@@ -108,4 +108,4 @@ def capture(owner, day):
     for key, title in [("income","доходов"), ("expense","расходов")]:
         if key not in current:
             warnings.append(f"Нет плана {title} на стартовый месяц. Полный денежный поток и капитал пока не рассчитаны.")
-    return dict(start=day.isoformat(), assets=assets, plans=plans, warnings=warnings, version=1)
+    return dict(start=day.isoformat(), assets=assets, plans=plans, warnings=warnings, version=2)
