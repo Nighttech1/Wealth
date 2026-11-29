@@ -12,13 +12,17 @@ function lines(source:Balance, year=2026) {
   return portfolioBudgetLines(portfolioBook([],new Map(),[source]),year,"2026-11");
 }
 describe("portfolio cash in the personal budget",() => {
-  it("counts one contribution and only withdrawn profit, independently of internal trades",() => {
+  it("counts monthly profit whether it stays invested or is withdrawn, and funding only once",() => {
     const source:Balance={...account, budget_cash:{"2026-11":{deposit:20000,withdrawal:20000}},
       roi_flows:[["deposit",20000],["buy",-20000],["sell",28000],["withdrawal",-20000]].map(([kind,amount])=>({
         kind:kind as "deposit"|"buy"|"sell"|"withdrawal",at:"2026-11-20T20:00:00Z",amount,currency:"rub",ticker:"",instrument_key:null}))};
     const [inc,exp]=lines(source);
     expect([inc.months[nov],exp.months[nov]]).toEqual([8000,20000]);
-    expect(lines({...source,budget_cash:{"2026-11":{deposit:20000}}})[0].months[nov]).toBe(0);
+    // Retaining the 20,000 withdrawal in the account raises its ending value by 20,000.
+    const retained={...source,amount:128000,roi_flows:source.roi_flows!.filter(f=>f.kind!=="withdrawal"),
+      budget_cash:{"2026-11":{deposit:20000}}};
+    expect(lines(retained)[0].months[nov]).toBe(8000);
+    expect(lines({...retained,amount:117000})[0].months[nov]).toBe(-3000);
     expect(lines({...source,budget_cash:{"2026-11":{deposit:null}}})[1].months[nov]).toBeNull();
   });
   it("places both rows before their fallback and does not count future months",() => {

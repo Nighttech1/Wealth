@@ -317,12 +317,21 @@ def verify_asset_tables(page, width):
         expect(eur.locator('[data-column="valueRub"]')).to_have_text("220")
         expect(eur.locator('[data-column="priceGain"]')).to_have_text("—")
 
+        # A retained 8,000 RUB gain and a 20,000 RUB contribution are distinct budget flows.
+        account.update(amount=128000, budget_cash={"2026-11":{"deposit":20000}}, roi_flows=[{
+            "at":"2026-11-20T10:00:00Z","kind":"deposit","amount":20000,"currency":"rub","ticker":"","instrument_key":None}])
+        account["month_ends"]={"2026-10":{"amount":100000,"positions":[],"observed_at":"2026-10-31T20:00:00Z"}}
+        account["observed_at"]="2026-11-27T12:00:00+03:00"
+        tab.route("**/api/v1/director/tinvest/balances",lambda route:route.fulfill(json=data))
         tab.get_by_role("button",name="Добавить портфель").click()
         dialog=tab.get_by_role("dialog")
         dialog.get_by_label("Название",exact=True).fill("Резерв QA")
         dialog.get_by_role("button",name="Создать").click()
         tab.get_by_role("link",name="Бюджет",exact=True).first.click()
         budget=tab.get_by_role("table",name="Бюджет по статьям")
+        select_budget_month(tab,"Ноябрь")
+        expect(budget.locator('tr[data-budget-row="portfolio:in:broker:qa-car"] td').nth(1)).to_have_text(re.compile(r"^8\s000$"))
+        expect(budget.locator('tr[data-budget-row="portfolio:out:broker:qa-car"] td').nth(1)).to_have_text(re.compile(r"^20\s000$"))
         for direction, fallback in [("in","inc-unmapped"),("out","exp-unmapped")]:
             lines=budget.locator(f'tr[data-budget-row^="portfolio:{direction}:"]')
             expect(lines.filter(has_text="Резерв QA")).to_have_count(1)

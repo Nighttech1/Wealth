@@ -230,7 +230,7 @@ export function Budget2025Table({rows, fact}:{rows:BudgetTableRow[]; fact:Return
                           <span className="inline-block w-4" />
                         )}
 
-                        {row.id.startsWith("portfolio:") ? <span className={labelClassName} title={row.id.startsWith("portfolio:in:") ? "Выведенная прибыль за месяц, ₽" : "Пополнения портфеля за месяц, ₽"}>{row.label}</span> : <EditableBudgetLabel
+                        {row.id.startsWith("portfolio:") ? <span className={labelClassName} title={row.id.startsWith("portfolio:in:") ? "Прибыль за месяц с учётом изменения стоимости. Пополнения и выводы исключены." : "Пополнения портфеля за месяц, ₽"}>{row.label}</span> : <EditableBudgetLabel
                           row={row}
                           className={labelClassName}
                           onRename={async (id, label) => {

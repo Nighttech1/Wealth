@@ -17,19 +17,19 @@ function manualCash(details:(AssetDetailData|null)[], year:number, month:number)
     const date = parseMonthPeriod(period);
     return date?.year === year && date.month === month;
   };
-  let deposit=0, withdrawal=0, gain=0, known=false;
+  let deposit=0, gain=0, known=false;
   for (const data of details) {
     for (const row of data?.valueRows ?? []) {
       if (row.granularity !== "month" || !matches(row.period)) continue;
       known=true;
-      deposit+=Math.max(0,row.contributionFact); withdrawal+=Math.max(0,-row.contributionFact);
+      deposit+=Math.max(0,row.contributionFact);
       gain+=row.growthFact;
     }
     for (const row of data?.profitRows ?? []) {
       if (row.granularity === "month" && matches(row.period)) { known=true; gain+=row.fact; }
     }
   }
-  return known ? {expense:cents(deposit), income:cents(Math.min(withdrawal,Math.max(0,gain)))} : {expense:null,income:null};
+  return known ? {expense:cents(deposit), income:cents(gain)} : {expense:null,income:null};
 }
 
 export function portfolioBudgetLines(book:BookPortfolio[], fiscalYear:number, today:string) {
@@ -47,11 +47,9 @@ export function portfolioBudgetLines(book:BookPortfolio[], fiscalYear:number, to
       const since=source.roi_since?.slice(0,10);
       const covered=!!since && since<=id+"-01" && id<=source.observed_at.slice(0,7);
       const expense=entry && "deposit" in entry ? observed(entry.deposit) : covered ? 0 : null;
-      const withdrawn=entry && "withdrawal" in entry ? observed(entry.withdrawal) : covered ? 0 : null;
-      if (!withdrawn) return {income:withdrawn,expense};
       const period={id,label,calendarMonths:[{id,label,year,month,monthName:label}]};
       const gain=brokerDynamicsReturn(source,portfolio.items,period,true).gain;
-      return {expense,income:gain == null ? null : cents(Math.min(withdrawn,Math.max(0,gain)))};
+      return {expense,income:gain == null ? null : cents(gain)};
     });
     for (const incoming of [true,false]) {
       lines.push({id:portfolioBudgetId(portfolio.id,incoming), label:portfolio.title,kind:"line",

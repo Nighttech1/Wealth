@@ -113,7 +113,7 @@ function DonutHalf({
         </ResponsiveContainer>
       </div>
       <ul className="mt-2 space-y-1">
-        {data.map((s) => (
+        {slices.filter(s => s.value !== 0).map((s) => (
           <li key={s.name} className="flex items-start justify-between gap-2 text-xs">
             <span className="flex min-w-0 items-start gap-1.5 text-slate-400">
               <span
