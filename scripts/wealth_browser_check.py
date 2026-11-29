@@ -802,6 +802,10 @@ def verify_preview_sms_sources(page, width, device_token):
     history = page.get_by_role("table",name="Операции по SMS")
     expect(history.locator("tbody tr")).to_have_count(2)
     expect(history).to_contain_text(merchant)
+    for purchase in purchases[:2]:
+        current = history.locator(f'tr[data-event-id="{purchase["event_id"]}"] select')
+        expect(current).to_have_value(custom)
+        expect(current.locator("option:checked")).to_have_text(title)
     manual = history.locator(f'tr[data-event-id="{purchases[0]["event_id"]}"]')
     with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/category")) as locked:
         manual.get_by_role("combobox").select_option("restaurants")
@@ -1160,6 +1164,9 @@ def verify(context, width):
             if (!res.ok) throw Error('Cannot read monthly budget fact');
             return res.json();
         }""", paid.value.url)
+        balance = page.locator('tr[data-budget-row="budget:balance"] td').nth(1)
+        net = sum(item["kopecks"] * (1 if item["incoming"] else -1) for item in response["items"])
+        expect(balance).to_have_text(page.evaluate("n => new Intl.NumberFormat('ru-RU', {maximumFractionDigits:2}).format(n/100)",net))
         observed, observed_counts = Counter(), Counter()
         for row in response["items"]:
             line = row["category"] or ("inc-unmapped" if row["incoming"] else "exp-unmapped")
@@ -1343,14 +1350,35 @@ def verify(context, width):
         category_name = f"Поездки QA {width}"
         renamed = f"Такси QA {width}"
         table = page.get_by_role("table",name="Бюджет по статьям")
-        table.locator('[data-budget-row="expenses"]').get_by_title("Добавить подстроку").click()
-        page.get_by_label("Название новой статьи").fill(category_name)
+        section = table.locator('[data-budget-row="expenses"]')
+        original = section.get_by_title("Двойной клик — переименовать").inner_text()
+        section.get_by_text(original,exact=True).dblclick()
+        section.get_by_label("Название статьи").fill("Расходы QA")
+        section.get_by_label("Название статьи").press("Enter")
+        expect(section.get_by_text("Расходы QA",exact=True)).to_be_visible()
+        section.get_by_text("Расходы QA",exact=True).dblclick()
+        section.get_by_label("Название статьи").press("Escape")
+        expect(section.get_by_text("Расходы QA",exact=True)).to_be_visible()
+        balance = table.locator('[data-budget-row="budget:balance"]')
+        expect(balance.get_by_text("Баланс",exact=True)).to_be_visible()
+        section.get_by_title("Добавить новую категорию").click()
+        expect(table.locator('[data-budget-row="expenses"] + tr input')).to_be_focused()
+        table.get_by_label("Название новой категории").fill(category_name)
         with page.expect_response(lambda r:r.request.method=="POST" and r.url.endswith("/sms/categories")) as created:
-            page.get_by_role("button",name="Создать статью").click()
+            table.get_by_role("button",name="Сохранить категорию").click()
         assert created.value.ok
         line_id = created.value.json()["id"]
         row = table.locator(f'[data-budget-row="{line_id}"]')
         expect(row).to_have_count(1)
+        row.get_by_title("Добавить подкатегорию").click()
+        expect(table.locator(f'[data-budget-row="{line_id}"] + tr input')).to_be_focused()
+        table.get_by_label("Название новой категории").fill("Дочерняя " + category_name)
+        with page.expect_response(lambda r:r.request.method=="POST" and r.url.endswith("/sms/categories")) as child:
+            table.get_by_label("Название новой категории").press("Enter")
+        assert child.value.ok
+        nav.get_by_role("link",name="Настройки",exact=True).click()
+        expect(page.locator("#category-rules select option").filter(has_text="Дочерняя " + category_name).first).to_be_attached()
+        nav.get_by_role("link",name="Бюджет",exact=True).click()
         row.get_by_text(category_name,exact=True).dblclick()
         row.get_by_label("Название статьи").fill(renamed)
         with page.expect_response(lambda r:r.request.method=="PUT" and r.url.endswith("/categories/"+line_id)) as edited:

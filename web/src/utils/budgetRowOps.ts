@@ -119,9 +119,6 @@ export function renameBudgetRow(
   }
   const idx = rows.findIndex((r) => r.id === rowId);
   if (idx < 0) return rows;
-  if (rows[idx]!.kind === "section") {
-    throw new Error("Нельзя переименовать корневой раздел");
-  }
   return rows.map((r) => (r.id === rowId ? { ...r, label: trimmed } : r));
 }
 
@@ -181,8 +178,4 @@ export function rowHasEditableCells(row: BudgetTableRow): boolean {
 
 export function rowCanHaveSubLines(row: BudgetTableRow): boolean {
   return row.kind === "section" || row.kind === "group" || row.kind === "line";
-}
-
-export function rowCanRename(row: BudgetTableRow): boolean {
-  return row.kind === "line" || row.kind === "group";
 }

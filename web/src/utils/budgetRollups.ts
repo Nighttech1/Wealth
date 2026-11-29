@@ -1,5 +1,7 @@
 import type { BudgetTableRow } from "../data/budget2025";
 
+export const BALANCE_ROW_ID = "budget:balance";
+
 function cloneRows(rows: BudgetTableRow[]): BudgetTableRow[] {
   return rows.map((r) => ({ ...r, months: [...r.months] }));
 }
@@ -60,5 +62,16 @@ export function recalculateBudgetRollups(rows: BudgetTableRow[]): BudgetTableRow
     }
   }
 
+  const income = next.find(row => row.id === "income");
+  const expenses = next.find(row => row.id === "expenses");
+  if (income && expenses) {
+    const balance = next.find(row => row.id === BALANCE_ROW_ID);
+    const months = income.months.map((value, i) => {
+      const expense = expenses.months[i];
+      return value == null && expense == null ? null : (value ?? 0) - (expense ?? 0);
+    });
+    if (balance) balance.months = months;
+    else next.push({ id: BALANCE_ROW_ID, kind: "section", label: "Баланс", indent: 0, highlight: true, months });
+  }
   return next;
 }

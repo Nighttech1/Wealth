@@ -3,6 +3,19 @@ import { budget2025Rows } from "../data/budget2025";
 import { recalculateBudgetRollups } from "./budgetRollups";
 
 describe("recalculateBudgetRollups", () => {
+  it("вычисляет баланс для прежнего бюджета с переименованными разделами", () => {
+    const rows = budget2025Rows.map(r => ({...r, months: Array<number | null>(12).fill(null)}));
+    rows.find(r => r.id === "income")!.label = "Поступления";
+    rows.find(r => r.id === "income-gip")!.months[0] = 500;
+    rows.find(r => r.id === "food")!.months.splice(0, 2, 300, 250);
+    const first = recalculateBudgetRollups(rows);
+    const balance = first.find(r => r.id === "budget:balance")!;
+    expect(balance.months.slice(0, 3)).toEqual([200, -250, null]);
+    balance.label = "Итого";
+    const second = recalculateBudgetRollups(first).filter(r => r.id === balance.id);
+    expect(second).toEqual([balance]);
+  });
+
   it("суммирует line-строки в group", () => {
     const base = budget2025Rows.map((r) => ({
       ...r,

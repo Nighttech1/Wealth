@@ -326,11 +326,15 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
 
   const renameBudgetRowById = useCallback(
     (rowId: string, label: string) => {
-      const raw =
-        store.rowsByYear[String(selectedYear)] ?? cloneRows(getBudgetRowsForYear(selectedYear));
-      updateRows(selectedYear, renameBudgetRow(raw, rowId, label));
+      setStore(previous => {
+        const key = String(selectedYear);
+        const original = previous.rowsByYear[key] ?? getBudgetRowsForYear(selectedYear);
+        const raw = original.some(row => row.id === rowId) ? original :
+          recalculateBudgetRollups(applyCatalog(original, catalog));
+        return { ...previous, rowsByYear: { ...previous.rowsByYear, [key]: renameBudgetRow(raw, rowId, label) } };
+      });
     },
-    [store.rowsByYear, selectedYear, updateRows],
+    [selectedYear, catalog],
   );
 
   const addYear = useCallback((year: number) => {

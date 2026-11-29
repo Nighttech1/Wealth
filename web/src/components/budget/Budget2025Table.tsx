@@ -1,6 +1,6 @@
 import { useDirectorValues } from "../../services/directorValues";
-import { useMemo, useState } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { Fragment, useMemo, useState } from "react";
+import { Check, Plus, Trash2, X } from "lucide-react";
 import { BUDGET_MONTHS } from "../../data/budget2025";
 import { useBudget } from "../../context/BudgetContext";
 import { saveBudgetCategory } from "../../services/budgetCatalog";
@@ -11,7 +11,8 @@ import {
   toDonutSlices,
 } from "../../utils/budgetMonthDonuts";
 import { ensurePlanSnapshot, shouldShowFactDonut } from "../../utils/budgetPlanSnapshots";
-import { rowCanHaveSubLines, rowCanRename } from "../../utils/budgetRowOps";
+import { rowCanHaveSubLines } from "../../utils/budgetRowOps";
+import { BALANCE_ROW_ID } from "../../utils/budgetRollups";
 import { DragScrollArea } from "../ui/DragScrollArea";
 import { EditableBudgetLabel } from "./EditableBudgetLabel";
 import { PlanFactDonut } from "./PlanFactDonut";
@@ -96,8 +97,7 @@ export function Budget2025Table() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <p className="text-xs text-slate-500">
-          Суммы в рублях. Двойной клик по названию — переименовать. «+» у строки — подстрока; суммы родителя считаются
-          автоматически. Нажмите месяц в шапке — справа донаты.
+          Двойной клик по названию — переименовать. «+» добавляет категорию или подкатегорию. Суммы в рублях.
         </p>
         <label className="flex items-center gap-2 text-sm text-slate-300 lg:hidden">Месяц бюджета
           <select value={selectedMonthIndex} onChange={event => handleMonthClick(Number(event.target.value))} className="rounded-lg border border-slate-700 bg-slate-950 p-2">
@@ -112,22 +112,6 @@ export function Budget2025Table() {
         />
       </div>
 
-      {parent && <form className="glass-card flex flex-wrap items-end gap-3 p-4" onSubmit={async event=>{
-        event.preventDefault(); if (saving) return;
-        setSaving(true); setError("");
-        try {
-          await saveBudgetCategory(title.trim(),sectionFor(parent)==="income" ? "income" : "expense",undefined,false,parent);
-          setCollapsed(old=>{const next=new Set(old);next.delete(parent);return next;});
-          setParent(null);
-        } catch (err) {setError(err instanceof Error ? err.message : "Не удалось сохранить статью");}
-        finally {setSaving(false);}
-      }}>
-        <label className="grid gap-1 text-sm">Новая статья в «{rows.find(r=>r.id===parent)?.label}»
-          <input autoFocus required maxLength={100} aria-label="Название новой статьи" className="rounded bg-slate-900 p-2" value={title} onChange={e=>setTitle(e.target.value)} /></label>
-        <button disabled={saving || !title.trim()} className="rounded bg-cyan-800 px-4 py-2">Создать статью</button>
-        <button type="button" disabled={saving} onClick={()=>setParent(null)}>Отмена</button>
-        {error && <p role="alert">{error}</p>}
-      </form>}
       <div className="grid gap-6 lg:grid-cols-12">
         <DragScrollArea className="min-w-0 lg:col-span-8">
           <table role="table" aria-label="Бюджет по статьям" className="w-full min-w-[900px] border-collapse text-sm">
@@ -169,7 +153,9 @@ export function Budget2025Table() {
             <tbody>
               {rows.map((row, rowIndex) => {
                 if (!isBudgetRowVisible(rows, rowIndex, collapsed)) return null;
-                const collapsible = isBudgetRowCollapsible(row);
+                const isBalance = row.id === BALANCE_ROW_ID;
+                const collapsible = !isBalance && isBudgetRowCollapsible(row);
+                const addLabel = row.kind === "section" ? "Добавить новую категорию" : "Добавить подкатегорию";
                 const isCollapsed = collapsed.has(row.id);
                 const directFact = factByCategory.get(row.id);
                 const labelClassName =
@@ -180,8 +166,8 @@ export function Budget2025Table() {
                       : "text-slate-400";
 
                 return (
-                  <tr
-                    key={row.id} data-budget-row={row.id}
+                  <Fragment key={row.id}>
+                  <tr data-budget-row={row.id}
                     className={`border-b border-slate-800/40 ${
                       row.highlight ? "bg-cyan-500/5" : ""
                     }`}
@@ -207,25 +193,24 @@ export function Budget2025Table() {
                         ) : (
                           <span className="inline-block w-4" />
                         )}
-                        {rowCanRename(row) ? (
-                          <EditableBudgetLabel
-                            row={row}
-                            className={labelClassName}
-                            onRename={(id, label) => {
-                              const linked = catalog.find(entry => entry.id === id);
-                              if (linked) void saveBudgetCategory(label, linked.flow, id, true).catch(err => window.alert(err.message));
-                              else renameBudgetRow(id, label);
-                            }}
-                          />
-                        ) : (
-                          <span className={labelClassName}>{row.label}</span>
-                        )}
+
+                        <EditableBudgetLabel
+                          row={row}
+                          className={labelClassName}
+                          onRename={async (id, label) => {
+                            const linked = catalog.find(entry => entry.id === id);
+                            if (linked) await saveBudgetCategory(label, linked.flow, id, true);
+                            else renameBudgetRow(id, label);
+                          }}
+                        />
                         {rowCanHaveSubLines(row) && ["income","expenses"].includes(sectionFor(row.id) ?? "") && (
                           <button
                             type="button"
-                            title="Добавить подстроку"
+                            title={addLabel}
+                            disabled={saving}
                             onClick={() => {
                               setParent(row.id); setTitle(""); setError("");
+                              setCollapsed(previous => { const next = new Set(previous); next.delete(row.id); return next; });
                             }}
                             className="ml-1 rounded p-0.5 text-slate-600 hover:text-cyan-400"
                           >
@@ -245,7 +230,7 @@ export function Budget2025Table() {
                       </span>
                     </td>
                     {hasFactColumn && <td className="px-2 py-1 text-right tabular-nums text-cyan-200">
-                      {directFact && !directFact.director && categoryFact.totals.get(row.id) === directFact.kopecks ?
+                      {isBalance ? (fact.rows ? formatCell(fact.income - fact.expense) : "—") : directFact && !directFact.director && categoryFact.totals.get(row.id) === directFact.kopecks ?
                         <a className="underline" href={operationHistoryUrl(monthKey, directFact.incoming, directFact.category)}>
                           {(directFact.kopecks / 100).toLocaleString("ru-RU")}</a> :
                         categoryFact.totals.has(row.id) ? (categoryFact.totals.get(row.id)! / 100).toLocaleString("ru-RU") : "—"}
@@ -259,6 +244,31 @@ export function Budget2025Table() {
                       </td>
                     ))}
                   </tr>
+                  {parent === row.id && <tr data-budget-draft={row.id} className="border-b border-cyan-900/50 bg-cyan-950/20">
+                    <td data-no-drag-scroll className="bg-slate-950 py-2 pr-2 lg:sticky lg:left-0" style={{paddingLeft: 12 + (row.indent + 1) * 16}}>
+                      <form className="flex items-center gap-1" onSubmit={async event => {
+                        event.preventDefault();
+                        if (saving || !title.trim()) return;
+                        setSaving(true); setError("");
+                        try {
+                          await saveBudgetCategory(title.trim(), sectionFor(parent) === "income" ? "income" : "expense", undefined, false, parent);
+                          setParent(null);
+                        } catch (err) { setError(err instanceof Error ? err.message : "Не удалось сохранить категорию"); }
+                        finally { setSaving(false); }
+                      }}>
+                        <input autoFocus required maxLength={100} aria-label="Название новой категории" disabled={saving}
+                          placeholder={row.kind === "section" ? "Новая категория" : "Новая подкатегория"}
+                          className="w-36 rounded border border-cyan-500/60 bg-slate-900 px-2 py-1 outline-cyan-400"
+                          value={title} onChange={e => setTitle(e.target.value)}
+                          onKeyDown={e => { if (e.key === "Escape") setParent(null); }}/>
+                        <button type="submit" aria-label="Сохранить категорию" disabled={saving || !title.trim()} className="rounded p-1.5 text-cyan-300 disabled:opacity-40"><Check size={16}/></button>
+                        <button type="button" aria-label="Отменить создание" disabled={saving} className="rounded p-1.5 text-slate-400" onClick={() => setParent(null)}><X size={16}/></button>
+                      </form>
+                      {error && <p role="alert" className="mt-1 text-xs text-rose-300">{error}</p>}
+                    </td>
+                    <td colSpan={BUDGET_MONTHS.length + (hasFactColumn ? 1 : 0)} />
+                  </tr>}
+                  </Fragment>
                 );
               })}
               {hasFactColumn && categoryFact.unmatched.map(entry => <tr key={(entry.category ?? "unknown") + entry.incoming}>

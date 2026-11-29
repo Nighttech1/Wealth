@@ -4,67 +4,53 @@ import type { BudgetTableRow } from "../../data/budget2025";
 interface EditableBudgetLabelProps {
   row: BudgetTableRow;
   className?: string;
-  onRename: (rowId: string, label: string) => void;
+  onRename: (rowId: string, label: string) => void | Promise<void>;
 }
 
-/** Двойной клик — переименование статьи (название обновляется везде, где читается row.label) */
 export function EditableBudgetLabel({ row, className, onRename }: EditableBudgetLabelProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(row.label);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const [error, setError] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  const submitting = useRef(false);
 
   useEffect(() => {
-    setDraft(row.label);
-  }, [row.label]);
-
-  useEffect(() => {
-    if (editing) inputRef.current?.focus();
+    if (editing) { input.current?.focus(); input.current?.select(); }
   }, [editing]);
 
-  const commit = () => {
-    setEditing(false);
-    const trimmed = draft.trim();
-    if (!trimmed || trimmed === row.label) {
-      setDraft(row.label);
-      return;
-    }
-    try {
-      onRename(row.id, trimmed);
-    } catch (e) {
-      window.alert(e instanceof Error ? e.message : "Не удалось переименовать");
-      setDraft(row.label);
-    }
-  };
-
-  if (editing) {
-    return (
-      <input
-        ref={inputRef}
-        data-no-drag-scroll
-        value={draft}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") commit();
-          if (e.key === "Escape") {
-            setDraft(row.label);
-            setEditing(false);
-          }
-        }}
-        className="min-w-[8rem] max-w-[14rem] rounded border border-cyan-500/50 bg-slate-900 px-1.5 py-0.5 text-sm text-slate-100 focus:outline-none focus:ring-1 focus:ring-cyan-500/40"
-        aria-label="Название статьи"
-      />
-    );
+  function start() {
+    setDraft(row.label);
+    setError("");
+    setEditing(true);
   }
 
-  return (
-    <span
-      data-no-drag-scroll
-      className={className}
-      onDoubleClick={() => setEditing(true)}
-      title="Двойной клик — переименовать"
-    >
-      {row.label}
-    </span>
-  );
+  async function commit() {
+    if (submitting.current) return;
+    const label = draft.trim();
+    if (!label || label === row.label) { setEditing(false); return; }
+    submitting.current = true;
+    try {
+      await onRename(row.id, label);
+      setEditing(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Не удалось сохранить название");
+    } finally { submitting.current = false; }
+  }
+
+  if (editing) return <span className="inline-grid gap-1">
+    <input ref={input} data-no-drag-scroll value={draft} maxLength={100}
+      onChange={e => { setDraft(e.target.value); setError(""); }}
+      onBlur={() => { void commit(); }}
+      onKeyDown={e => {
+        if (e.key === "Enter") e.currentTarget.blur();
+        if (e.key === "Escape") setEditing(false);
+      }}
+      className="min-w-[8rem] max-w-[14rem] rounded border border-cyan-500/50 bg-slate-900 px-1.5 py-0.5 text-sm text-slate-100 focus:outline-cyan-400"
+      aria-label="Название статьи" />
+    {error && <small role="alert" className="text-rose-300">{error}</small>}
+  </span>;
+
+  return <button type="button" className={className + " text-left"} onDoubleClick={start}
+    onClick={e => { if (e.detail === 0) start(); }}
+    title="Двойной клик — переименовать">{row.label}</button>;
 }

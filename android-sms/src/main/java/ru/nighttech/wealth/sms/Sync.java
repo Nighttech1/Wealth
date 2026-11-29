@@ -46,8 +46,19 @@ public class Sync extends JobService {
         if (!active(context) || from.isAfter(until) || until.isAfter(LocalDate.now())) return;
         String dates = from.equals(until) ? from.toString() : from+" — "+until;
         prefs(context).edit().putString("pending_day", from.toString()).putString("pending_until",until.toString())
-                .putString("day_report","Проверка за " + dates + " ожидает сеть.").commit();
+                .putString("day_report","Проверка за " + dates + " в очереди Android.").commit();
         schedule(context);
+    }
+    private static String deliveryProblem(Exception error) {
+        if (error instanceof SecurityException) return "Проверьте разрешение на чтение SMS.";
+        if (error instanceof Wire.HttpFailure) {
+            int code = ((Wire.HttpFailure)error).status;
+            return code == 401 || code == 403 ? "Сервер отклонил привязку телефона." : "Сервер вернул HTTP " + code + ".";
+        }
+        if (error instanceof java.net.SocketTimeoutException) return "Сервер не ответил вовремя.";
+        if (error instanceof java.net.UnknownHostException || error instanceof java.net.ConnectException)
+            return "Не удалось подключиться к wealth.nighttech.ru.";
+        return "Проверка не завершена.";
     }
     public boolean onStartJob(JobParameters job){
         if (job.getJobId() == 43) {
@@ -62,7 +73,7 @@ public class Sync extends JobService {
             boolean retry=false;
             try{scan();}
             catch(Exception e){
-                prefs(this).edit().putString("status","Доставка приостановлена. Проверьте сеть, разрешение и привязку.").apply();
+                prefs(this).edit().putString("status",deliveryProblem(e) + " Android повторит проверку.").apply();
                 if(prefs(this).contains("pending_day")) prefs(this).edit()
                     .putString("day_report","Проверка за "+prefs(this).getString("pending_day","")+" ожидает повторной доставки.").apply();
                 retry=true;
@@ -99,12 +110,13 @@ public class Sync extends JobService {
             LocalDate last = LocalDate.parse(p.getString("pending_until",selected));
             long until = last.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli();
             StringBuilder report = new StringBuilder();
+            String dates = day.equals(last) ? day.toString() : day+" — "+last;
+            p.edit().putString("day_report", "Проверяем SMS за " + dates + "…").apply();
             scanRange(p,token,0,from,until,false,report);
             if (selected.equals(p.getString("pending_day",null)) && last.toString().equals(p.getString("pending_until",selected))
                     && token.equals(p.getString("token",null))) {
                 Set<String> imported = new HashSet<>(p.getStringSet("checked_ranges",Collections.emptySet()));
                 imported.add(day+"/"+last);
-                String dates = day.equals(last) ? day.toString() : day+" — "+last;
                 p.edit().remove("pending_day").remove("pending_until").putStringSet("checked_ranges",imported).putString("day_report",dates + " · проверка входящих от ВТБ и Т-Банка\n" +
                     (report.length()==0 ? "SMS от поддерживаемых отправителей за эту дату не найдены." : report.toString())).commit();
             }
