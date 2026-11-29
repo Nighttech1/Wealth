@@ -30,7 +30,7 @@ export function PortfolioComparison({report, scenarios}: {report: Report; scenar
     <div className="flex flex-wrap items-end justify-between gap-2">
       <h3 className="text-xl font-semibold">Сравнение на дату <small className="text-sm font-normal text-slate-400">{fx.currency}</small></h3>
       <label className="grid gap-1 text-sm">На конец периода
-        <select className={input} value={date} onChange={e=>setPicked(e.target.value)}>
+        <select aria-label="На конец периода" className={input} value={date} onChange={e=>setPicked(e.target.value)}>
           {months.map(m=><option key={m.date} value={m.date}>{formatDate(m.date)}</option>)}
         </select></label>
     </div>
@@ -91,7 +91,7 @@ export function PortfolioAssumptions({report,save}: {report: Report; save: (patc
         <input className={input} required type="number" min="-99" max="100" step="0.0001" name={"rate:"+p.id} defaultValue={report.rates[p.id] ?? 0}/>
       </label>)}
       <label className="grid gap-1 text-sm">Куда направлять остаток бюджета
-        <select name="budget" className={input} defaultValue={report.budget_id}>
+        <select aria-label="Куда направлять остаток бюджета" name="budget" className={input} defaultValue={report.budget_id}>
           <option value="budget">{budgetName}</option>{accounts.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
         </select></label>
       <p className="text-sm text-slate-400 sm:col-span-2 lg:col-span-3">Доходы минус расходы поступают в конце месяца. Взнос и платежи списываются в даты сделки и погашения. При нехватке денег расчёт показывает дефицит выбранного портфеля. Налоги, комиссии и проценты за финансирование дефицита исключены.</p>

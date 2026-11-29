@@ -74,7 +74,7 @@ function CreateForecast({ initial, onSave }: { initial?: Scenario; onSave: (id: 
       {field("years","Срок кредита, лет","number",{min:1,max:50})}</>}
     {loan && purchase && field("down","Первоначальный взнос, ₽","number",{min:0,step:"0.01"})}
     {(purchase || loan) && <label className="grid gap-1 text-sm">Портфель оплаты
-      <select className={control} name="funding_id" required key={optionsLoaded ? "ready" : "loading"}
+      <select aria-label="Портфель оплаты" className={control} name="funding_id" required key={optionsLoaded ? "ready" : "loading"}
         defaultValue={initial?.terms.funding_id ?? ""}>
         <option value="">{optionsLoaded ? "Выбери портфель" : "Загрузка портфелей…"}</option>
         {accounts.map(a=><option key={a.id} value={a.id}>{a.name} · {rub(a.value)} ₽</option>)}
