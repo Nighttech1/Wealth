@@ -319,7 +319,7 @@ def verify_asset_tables(page, width):
 
         tab.get_by_role("button",name="Добавить портфель").click()
         dialog=tab.get_by_role("dialog")
-        dialog.get_by_role("textbox").fill("Резерв QA")
+        dialog.get_by_label("Название",exact=True).fill("Резерв QA")
         dialog.get_by_role("button",name="Создать").click()
         tab.get_by_role("link",name="Бюджет",exact=True).first.click()
         budget=tab.get_by_role("table",name="Бюджет по статьям")
