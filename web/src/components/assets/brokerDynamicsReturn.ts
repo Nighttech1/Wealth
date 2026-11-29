@@ -1,4 +1,4 @@
-import { periodReturn, type DynamicsColumn, type DynamicsExtras } from "../../utils/assetDynamics";
+import { combineReturns, periodReturn, type DynamicsColumn, type DynamicsExtras } from "../../utils/assetDynamics";
 import type { Balance, MonthEnd, Position, RoiFlow } from "./BankBalances";
 import type { Holding } from "./portfolioBook";
 
@@ -33,12 +33,19 @@ function observations(source: Balance): Snapshot[] {
   return snapshots.sort((a,b) => a.at-b.at);
 }
 
-function sameInstrument(row: Position, current: Position, all: Position[]) {
-  if ((row.uid && current.uid && row.uid !== current.uid) || (row.figi && current.figi && row.figi !== current.figi)) return false;
-  if ((row.uid && row.uid === current.uid) || (row.figi && row.figi === current.figi)) return true;
+/** Legacy snapshots sometimes stored the FIGI/UID in the untyped instrument field. */
+export function positionInSnapshot(current:Position, rows:Position[], universe:Position[]) {
+  const sameClass = rows.filter(p => !p.kind || !current.kind || p.kind === current.kind);
+  const ids = [current.uid,current.figi].filter(Boolean);
+  const exact = sameClass.filter(p => !(p.uid && current.uid && p.uid !== current.uid)
+    && !(p.figi && current.figi && p.figi !== current.figi)).filter(p => ids.some(id => id === p.uid || id === p.figi || id === p.instrument)
+    || (!!current.instrument && (current.instrument === p.uid || current.instrument === p.figi)));
+  if (exact.length) return exact.length === 1 ? exact[0] : undefined;
   const symbol = current.ticker || current.instrument;
-  return !!symbol && (symbol === row.instrument || symbol === row.ticker)
-    && all.filter(p => p.instrument === symbol || p.ticker === symbol).length === 1;
+  if (!symbol || universe.filter(p => (p.ticker || p.instrument) === symbol).length !== 1) return undefined;
+  const candidates = sameClass.filter(p => (!p.uid || !current.uid || p.uid === current.uid)
+    && (!p.figi || !current.figi || p.figi === current.figi) && (p.ticker === symbol || p.instrument === symbol));
+  return candidates.length === 1 ? candidates[0] : undefined;
 }
 
 function matchesFlow(row: RoiFlow, selected: Position[], current: Position[]) {
@@ -54,7 +61,7 @@ type TimedFlow = RoiFlow & {time:number};
 type PeriodWindow = {closing?:Snapshot; previous?:Snapshot; first?:Snapshot; startAt:number};
 type AccountHistory = {
   points:Snapshot[]; flows:TimedFlow[]; byInstrument:Map<string,TimedFlow[]>;
-  unassignedTransfer:boolean; windows:Map<string,PeriodWindow>;
+  positionStarts:Map<string,Snapshot[]>; unassignedTransfer:boolean; windows:Map<string,PeriodWindow>;
 };
 const histories = new WeakMap<Balance, AccountHistory>();
 
@@ -69,7 +76,23 @@ function accountHistory(source:Balance): AccountHistory {
     const list = byInstrument.get(id);
     if (list) list.push(row); else byInstrument.set(id,[row]);
   }
-  const history = {points:observations(source), flows, byInstrument,
+  const positionStarts = new Map<string,Snapshot[]>();
+  const current = source.positions ?? [];
+  for (const [month, rows] of Object.entries(source.position_starts ?? {})) {
+    for (const row of rows) {
+      const when = Date.parse(row.observed_at);
+      if (!Number.isFinite(when)) continue;
+      // A legacy ticker may refer to several contemporary instruments. Only
+      // attach dates when exactly one of today's positions owns the observation.
+      const owners = current.filter(p => positionInSnapshot(p,[row],current));
+      const ownerId = owners.length === 1 && id(owners[0]);
+      if (!ownerId) continue;
+      const snap = {at:when,month,amount:null,positions:[row]};
+      const list = positionStarts.get(ownerId);
+      if (list) list.push(snap); else positionStarts.set(ownerId,[snap]);
+    }
+  }
+  const history = {points:observations(source), flows, byInstrument, positionStarts,
     unassignedTransfer:flows.some(f => f.kind === "transfer" && !f.instrument_key && !f.ticker), windows:new Map()};
   histories.set(source,history);
   return history;
@@ -102,7 +125,8 @@ function initiallyPurchased(p:Position, current:Position[], history:AccountHisto
   if (p.ticker && current.filter(q=>q.ticker === p.ticker).length === 1) ids.push("ticker:"+p.ticker);
   const lists = ids.map(id=>history.byInstrument.get(id)).filter((list):list is TimedFlow[]=>!!list);
   return lists.length>0 && lists.every(list=>list[0].time>=start) &&
-    lists.some(list=>list.slice(0, afterIndex(list,end)).some(row=>row.kind==="buy"));
+    lists.flat().filter(row=>row.time<=end && ["buy","sell","transfer","payout"].includes(row.kind))
+      .sort((a,b)=>a.time-b.time)[0]?.kind === "buy";
 }
 
 export function brokerDynamicsReturn(source: Balance, items: Holding[], col: DynamicsColumn, entire: boolean): DynamicsExtras {
@@ -120,11 +144,27 @@ export function brokerDynamicsReturn(source: Balance, items: Holding[], col: Dyn
   const ids = new Set(items.map(i => i.id));
   const selected = current.filter(p => ids.has(source.id + "/" + id(p)));
   if (!entire && (selected.length !== ids.size || !selected.length)) return missing;
+  if (!entire && selected.length > 1) {
+    const parts = items.map(item => brokerDynamicsReturn(source,[item],col,false));
+    const aggregate = combineReturns(parts);
+    const labels = [...new Set(parts.filter(p => p.profitability != null).map(p => p.roiBasis))];
+    if (aggregate.profitability != null && parts.every(p => p.profitability != null)) {
+      aggregate.roiBasis = labels.length === 1 ? labels[0] : "по доступным датам позиций";
+    }
+    return aggregate;
+  }
+  const measuredPosition = entire ? undefined : selected[0];
+  const positionAt = (snapshot:Snapshot) => measuredPosition && positionInSnapshot(measuredPosition,snapshot.positions ?? [],current);
+  const openingValue = (snapshot:Snapshot) => {
+    if (!measuredPosition) return snapshot.amount;
+    const position = positionAt(snapshot);
+    return position && observedPositionValue(position);
+  };
   let opening = previous ?? first!;
   const full = source.roi_complete === true;
   const since = Date.parse(source.roi_since ?? "");
   let fromZero = false;
-  if (!previous && full && Number.isFinite(since) && source.roi_flows) {
+  if ((!previous || openingValue(previous) == null) && full && Number.isFinite(since) && source.roi_flows) {
     // Only establish zero from inception or a security's first confirmed purchase.
     const boughtInPeriod = !entire && !history.unassignedTransfer &&
       selected.every(p => initiallyPurchased(p,current,history,startAt,closing.at));
@@ -133,8 +173,16 @@ export function brokerDynamicsReturn(source: Balance, items: Holding[], col: Dyn
       opening = {...opening, at: Math.max(startAt - 1, since - 1), positions:[], amount:0};
     }
   }
-  const firstMeasured = !previous && !fromZero;
-  const basisLabel = firstMeasured ? "с первой оценки " + dayFormatter.format(opening.at) : fromZero ? "с открытия позиции" : "за период";
+  const hasPrior = previous && openingValue(previous) != null;
+  const firstMeasured = !hasPrior && !fromZero;
+  if (firstMeasured && measuredPosition) {
+    const earliest = Math.max(startAt, !full && Number.isFinite(since) ? since : startAt);
+    const extra = history.positionStarts.get(id(measuredPosition) ?? "") ?? [];
+    const candidates = [...history.points, ...extra].filter(p => p.at >= earliest && p.at <= closing.at && (openingValue(p) ?? 0) > 0);
+    if (!candidates.length) return missing;
+    opening = candidates.reduce((first,p) => p.at < first.at ? p : first);
+  }
+  let basisLabel = firstMeasured ? "с первой оценки " + dayFormatter.format(opening.at) : fromZero ? "с открытия позиции" : "за период";
   const subsetValue = (point:Snapshot, flows:RoiFlow[], openingSide:boolean) => {
     if (entire) {
       if (point.amount === 0 && point.positions?.some(p => (observedPositionValue(p) ?? 0) > 0)) return null;
@@ -143,11 +191,11 @@ export function brokerDynamicsReturn(source: Balance, items: Holding[], col: Dyn
     if (!point.positions) return null;
     let value = 0;
     for (const p of selected) {
-      const matches = point.positions.filter(q => sameInstrument(q,p,point.positions!));
-      if (!matches.length && (openingSide && fromZero ||
+      const position = positionInSnapshot(p,point.positions,current);
+      if (!position && (openingSide && fromZero ||
         flows.some(f => f.kind === (openingSide ? "buy" : "sell") && matchesFlow(f,[p],current)))) continue;
-      if (matches.length !== 1) return null;
-      const rub = observedPositionValue(matches[0]);
+      if (!position) return null;
+      const rub = observedPositionValue(position);
       if (rub === null) return null;
       value += rub;
     }
@@ -157,14 +205,11 @@ export function brokerDynamicsReturn(source: Balance, items: Holding[], col: Dyn
   const begin = subsetValue(opening, flows, true), end = subsetValue(closing, flows, false);
   if (begin === null || end === null || begin < 0) return missing;
   if (opening.at === closing.at) {
-    // Old snapshots lacking exact timestamps cannot be put on either side of a cash flow.
-    const previousMonth = monthFormatter.format(startAt-1);
-    if (Object.entries(source.month_ends ?? {}).some(([id, snap]) => !snap.observed_at &&
-      (id === previousMonth || id < closing.month && months.includes(id)))) return missing;
     return periodReturn(null, 0, begin, basisLabel);
   }
   if (!source.roi_flows || !Number.isFinite(since) || (!full && since > opening.at)) return missing;
   let additions = 0, reductions = 0, income = 0;
+  let unattributed = false;
   const cash = !entire && selected.some(p => p.kind === "available_cash");
   if (cash) {
     if (selected.some(p => p.kind !== "available_cash")) return missing;
@@ -190,21 +235,29 @@ export function brokerDynamicsReturn(source: Balance, items: Holding[], col: Dyn
         change += delta;
         if (delta > 0) additions += Math.abs(rub); else reductions += Math.abs(rub);
       }
-      const qty = (snap:Snapshot) => numeric(snap.positions?.find(q => sameInstrument(q,p,snap.positions!))?.quantity);
+      const qty = (snap:Snapshot) => numeric(positionInSnapshot(p,snap.positions ?? [],current)?.quantity);
       const initial = qty(opening), final = qty(closing);
       if (initial === null || final === null || Math.abs(final-initial-change) > 1e-6) return missing;
     }
   } else {
     for (const row of flows) {
       if (row.kind === "transfer" || row.kind === "cash_transfer") {
-        if (entire || !row.instrument_key && !row.ticker || matchesFlow(row,selected,current)) return missing;
+        if (entire || matchesFlow(row,selected,current)) return missing;
+        if (!row.instrument_key && !row.ticker) {
+          // A transfer without a security identifier cannot be assigned. If the
+          // holding quantity changed we cannot isolate its change in market value.
+          if (!fromZero && measuredPosition && numeric(positionAt(opening)?.quantity) !== numeric(positionAt(closing)?.quantity)) return missing;
+          unattributed = true;
+        }
         continue;
       }
       if (entire && row.kind !== "deposit" && row.kind !== "withdrawal") continue;
       if (!entire && !["buy","sell","payout","fee"].includes(row.kind)) continue;
       if (!entire && !row.instrument_key && !row.ticker) {
-        if (row.kind === "fee") continue; // Unallocated account fees are in the account return.
-        return missing;
+        if ((row.kind === "buy" || row.kind === "sell") && measuredPosition
+            && numeric(positionAt(opening)?.quantity) !== numeric(positionAt(closing)?.quantity)) return missing;
+        unattributed = true;
+        continue;
       }
       if (!entire && !matchesFlow(row,selected,current)) continue;
       const amount = rubAmount(row);
@@ -214,5 +267,6 @@ export function brokerDynamicsReturn(source: Balance, items: Holding[], col: Dyn
       else income += amount;
     }
   }
+  if (unattributed) basisLabel += " · без нераспределённых операций счёта";
   return periodReturn(null, end-begin-additions+reductions+income, begin+additions, basisLabel);
 }

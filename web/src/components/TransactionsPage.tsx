@@ -3,13 +3,15 @@ import { useEffect, useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { announceFinanceChange, watchFinanceChanges } from "../services/budgetCatalog";
 import { HistoryFilters, HistoryPages, useHistoryQuery } from "./HistoryFilters";
+import { counterpartyRole, smsAmount, smsBankNames, smsDate } from "../services/categoryMappingsApi";
 
-type SmsItem = { id: string; bank: string; received_at: string; kopecks: number; parser_key?: string | null; line_id: string | null };
+type SmsItem = {
+  id: string; bank: string; received_at: string; kopecks: number; line_id: string | null;
+  parser_key?: string | null; counterparty?: string | null; counterparty_kind?: string | null; card_suffix?: string | null;
+  category_locked?: boolean;
+};
 
 type Category = { id: string; title: string; flow: string };
-
-const money = new Intl.NumberFormat("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: "always" });
-const date = new Intl.DateTimeFormat("ru-RU", { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Moscow" });
 
 export function TransactionsPage() {
   const reduced = useReducedMotion();
@@ -60,7 +62,7 @@ export function TransactionsPage() {
     setEditError("");
     try {
       const res = await fetch("/api/v1/director/sms/events/" + id + "/category", {
-        method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({line_id})
+        method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({line_id: line_id || null})
       });
       if (!res.ok) throw new Error();
       announceFinanceChange();
@@ -82,7 +84,11 @@ export function TransactionsPage() {
       </div>
       <p className="text-sm text-slate-300">Операции из банковских SMS. Время московское, суммы в рублях. Операции входят в факт бюджета за месяц операции. Переводы между своими счетами исключены.</p>
       <a href="/settings#category-rules" className="inline-block text-sm text-cyan-300 underline">Настроить правила категорий</a>
-      <HistoryFilters apply={history.apply} searchHint="Банк, статья бюджета или сумма" filters={[
+      {history.criteria.counterparty && <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-slate-700 px-4 py-2 text-sm">
+        <p>Источник · <strong>{history.criteria.counterparty}</strong></p>
+        <a className="inline-flex min-h-11 items-center text-cyan-300 underline" href="/transactions">Все источники</a>
+      </div>}
+      <HistoryFilters apply={history.apply} searchHint="Магазин, отправитель, получатель, банк или сумма" filters={[
         {key:"bank",label:"Банк",choices:[{value:"vtb",label:"ВТБ"},{value:"tbank",label:"Т-Банк"}]},
         {key:"category",label:"Категория",choices:[{value:"uncategorized",label:"Без категории"}, ...categories.map(c => ({value:c.id,label:c.title}))]}
       ]} />
@@ -93,21 +99,26 @@ export function TransactionsPage() {
       {!error && !busy && items && items.length > 0 && <div className="overflow-hidden rounded-2xl border border-slate-700 bg-slate-950/75 shadow-lg">
         <table aria-label="Операции по SMS" className="w-full table-fixed text-left text-xs sm:text-sm">
           <thead className="bg-slate-800/70 text-slate-300"><tr>
-            <th className="w-[31%] p-2 sm:p-4">Банк и дата</th><th className="w-[39%] p-2">Статья бюджета</th><th className="p-2 text-right sm:p-4">Сумма</th>
+            <th className="w-[38%] p-2 sm:p-4">Операция</th><th className="w-[35%] p-2">Статья бюджета</th><th className="p-2 text-right sm:p-4">Сумма</th>
           </tr></thead>
-          <tbody>{items.map(item => <motion.tr key={item.id}
+          <tbody>{items.map(item => <motion.tr key={item.id} data-event-id={item.id}
             initial={reduced ? false : {opacity:0, y:4}} animate={{opacity:1,y:0}} transition={{duration:0.18}}
             className="border-t border-slate-800 hover:bg-cyan-950/25 focus-within:bg-cyan-950/25">
-            <td className="p-2 sm:p-4"><span className="block font-semibold">{item.bank === "vtb" ? "ВТБ" : "Т-Банк"}</span>
-              <time className="text-slate-400" dateTime={item.received_at}>{date.format(new Date(item.received_at))}</time></td>
+            <td className="break-words p-2 sm:p-4">
+              {item.counterparty && <>
+                <span className="block text-xs text-slate-400">{counterpartyRole(item.counterparty_kind, item.kopecks > 0)}</span>
+                <span className="block font-semibold">{item.counterparty}</span>
+              </>}
+              <span className="block">{smsBankNames[item.bank] ?? item.bank}{item.card_suffix && " · •• " + item.card_suffix}</span>
+              <time className="text-slate-400" dateTime={item.received_at}>{smsDate.format(new Date(item.received_at))}</time></td>
             <td className="py-2 pr-1">
               <select aria-label="Статья бюджета" className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-1 text-cyan-200 sm:px-2" value={item.line_id ?? ""} disabled={saving !== null || busy} onChange={e => void choose(item.id, e.target.value)}>
-                <option disabled value="">{categories.find(c => c.id === (item.kopecks > 0 ? "inc-unmapped" : "exp-unmapped"))?.title ?? "Без категории"}</option>
+                <option disabled={!item.category_locked} value="">{item.category_locked ? "Вернуть автоматический выбор" : categories.find(c => c.id === (item.kopecks > 0 ? "inc-unmapped" : "exp-unmapped"))?.title ?? "Без категории"}</option>
                 {categories.filter(c => c.flow === "transfer" || c.flow === (item.kopecks > 0 ? "income" : "expense")).map(c => <option key={c.id} value={c.id}>{c.title}</option>)}
               </select>
               {item.parser_key && <small className="block text-slate-400">{item.parser_key}</small>}
             </td>
-            <td className={"p-2 text-right font-semibold tabular-nums sm:p-4 "+(item.kopecks>0?"text-emerald-300":"text-slate-100")}>{money.format(item.kopecks / 100)}</td>
+            <td className={"p-2 text-right font-semibold tabular-nums sm:p-4 "+(item.kopecks>0?"text-emerald-300":"text-slate-100")}>{smsAmount.format(item.kopecks / 100)}</td>
           </motion.tr>)}</tbody>
         </table>
       </div>}

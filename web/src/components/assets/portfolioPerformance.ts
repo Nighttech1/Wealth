@@ -1,6 +1,6 @@
 import { loadAssetDetail } from "../../utils/assetDetailStore";
 import { loadSnapshots } from "../../utils/assetDynamicsSnapshots";
-import { brokerDynamicsReturn, observedPositionValue } from "./brokerDynamicsReturn";
+import { brokerDynamicsReturn, observedPositionValue, positionInSnapshot } from "./brokerDynamicsReturn";
 import type { DynamicsColumn, DynamicsExtras } from "../../utils/assetDynamics";
 import type { Balance, Payout, Position } from "./BankBalances";
 import type { BookPortfolio, Holding } from "./portfolioBook";
@@ -26,7 +26,9 @@ export function brokerPeriodValue(source:Balance, period:DynamicsColumn, item?:H
       const n=id===last ? source.amount : source.month_ends?.[id]?.amount;
       if(n!=null) return Number(n);
     } else {
-      const position=positionMonth(source,id)?.find(p=>source.id+"/"+key(p)===item.id);
+      const current = source.positions ?? [];
+      const holding = current.find(p => source.id+"/"+key(p)===item.id);
+      const position = holding && positionInSnapshot(holding,positionMonth(source,id) ?? [],current);
       if(position) return value(position);
     }
   }
@@ -313,21 +315,24 @@ export function brokerMetrics(source:Balance, items:Holding[], col:DynamicsColum
   const end=periods[periods.length-1]!;
   const latest=positionMonth(source,end);
   const all=latest??source.positions??[];
-  const selected=select(all);
+  const current=source.positions ?? [];
+  const selected=select(current).map(p=>positionInSnapshot(p,all,current) ?? p);
   const relevant=(r:Pick<Payout,"instrument_key"|"ticker">)=>entire || belongs(r,selected,all);
   const periodPayouts=(source.payouts??[]).filter(r=>periods.includes(r.month));
   const payouts=periodPayouts.filter(relevant);
-  const unattributed=!entire && periodPayouts.some(r=>!r.instrument_key && !r.ticker);
   const currencies=new Map<string,number>();
   for (const r of payouts) if (r.amount!=null && r.currency) currencies.set(r.currency,(currencies.get(r.currency)??0)+Number(r.amount));
   const payoutText=[...currencies.keys()].some(c=>c!=="rub")
     ? [...currencies].map(([c,v])=>v.toLocaleString("ru-RU",{maximumFractionDigits:2})+" "+c.toUpperCase()).join(" + ") : undefined;
   const covered=since!=null && end>=since && (entire || selected.length>0 && latest!=null);
-  const profit = (covered || payouts.length) && !unattributed && payouts.every(r=>r.currency==="rub" && r.amount!=null)
+  const profit = (covered || payouts.length) && payouts.every(r=>r.currency==="rub" && r.amount!=null)
     ? payouts.reduce((n,r)=>n+Number(r.amount),0) : null;
   const measured = brokerDynamicsReturn(source,items,col,entire);
-  return {...measured, profit, payoutText,
-    payoutAmounts: payoutText && !unattributed && payouts.every(r=>r.currency && r.amount!=null) ? currencies : undefined};
+  const hasUnassignedPayout = !entire && periodPayouts.some(r=>!r.instrument_key && !r.ticker);
+  const roiBasis = hasUnassignedPayout && !measured.roiBasis?.includes("нераспределённых")
+    ? [measured.roiBasis,"без нераспределённых выплат"].filter(Boolean).join(" · ") : measured.roiBasis;
+  return {...measured, roiBasis, profit, payoutText,
+    payoutAmounts: payoutText && payouts.every(r=>r.currency && r.amount!=null) ? currencies : undefined};
 
 }
 

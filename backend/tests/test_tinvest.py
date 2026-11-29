@@ -211,3 +211,28 @@ def test_currency_acquisition_cost_survives_backfill_and_sync_replay(monkeypatch
                     assert "cashUnitCosts" not in positions[0]
         finally:
             conn.rollback()
+
+
+def test_first_priced_instrument_observations_survive_total_only_daily_snapshots(monkeypatch):
+    owner = bank.get_or_create_default_user_id()
+    aid = "roi-qa-" + str(uuid4())
+    stock = {"uid": "qa-stock", "kind": "share", "quantity": "2", "currency": "rub"}
+    bond = {"figi": "qa-bond", "kind": "bond", "quantity": "1", "currency": "rub"}
+    with db_connection() as conn:
+        monkeypatch.setattr(bank, "db_connection", lambda: nullcontext(conn))
+        try:
+            conn.execute("""INSERT INTO tinvest_accounts(user_id,account_id,name,total,currency)
+                         VALUES(%s,%s,'QA',500,'rub')""", (owner, aid))
+            for day, positions in [(1, []), (2, [dict(stock, price="0")]),
+                                   (3, [dict(stock, price="90")]),
+                                   (4, [dict(stock, price="100"), dict(bond, valueRub="110")])]:
+                at = datetime(2026, 11, day, 13, tzinfo=timezone.utc)
+                conn.execute("""INSERT INTO wealth_broker_daily(user_id,account_id,day,amount,currency,observed_at,positions)
+                             VALUES(%s,%s,%s,500,'rub',%s,%s::jsonb)""", (owner,aid,at.date(),at,json.dumps(positions)))
+            view = next(row for row in bank.balances()["items"] if row["id"] == "broker:" + aid)
+            assert view["month_starts"]["2026-11"]["positions"] == []
+            starts = view["position_starts"]["2026-11"]
+            assert {(s["uid"] or s["figi"], s["observed_at"].day) for s in starts} == {("qa-stock",3), ("qa-bond",4)}
+            assert len(starts) == 2
+        finally:
+            conn.rollback()

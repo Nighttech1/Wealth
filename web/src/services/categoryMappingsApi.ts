@@ -1,56 +1,59 @@
-import { FINANCE_API_BASE } from "../config/aiConfig";
+export type SourceDirection = "incoming" | "outgoing";
 
-export interface BudgetCategoryOption {
+interface SourceOperation {
+  bank: string;
+  direction: SourceDirection;
+  received_at: string;
+  kopecks: number;
+  card_suffix?: string | null;
+  line_id: string | null;
+}
+
+export interface CounterpartySource extends SourceOperation {
+  type: "counterparty";
+  counterparty_kind: string;
+  counterparty: string;
+  count: number;
+}
+
+interface UnnamedOperation extends SourceOperation {
+  type: "operation";
   id: string;
-  title: string;
-  flow: "income" | "expense";
+  category_locked: boolean;
 }
 
-export interface BankCategoryMappingItem {
-  id: string;
-  raw_bank_category: string;
-  internal_budget_line_id: string | null;
-  source_flow: "income" | "expense" | null;
-  internal_budget_line_title: string | null;
-  internal_budget_flow: "income" | "expense" | null;
+export type SmsSource = CounterpartySource | UnnamedOperation;
+export type SourceChange =
+  | Pick<CounterpartySource, "type" | "bank" | "direction" | "counterparty_kind" | "counterparty" | "line_id">
+  | { type: "operation"; id: string; line_id: string | null };
+
+export function counterpartyRole(kind: string | null | undefined, incoming: boolean) {
+  if (kind === "merchant") return "Магазин";
+  return incoming ? "Отправитель" : "Получатель";
 }
 
-export interface BankCategoryMappingsDto {
-  bank_key: string;
-  bank_label: string;
-  mappings: BankCategoryMappingItem[];
-  budget_categories: BudgetCategoryOption[];
+export const smsBankNames: Record<string,string> = { vtb: "ВТБ", tbank: "Т-Банк" };
+export const smsDate = new Intl.DateTimeFormat("ru-RU", { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Moscow" });
+export const smsAmount = new Intl.NumberFormat("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: "always" });
+
+export function sourceKey(row: SmsSource) {
+  return row.type === "operation" ? row.id : JSON.stringify([row.bank,row.direction,row.counterparty_kind,row.counterparty]);
 }
 
-export const SUPPORTED_BANKS: Record<string, string> = {
-  vtb: "ВТБ Онлайн",
-  tbank: "Т-Банк",
-};
+const sourcesEndpoint = "/api/v1/director/sms/sources";
 
-async function jsonFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${FINANCE_API_BASE}${path}`, {
-    ...init,
-    headers: {
-      "Content-Type": "application/json",
-      ...(init?.headers ?? {}),
-    },
+export async function loadSmsSources(params: URLSearchParams, signal: AbortSignal): Promise<{items: SmsSource[]; has_more: boolean}> {
+  const response = await fetch(sourcesEndpoint + "?" + params, { signal, cache: "no-store" });
+  if (!response.ok) throw Error("Не удалось загрузить источники операций. Попробуй обновить список.");
+  return response.json();
+}
+
+export async function saveSourceChanges(changes: SourceChange[]) {
+  const response = await fetch(sourcesEndpoint, {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ changes }),
   });
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`API ${res.status}: ${text.slice(0, 200)}`);
+  if (!response.ok) {
+    const json = await response.json().catch(() => null);
+    throw Error(typeof json?.detail === "string" ? json.detail : "Не удалось сохранить изменения. Попробуй ещё раз.");
   }
-  return res.json() as Promise<T>;
 }
-
-export const categoryMappingsApi = {
-  list: (bank: string) =>
-    jsonFetch<BankCategoryMappingsDto>(
-      `/api/v1/settings/category-mappings?bank=${encodeURIComponent(bank)}`
-    ),
-
-  save: (bank: string, changes: Record<string, string | null>) =>
-    jsonFetch<{ saved: number }>("/api/v1/settings/category-mappings", {
-      method: "PUT",
-      body: JSON.stringify({ bank_key: bank, changes }),
-    }),
-};

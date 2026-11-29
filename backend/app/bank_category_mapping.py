@@ -7,6 +7,7 @@ from psycopg import Connection
 from psycopg.rows import dict_row
 from pydantic import BaseModel, Field
 
+from app.director.sms_sources import MATCH_RULE, lock_classification
 from app.bank_constants import BANK_KEY_VTB, UNMAPPED_CATEGORY
 from app.budget_categories_catalog import BUDGET_CATEGORY_CATALOG, owner_budget_categories
 
@@ -175,6 +176,8 @@ def upsert_mapping(
     if not raw_bank_category:
         raise ValueError("Пустая категория банка")
     flow = sms_flow(raw_bank_category)
+    if flow:
+        lock_classification(conn, user_id)
     if internal_budget_line_id is not None:
         target = owner_budget_categories(conn, user_id).get(internal_budget_line_id)
         if target is None:
@@ -199,8 +202,9 @@ def upsert_mapping(
         )
         row = cur.fetchone()
     if flow:
-        conn.execute("""UPDATE sms_events SET budget_line_id=%s
-            WHERE user_id=%s AND bank=%s AND parser_key=%s AND NOT category_locked""",
+        conn.execute(f"""UPDATE sms_events e SET budget_line_id=%s
+            WHERE user_id=%s AND bank=%s AND parser_key=%s AND NOT category_locked
+            AND NOT parser_own_transfer AND NOT EXISTS (SELECT 1 FROM sms_counterparty_rules r WHERE {MATCH_RULE})""",
             (internal_budget_line_id, user_id, bank_key, raw_bank_category))
     if not row:
         raise RuntimeError("bank_category_mapping upsert failed")

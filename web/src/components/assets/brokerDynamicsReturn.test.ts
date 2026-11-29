@@ -63,6 +63,23 @@ describe("observed ROI in dynamics", () => {
     expect(read(source,false,months("2026-12")).profitability).toBeNull();
   });
 
+  it("uses the first priced daily holding even when the account's first snapshot had no prices or holdings",()=>{
+    const held = {...stock,figi:"FIGI_QA",price:"60"};
+    const legacy = {...stock,uid:undefined,ticker:undefined,instrument:"FIGI_QA",price:"50",observed_at:"2026-11-23T12:00:00Z"};
+    const first = sample("2026-11-20T10:00:00Z",100,[]);
+    const account = {...source,positions:[held],month_ends:{},month_starts:{"2026-11":first},
+      position_starts:{"2026-11":[legacy]},roi_flows:[
+        {...movement("2026-11-24T11:00:00Z","payout",100),instrument_key:null,ticker:""},
+        {...movement("2026-11-24T12:00:00Z","fee",-5),instrument_key:null,ticker:""},
+        movement("2026-11-25T11:00:00Z","payout",2)]};
+    expect(read(account)).toMatchObject({profitability:22,gain:22,invested:100,
+        roiBasis:"с первой оценки 23.11 · без нераспределённых операций счёта"});
+    expect(read(account,false,months("2026-01","2026-11"))).toMatchObject({profitability:22});
+    expect(read({...account,position_starts:{}})).toMatchObject({gain:0,roiBasis:"с первой оценки 29.11"});
+    const conflict = {...legacy,uid:"DIFFERENT",figi:"FIGI_DIFFERENT",ticker:"QA"};
+    expect(read({...account,position_starts:{"2026-11":[conflict]}})).toMatchObject({gain:0});
+  });
+
   it("aggregates by exposed capital and labels partial coverage",()=>{
     expect(combineReturns([{...read(source),gain:-20,invested:100},{...read(source),gain:30,invested:400},
       {profit:null,profitability:null}])).toMatchObject({profitability:2,roiBasis:"учтено 2 из 3"});

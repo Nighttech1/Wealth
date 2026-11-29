@@ -4,13 +4,14 @@ from datetime import date
 import hashlib
 import secrets
 import unicodedata
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Header, HTTPException, Query
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
 
 from app.budget_categories_catalog import BudgetFlow, owner_budget_categories
+from app.director import sms_sources as sources
 from app.director.history import Direction, Offset, Search, Sort, history_window, order_by, where
 from app.db import db_connection
 from app.user_context import get_or_create_default_user_id
@@ -35,8 +36,21 @@ class Event(BaseModel):
     mcc: str | None = Field(default=None, pattern=r"^[0-9]{4}$")
     balance_kopecks: int | None = Field(default=None, strict=True, ge=-10**14, le=10**14)
     card_suffix: str | None = Field(default=None, pattern=r"^[0-9]{4}$")
+    counterparty_kind: sources.Kind | None = None
+    counterparty: str | None = Field(default=None, max_length=80)
     received_at: AwareDatetime
     kopecks: int = Field(strict=True, ge=-10**14, le=10**14)
+
+    @field_validator("counterparty")
+    @classmethod
+    def readable_name(cls, name, info: ValidationInfo):
+        return sources.clean_name(name, info.data.get("counterparty_kind")) if name is not None else None
+
+    @model_validator(mode="after")
+    def complete_name(self):
+        if (self.counterparty_kind is None) != (self.counterparty is None):
+            raise ValueError("Для названия требуется тип контрагента")
+        return self
 
 
 @router.get("/status")
@@ -97,28 +111,43 @@ def receive(body: Event, authorization: str = Header(default="")):
             raise HTTPException(401, "Ключ отозван")
         from app.budget_categories_catalog import get_budget_category_title
         owner = row[0]
+        sources.lock_classification(conn, owner)
         fallback = body.category
+        own = fallback == "own-transfer"
         raw = None
-        line = fallback
-        if fallback != "own-transfer":
+        if not own:
             label = get_budget_category_title(fallback) if fallback else None
             raw = "SMS · " + (label or (f"MCC {body.mcc}" if body.mcc else None) or body.bank_label or ("Прочие поступления" if body.kopecks > 0 else "Прочие списания"))
-            rule = conn.execute("""INSERT INTO bank_category_mapping(user_id,bank_key,raw_bank_category,internal_budget_line_id)
-                VALUES (%s,%s,%s,%s) ON CONFLICT(user_id,bank_key,raw_bank_category) DO UPDATE
-                SET raw_bank_category=excluded.raw_bank_category RETURNING internal_budget_line_id""",
-                (owner, body.bank, raw, fallback)).fetchone()
-            line = rule[0]
-        conn.execute("""INSERT INTO sms_events(user_id,event_id,bank,received_at,kopecks,budget_line_id,parser_key)
-            VALUES(%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (user_id,event_id) DO UPDATE
-            SET parser_key=excluded.parser_key,
-                budget_line_id=CASE WHEN sms_events.category_locked THEN sms_events.budget_line_id ELSE excluded.budget_line_id END
-            WHERE sms_events.bank=excluded.bank AND sms_events.kopecks=excluded.kopecks
-            AND sms_events.received_at=excluded.received_at""",
-            (owner,body.event_id,body.bank,body.received_at,body.kopecks,line,raw))
-        if body.card_suffix:
-            conn.execute("""UPDATE sms_events SET card_suffix=%s,balance_kopecks=%s
-                WHERE user_id=%s AND event_id=%s AND bank=%s AND received_at=%s AND kopecks=%s AND card_suffix IS NULL""",
-                (body.card_suffix,body.balance_kopecks,row[0],body.event_id,body.bank,body.received_at,body.kopecks))
+            conn.execute("""INSERT INTO bank_category_mapping(user_id,bank_key,raw_bank_category,internal_budget_line_id)
+                VALUES (%s,%s,%s,%s) ON CONFLICT(user_id,bank_key,raw_bank_category) DO NOTHING""",
+                (owner, body.bank, raw, fallback))
+        name = None if own else body.counterparty
+        kind = body.counterparty_kind if name else None
+        saved = conn.execute("""INSERT INTO sms_events AS e
+            (user_id,event_id,bank,received_at,kopecks,parser_key,parser_own_transfer,
+             counterparty_kind,counterparty,counterparty_key,card_suffix,balance_kopecks)
+            VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (user_id,event_id) DO UPDATE SET
+                parser_own_transfer=e.parser_own_transfer OR excluded.parser_own_transfer,
+                parser_key=CASE WHEN e.parser_own_transfer OR excluded.parser_own_transfer THEN NULL
+                    WHEN e.counterparty IS NOT NULL AND excluded.counterparty IS NULL THEN e.parser_key
+                    WHEN excluded.parser_key IN ('SMS · Прочие поступления','SMS · Прочие списания')
+                        THEN coalesce(e.parser_key,excluded.parser_key) ELSE excluded.parser_key END,
+                counterparty=CASE WHEN e.parser_own_transfer OR excluded.parser_own_transfer THEN NULL
+                    ELSE coalesce(e.counterparty,excluded.counterparty) END,
+                counterparty_kind=CASE WHEN e.parser_own_transfer OR excluded.parser_own_transfer THEN NULL
+                    ELSE coalesce(e.counterparty_kind,excluded.counterparty_kind) END,
+                counterparty_key=CASE WHEN e.parser_own_transfer OR excluded.parser_own_transfer THEN NULL
+                    ELSE coalesce(e.counterparty_key,excluded.counterparty_key) END,
+                card_suffix=coalesce(e.card_suffix,excluded.card_suffix),
+                balance_kopecks=coalesce(e.balance_kopecks,excluded.balance_kopecks)
+            WHERE e.bank=excluded.bank AND e.kopecks=excluded.kopecks AND e.received_at=excluded.received_at
+            RETURNING event_id""",
+            (owner,body.event_id,body.bank,body.received_at,body.kopecks,raw,own,kind,name,
+             name.casefold() if name else None,body.card_suffix,body.balance_kopecks)).fetchone()
+        if not saved:
+            raise HTTPException(409, "Идентификатор уже принадлежит другой операции")
+        conn.execute(f"""UPDATE sms_events e SET budget_line_id={sources.AUTO_LINE}
+            WHERE user_id=%s AND event_id=%s AND NOT category_locked""", (owner,body.event_id))
     return {"ok": True}
 
 
@@ -130,7 +159,7 @@ def revoke():
 
 
 class CategoryChoice(BaseModel):
-    line_id: str = Field(min_length=1, max_length=64)
+    line_id: sources.Line | None
 
 
 class CategoryTitle(BaseModel):
@@ -204,26 +233,50 @@ def rename_category(line_id: str, body: CategoryTitle):
 def choose_category(event_id: UUID, choice: CategoryChoice):
     owner = get_or_create_default_user_id()
     with db_connection() as conn:
-        entry = owner_budget_categories(conn, owner).get(choice.line_id)
-        if entry is None and choice.line_id != "own-transfer":
-            raise HTTPException(422, "Неизвестная статья бюджета")
-        updated = conn.execute("""UPDATE sms_events SET budget_line_id=%s,category_locked=true
-            WHERE user_id=%s AND event_id=%s AND (%s OR (kopecks > 0)=%s) RETURNING event_id""",
-            (choice.line_id, owner, event_id, choice.line_id == "own-transfer", (entry or {}).get("flow") == "income")).fetchone()
-        if not updated:
-            raise HTTPException(422, "Операция отсутствует или статья не подходит по направлению")
+        sources.lock_classification(conn, owner)
+        sources.assign_event(conn, owner, owner_budget_categories(conn, owner), event_id, choice.line_id)
     return {"ok": True}
+
+
+@router.get("/sources")
+def observed_sources(bank: sources.Bank | None = None, direction: sources.SourceDirection | None = None,
+                     q: Search = "", offset: Offset = 0, limit: Annotated[int, Query(ge=1, le=100)] = 50):
+    owner = get_or_create_default_user_id()
+    with db_connection() as conn:
+        return sources.list_sources(conn, owner, bank, direction, q, offset, limit)
+
+
+@router.put("/sources")
+def save_sources(body: sources.SourceChanges):
+    owner = get_or_create_default_user_id()
+    with db_connection() as conn:
+        sources.lock_classification(conn, owner)
+        catalog = owner_budget_categories(conn, owner)
+        for change in body.changes:
+            if isinstance(change, sources.CounterpartyRule):
+                sources.save_rule(conn, owner, catalog, change)
+            else:
+                sources.assign_event(conn, owner, catalog, change.id, change.line_id)
+    return {"saved": len(body.changes)}
 
 
 @router.get("/recent")
 def recent(offset: Offset = 0, q: Search = "", bank: Literal["vtb", "tbank", ""] = "",
            category: str = "", direction: Direction = "", since: date | None = None,
-           until: date | None = None, sort: Sort = "newest"):
+           until: date | None = None, sort: Sort = "newest",
+           counterparty: Annotated[str | None, Query(max_length=80)] = None,
+           counterparty_kind: sources.Kind | None = None):
     owner = get_or_create_default_user_id()
     clauses, values = history_window("received_at", "kopecks", direction, since, until)
     if bank:
         clauses.append("bank=%s")
         values.append(bank)
+    if counterparty is not None:
+        clauses.append("counterparty_key=%s")
+        values.append(unicodedata.normalize("NFKC", " ".join(counterparty.split())).casefold())
+    if counterparty_kind is not None:
+        clauses.append("counterparty_kind=%s")
+        values.append(counterparty_kind)
     if category == "uncategorized":
         clauses.append("budget_line_id IS NULL")
     elif category in {"inc-unmapped", "exp-unmapped"}:
@@ -242,17 +295,20 @@ def recent(offset: Offset = 0, q: Search = "", bank: Literal["vtb", "tbank", ""]
             lines = [c["id"] for c in catalog if term in c["title"].casefold()]
             clauses.append("""(bank=ANY(%s) OR budget_line_id=ANY(%s) OR
                 (budget_line_id IS NULL AND (%s OR (kopecks > 0 AND %s) OR (kopecks < 0 AND %s)))
+                OR strpos(coalesce(counterparty_key,''),%s)>0 OR strpos(card_suffix,%s)>0
                 OR strpos((kopecks::numeric / 100)::numeric(20,2)::text,%s)>0)""")
             values.extend([banks, lines, term in "без категории", "inc-unmapped" in lines,
-                           "exp-unmapped" in lines, term.replace(",", ".").replace(" ", "")])
-        batch = conn.execute("""SELECT bank,received_at,kopecks,event_id,budget_line_id,parser_key FROM sms_events
+                           "exp-unmapped" in lines, unicodedata.normalize("NFKC", " ".join(term.split())), term, term.replace(",", ".").replace(" ", "")])
+        batch = conn.execute("""SELECT bank,received_at,kopecks,event_id,budget_line_id,parser_key,
+                    counterparty_kind,counterparty,category_locked,card_suffix FROM sms_events
             WHERE user_id=%s""" + where(clauses) + f" ORDER BY {order} LIMIT 51 OFFSET %s",
             [owner, *values, offset]).fetchall()
     rows = batch[:50]
-    return {"reply": "\n".join(f"{t:%d.%m %H:%M %z} · {bank} · {k/100:+.2f} ₽" for bank,t,k,_,_,_ in rows)
+    return {"reply": "\n".join(f"{t:%d.%m %H:%M %z} · {bank} · {k/100:+.2f} ₽" for bank,t,k,*_ in rows)
             or "Событий пока нет",
-            "items": [{"bank": bank, "received_at": ts, "kopecks": amount, "id": event_id, "line_id": line_id, "parser_key": parser_key}
-                      for bank, ts, amount, event_id, line_id, parser_key in rows],
+            "items": [{"bank": bank, "received_at": ts, "kopecks": amount, "id": event_id, "line_id": line_id, "parser_key": parser_key,
+                       "counterparty_kind": kind,"counterparty": name,"category_locked": locked,"card_suffix": suffix}
+                      for bank, ts, amount, event_id, line_id, parser_key, kind, name, locked, suffix in rows],
             "categories": catalog, "has_more": len(batch) > 50}
 
 @router.get("/budget-fact")

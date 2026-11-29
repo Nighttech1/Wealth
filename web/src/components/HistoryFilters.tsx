@@ -7,7 +7,7 @@ type Criteria = Record<string, string>;
 function initialCriteria():Criteria {
   const result:Criteria={};
   const params=new URLSearchParams(window.location.search);
-  for(const key of ["since","until","category","direction"]) {
+  for(const key of ["since","until","category","direction","q","bank","counterparty","counterparty_kind"]) {
     const value=params.get(key);
     if(value) result[key]=value;
   }
@@ -25,7 +25,7 @@ export function useHistoryQuery() {
     setOffset(0);
     setCriteria(next);
   }
-  return { suffix: encoded ? "?" + encoded : "", filtered, offset, setOffset, apply };
+  return { criteria, suffix: encoded ? "?" + encoded : "", filtered, offset, setOffset, apply };
 }
 
 const fieldClass = "mt-1 block min-h-11 w-full min-w-0 rounded-lg border border-slate-700 bg-slate-900 px-3 text-base text-white";

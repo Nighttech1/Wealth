@@ -552,6 +552,32 @@ def balances():
             if source is not None:
                 source["month_starts"][row.pop("month")] = row
                 source.setdefault("roi_since", source["income_since"] if source["roi_complete"] and source["income_since"] else row["observed_at"])
+        # A month can begin with a total-only snapshot. Keep the first priced holding
+        # for each instrument and identifier generation, without exporting daily portfolios.
+        priced_starts = cur.execute("""WITH positions AS (
+                SELECT d.account_id,to_char(d.day,'YYYY-MM') AS month,d.observed_at,p,
+                       coalesce(nullif(p->>'uid',''),nullif(p->>'figi',''),nullif(p->>'instrument',''),p->>'ticker') AS identity
+                FROM wealth_broker_daily d CROSS JOIN LATERAL jsonb_array_elements(
+                    CASE WHEN jsonb_typeof(d.positions)='array' THEN d.positions ELSE '[]'::jsonb END) p
+                WHERE d.user_id=%s AND lower(d.currency)='rub'
+            ) SELECT DISTINCT ON (account_id,month,p->>'kind',identity)
+                'broker:'||account_id AS id,month,observed_at,p->>'uid' AS uid,p->>'figi' AS figi,
+                p->>'instrument' AS instrument,p->>'ticker' AS ticker,p->>'kind' AS kind,
+                p->>'quantity' AS quantity,p->>'valueRub' AS "valueRub",p->>'price' AS price,
+                p->>'currency' AS currency,p->>'accrued' AS accrued
+            FROM positions
+            WHERE identity IS NOT NULL AND nullif(p->>'quantity','')::numeric>0
+              AND (nullif(p->>'price','') IS NULL OR (p->>'price')::numeric>0)
+              AND (
+                nullif(p->>'valueRub','')::numeric>0 OR
+                (p->>'valueRub' IS NULL AND lower(p->>'currency')='rub' AND nullif(p->>'price','')::numeric>0) OR
+                (p->>'kind'='available_cash' AND p->>'instrument'='RUB'))
+            ORDER BY account_id,month,p->>'kind',identity,observed_at""", (owner,))
+        for row in priced_starts:
+            source = by_id.get(row.pop("id"))
+            if source is not None:
+                month = row.pop("month")
+                source.setdefault("position_starts", {}).setdefault(month, []).append(row)
         flows = cur.execute("""SELECT 'broker:'||m.account_id AS id, m.occurred_at AS at, m.operation_type,
                 m.instrument_key, m.ticker, lower(m.currency) AS currency, m.amount, m.fx_unit, m.fx_quantity,
                 CASE WHEN lower(m.currency)='rub' THEN m.amount ELSE

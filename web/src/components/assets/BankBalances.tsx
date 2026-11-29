@@ -12,7 +12,7 @@ export type Trade = Omit<Payout,"amount"> & {purchases:number|string; proceeds:n
 export type RoiFlow = Pick<Payout,"ticker"|"instrument_key"|"amount"|"currency"> & {
   at:string; amount_rub?:number|string|null; fx_unit?:string|null; fx_quantity?:string|number|null; kind:"payout"|"buy"|"sell"|"fee"|"deposit"|"withdrawal"|"transfer"|"cash_transfer"|"cash";
 };
-export type Balance = { roi_complete?:boolean; roi_since?:string; roi_flows?:RoiFlow[]; month_starts?:Record<string,MonthEnd>; trades?:Trade[]; income_since?:string|null; payouts?:Payout[]; month_ends?:Record<string,MonthEnd>; asset_classes?:Record<string,string>; purpose?:"mortgage"|"car"|null; positions?:Position[]; id:string; name:string; amount:number|string; origin:string; observed_at:string; asset_id:string|null; account_type:string|null };
+export type Balance = { position_starts?:Record<string,(Position & {observed_at:string})[]>; roi_complete?:boolean; roi_since?:string; roi_flows?:RoiFlow[]; month_starts?:Record<string,MonthEnd>; trades?:Trade[]; income_since?:string|null; payouts?:Payout[]; month_ends?:Record<string,MonthEnd>; asset_classes?:Record<string,string>; purpose?:"mortgage"|"car"|null; positions?:Position[]; id:string; name:string; amount:number|string; origin:string; observed_at:string; asset_id:string|null; account_type:string|null };
 const endpoint = "/api/v1/director/tinvest/";
 export function useBalances() {
   const [items,setItems] = useState<Balance[]>([]);

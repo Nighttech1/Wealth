@@ -1,5 +1,6 @@
 """Browser release check. Only synthetic preview data may appear in screenshots."""
 import hashlib
+from collections import Counter
 import os
 import re
 import zipfile
@@ -441,7 +442,7 @@ def verify_november_roi(page, table):
         const signs = () => ({positive:0,negative:0,zero:0,unknown:0});
         const counts = {portfolio:signs(),group:signs(),position:signs(),total:signs()};
         const legacy = {priceSincePurchase:signs(),measuredPeriod:signs(),portfolioSincePurchase:signs(),noOpeningPortfolio:0,zeroValuationOnHeldSecurity:0};
-        const audited = {portfolio:0, mismatch:0};
+        const audited = {portfolio:0, pricedSecurities:0, coveredSecurities:0, annualSecurities:0, twoDates:0, verifiedPositions:0, mismatch:0};
         const response = await fetch('/api/v1/director/tinvest/balances',{cache:'no-store'});
         if (!response.ok) throw Error('Cannot reconcile November ROI');
         const accounts = (await response.json()).items.filter(a=>a.origin==='broker' && a.asset_id!=='@skip');
@@ -494,6 +495,58 @@ def verify_november_roi(page, table):
                     }
                 }
                 legacy.priceSincePurchase[sign(numeric(pos.gainPercent))]++;
+            }
+            for (const p of close.positions??[]) {
+                if (!['share','bond','etf'].includes(p.kind) || !(Number(p.quantity)>0 && value(p)>0)) continue;
+                const itemRow = rows.find(r=>r.dataset.dynamicsRow===a.id+'/'+key(p));
+                if (!itemRow) continue;
+                const cell = itemRow.querySelector(column), roi = displayed(cell);
+                audited.pricedSecurities++;
+                if (roi!=null) audited.coveredSecurities++;
+                if (displayed(itemRow.querySelector('[data-year-roi="2026"]'))!=null) audited.annualSecurities++;
+                const unique = p.ticker && close.positions.filter(q=>q.ticker===p.ticker).length===1;
+                const same = q => (!q.kind || q.kind===p.kind) && !(q.uid && p.uid && q.uid!==p.uid)
+                    && !(q.figi && p.figi && q.figi!==p.figi) &&
+                    ([q.uid,q.figi,q.instrument].some(s=>s && [p.uid,p.figi].includes(s)) ||
+                     unique && [q.instrument,q.ticker].includes(p.ticker));
+                const first = [];
+                const record = (pos, at) => {
+                    if (pos && value(pos)>0 && at) first.push({amount:value(pos),when:Date.parse(at),quantity:Number(pos.quantity)});
+                };
+                const openRow = prior?.positions?.find(same);
+                if (openRow) record(openRow,prior.observed_at);
+                const start = a.month_starts?.['2026-11'];
+                if(start?.positions) record(start.positions.find(same),start.observed_at);
+                for(const q of a.position_starts?.['2026-11']??[]) if(same(q)) record(q,q.observed_at);
+                record(p,close.observed_at);
+                first.sort((x,y)=>x.when-y.when);
+                let opening = first[0];
+                if (!opening || !Array.isArray(a.roi_flows)) continue;
+                if (cell?.textContent.includes('с открытия позиции'))
+                    opening = {amount:0,when:Date.parse('2026-11-01T00:00:00+03:00')-1,quantity:0};
+                const stop = Date.parse(close.observed_at);
+                if (opening.when>stop) continue;
+                const window = a.roi_flows.filter(r=>Date.parse(r.at)>opening.when && Date.parse(r.at)<=stop);
+                const linked = r=>r.instrument_key ? [p.uid,p.figi].includes(r.instrument_key) : unique && r.ticker===p.ticker;
+                const own = window.filter(linked);
+                if (own.some(r=>['transfer','cash_transfer'].includes(r.kind))) continue;
+                const unknownTrade = window.some(r=>['buy','sell','transfer','cash_transfer'].includes(r.kind) && !r.instrument_key && !r.ticker);
+                if (unknownTrade && opening.quantity!==Number(p.quantity)) continue;
+                if (!a.roi_complete && Date.parse(a.roi_since)>opening.when) continue;
+                let buys=0,sells=0,payments=0,valid=true;
+                for (const r of own) {
+                    if(!['payout','fee','buy','sell'].includes(r.kind)) continue;
+                    const rub=numeric(r.amount_rub)??(r.currency==='rub'?numeric(r.amount):null);
+                    if(rub===null) {valid=false; break;}
+                    if(r.kind==='buy') buys+=Math.abs(rub);
+                    else if(r.kind==='sell') sells+=Math.abs(rub);
+                    else payments+=rub;
+                }
+                if (!valid || !(opening.amount+buys>0)) continue;
+                const expected = 100*(value(p)+sells+payments-opening.amount-buys)/(opening.amount+buys);
+                audited.verifiedPositions++;
+                if (opening.when<stop) audited.twoDates++;
+                if (roi===null || Math.abs(roi-expected)>0.0001) audited.mismatch++;
             }
             const row = rows.find(r=>r.dataset.dynamicsRow==='cat-'+a.id);
             const cell = row?.querySelector(column);
@@ -603,6 +656,185 @@ def select_budget_month(page, month):
         page.get_by_role("button", name=f"Месяц {month}", exact=True).click()
 
 
+def verify_live_sms_sources(page):
+    # An SMS may arrive between the two reads. Refresh once before reporting a mismatch.
+    def pages(endpoint):
+        rows = []
+        while True:
+            response = page.request.get(SITE + "/api/v1/director/sms/" + endpoint, params={"offset":len(rows)})
+            assert response.ok, "Cannot verify SMS source coverage"
+            batch = response.json()
+            rows.extend(batch["items"])
+            if not batch["has_more"]:
+                return rows
+            assert batch["items"], "SMS pagination failed to advance"
+
+    def key(item, direction):
+        if not item["counterparty"]:
+            return ("operation", item["id"])
+        # The API persists normalized display names and groups on their Unicode casefold.
+        return (item["bank"], direction, item["counterparty_kind"], item["counterparty"].casefold())
+
+    for attempt in range(2):
+        history, sources = pages("recent"), pages("sources")
+        expected = Counter(key(row, "incoming" if row["kopecks"] > 0 else "outgoing") for row in history)
+        actual = {key(row,row["direction"]):row["count"] for row in sources}
+        covered = actual == expected and len(sources) == len(expected)
+        if covered or attempt == 1:
+            break
+    assert covered, "The SMS source list does not cover the received history"
+    named = sum(row["type"] == "counterparty" and bool(row["counterparty"]) for row in sources)
+    unnamed = sum(row["type"] == "operation" and not row["counterparty"] and row["count"] == 1 for row in sources)
+    assert named + unnamed == len(sources), "Unexpected SMS source type"
+    bank_count = len({row["bank"] for row in history})
+    if history:
+        table = page.get_by_role("table", name="Источники операций")
+        expect(table).to_be_visible()
+        catalog = page.request.get(SITE + "/api/v1/director/sms/categories")
+        assert catalog.ok
+        choices = {flow: {"", "own-transfer"} for flow in ("income", "expense")}
+        for item in catalog.json()["categories"]:
+            choices[item["flow"]].add(item["id"])
+        # Return only option ids; an assertion failure must not print an owner's row.
+        visible = table.locator("tbody tr[data-source-type]").evaluate_all(
+            """rows => rows.map(row => [row.dataset.direction, Array.from(row.querySelector('select').options, i=>i.value)])""")
+        assert len(visible) == min(len(sources),50), "Unexpected SMS settings row count"
+        assert all(choices["income" if direction == "incoming" else "expense"] == set(options)
+                   for direction, options in visible), "Some available budget categories are missing from the sources"
+    else:
+        expect(page.get_by_text("Источники появятся после получения банковских SMS.")).to_be_visible()
+    print("Owner SMS source coverage:", len(history), "events,", named, "named groups,",
+          unnamed, "individual unnamed operations,", bank_count, "banks")
+
+
+def verify_preview_sms_sources(page, width, device_token):
+    # The signed device upload, owner GETs and owner PUTs all use the real isolated preview API.
+    assert not LIVE
+    base = "/api/v1/director/sms/"
+    suffix = "Альфа" if width < 768 else "Бета"
+    merchant, person = f"Магазин QA {suffix}", f"Получатель QA {suffix}"
+    card = "1646"  # The fixture already uses this VTB card on a later date.
+    month = "2025-01" if width < 768 else "2025-02"
+
+    def event(day, amount, bank, kind=None, name=None):
+        value = {"event_id":str(uuid4()), "bank":bank, "kopecks":amount,
+                 "received_at":f"{month}-{day:02}T13:00:00+03:00"}
+        if name:
+            value.update(counterparty_kind=kind, counterparty=name)
+        return value
+
+    purchases = [event(d, -1100 - d, "vtb", "merchant", merchant) for d in (1,2,7)]
+    purchases[1].update(card_suffix=card, balance_kopecks=12345)
+    incoming = event(3, 2222, "tbank", "person", person)
+    outgoing = event(4, -3333, "tbank", "person", person)
+    single = event(5, -4444, "vtb")
+    independent = event(6, -5555, "vtb")
+
+    def deliver(*events):
+        with httpx.Client(base_url="http://127.0.0.1:8081",
+                          headers={"Authorization":"Bearer " + device_token}) as phone:
+            for sms in events:
+                phone.post(base + "events", json=sms).raise_for_status()
+
+    similar = event(8, -8888, "vtb", "merchant", merchant + " Плюс")
+    namesake = event(9, -9999, "vtb", "organization", merchant)
+    deliver(*purchases[:2], incoming, outgoing, single, independent, similar, namesake)
+    page.reload(wait_until="domcontentloaded")
+    block = page.locator("#category-rules")
+    table = block.get_by_role("table", name="Источники операций")
+    rows = table.locator("tbody tr")
+    shop = rows.filter(has=page.get_by_text(merchant, exact=True)).filter(has=page.get_by_text("Списание · Магазин", exact=True))
+    receive = table.locator('[data-direction=incoming]').filter(has_text=person)
+    send = table.locator('[data-direction=outgoing]').filter(has_text=person)
+    unnamed = table.locator(f'tr[data-operation-id="{single["event_id"]}"]')
+    second_unnamed = table.locator(f'tr[data-operation-id="{independent["event_id"]}"]')
+    expect(shop).to_have_count(1)
+    expect(shop).to_contain_text(card)
+    expect(receive).to_have_count(1)
+    expect(send).to_have_count(1)
+    expect(unnamed).to_contain_text("Без имени")
+    expect(second_unnamed).to_be_visible()
+    assert block.evaluate("el => document.documentElement.scrollWidth <= innerWidth + 1"), "Settings overflows the viewport"
+
+    editor = page.get_by_role("region", name="Категории операций и бюджета")
+    title = f"Категория из настроек QA {width}"
+    editor.get_by_label("Название категории").fill(title)
+    with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/sms/categories")) as created:
+        editor.get_by_role("button", name="Добавить категорию").click()
+    assert created.value.ok
+    custom = created.value.json()["id"]
+    expect(shop.locator(f'option[value="{custom}"]')).to_have_text(title)
+    expect(send.locator(f'option[value="{custom}"]')).to_have_count(1)
+    expect(receive.locator(f'option[value="{custom}"]')).to_have_count(0)
+    for row in (shop, send, receive, unnamed):
+        expect(row.locator('option[value="own-transfer"]')).to_have_count(1)
+
+    def save():
+        with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/sms/sources")) as saved:
+            block.get_by_role("button", name="Сохранить", exact=True).click()
+        assert saved.value.ok
+        expect(block.get_by_role("button",name="Сохранить",exact=True)).to_be_disabled()
+
+    shop.get_by_role("combobox").select_option(custom)
+    block.get_by_label("Банк источника").select_option("tbank")
+    block.get_by_label("Направление операции").select_option("incoming")
+    block.get_by_label("Поиск источников").fill(person)
+    block.get_by_role("button", name="Найти", exact=True).click()
+    expect(rows).to_have_count(1)
+    receive.get_by_role("combobox").select_option("income-extra")
+    block.get_by_label("Направление операции").select_option("outgoing")
+    send.get_by_role("combobox").select_option("own-transfer")
+    block.get_by_label("Банк источника").select_option("")
+    block.get_by_label("Направление операции").select_option("")
+    block.get_by_label("Поиск источников").fill("")
+    block.get_by_role("button", name="Найти", exact=True).click()
+    unnamed.get_by_role("combobox").select_option("transport")
+    save()
+    page.reload(wait_until="domcontentloaded")
+    expect(shop.get_by_role("combobox")).to_have_value(custom)
+    expect(receive.get_by_role("combobox")).to_have_value("income-extra")
+    expect(send.get_by_role("combobox")).to_have_value("own-transfer")
+    expect(unnamed.get_by_role("combobox")).to_have_value("transport")
+
+    operations = shop.get_by_role("link", name=re.compile(r"[Оо]перации \(2\)$"))
+    expect(operations).to_have_attribute("href", re.compile("counterparty_kind=merchant"))
+    operations.click()
+    history = page.get_by_role("table",name="Операции по SMS")
+    expect(history.locator("tbody tr")).to_have_count(2)
+    expect(history).to_contain_text(merchant)
+    manual = history.locator(f'tr[data-event-id="{purchases[0]["event_id"]}"]')
+    with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/category")) as locked:
+        manual.get_by_role("combobox").select_option("restaurants")
+    assert locked.value.ok
+    page.get_by_role("link",name="Все источники").click()
+    expect(history.locator(f'tr[data-event-id="{namesake["event_id"]}"]')).to_be_visible()
+    page.goto(SITE + "/settings#category-rules",wait_until="domcontentloaded")
+    shop.get_by_role("combobox").select_option("food")
+    save()
+    deliver(purchases[0], purchases[2])
+
+    history_response = page.request.get(SITE + base + "recent",params={"since":month+"-01","until":month+"-28"})
+    assert history_response.ok
+    classified = {x["id"]:(x["line_id"],x["category_locked"]) for x in history_response.json()["items"]}
+    assert len(classified) == 9
+    for item, line, locked_status in (
+        (purchases[0], "restaurants", True), (purchases[1], "food", False), (purchases[2], "food", False),
+        (incoming, "income-extra", False), (outgoing, "own-transfer", False),
+        (single, "transport", True), (independent, None, False),
+        (similar, None, False), (namesake, None, False),
+    ):
+        assert classified[item["event_id"]] == (line,locked_status)
+    facts_response = page.request.get(SITE + base + "budget-fact", params={"month":month})
+    assert facts_response.ok
+    facts = {i["category"]:i["kopecks"] for i in facts_response.json()["items"]}
+    assert facts.get("food") == abs(purchases[1]["kopecks"] + purchases[2]["kopecks"])
+    assert facts.get("restaurants") == abs(purchases[0]["kopecks"])
+    assert facts.get("income-extra") == incoming["kopecks"] and "own-transfer" not in facts
+    page.reload(wait_until="domcontentloaded")
+    expect(shop.get_by_role("combobox")).to_have_value("food")
+    print("SMS merchants, transfer directions, unnamed operations, custom category, replay and manual lock verified", width)
+
+
 def verify(context, width):
     page = context.new_page()
     page.set_default_timeout(25000)
@@ -663,6 +895,7 @@ def verify(context, width):
         expect(pair).to_be_visible()
         response = httpx.post("http://127.0.0.1:8081/api/v1/director/sms/pair", json={"code":code})
         assert response.is_success
+        device_token = response.json()["token"]
         linked = True
 
     if linked:
@@ -1022,9 +1255,10 @@ def verify(context, width):
         expect(history.or_(empty)).to_be_visible(timeout=25000)
         print("Owner SMS history:", "has events" if history.is_visible() else "empty")
     else:
-        expect(page.get_by_role("table",name="Операции по SMS").locator("tbody tr")).to_have_count(3)
-        expect(page.get_by_role("table",name="Операции по SMS").get_by_text("ВТБ",exact=True).first).to_be_visible()
-        expect(page.get_by_role("table",name="Операции по SMS").get_by_text("Т-Банк",exact=True)).to_be_visible()
+        # The first preview also leaves its dated SMS acceptance fixtures in this database.
+        expect(page.get_by_role("table",name="Операции по SMS").locator("tbody tr").nth(2)).to_be_visible()
+        expect(page.get_by_role("table",name="Операции по SMS").get_by_text(re.compile(r"^ВТБ(?: ·|$)")).first).to_be_visible()
+        expect(page.get_by_role("table",name="Операции по SMS").get_by_text(re.compile(r"^Т-Банк(?: ·|$)")).first).to_be_visible()
         Path("ui-evidence").mkdir(exist_ok=True)
         page.screenshot(path=f"ui-evidence/operations-{width}.png")
     filters = page.get_by_role("search",name="Поиск и фильтры")
@@ -1045,7 +1279,7 @@ def verify(context, width):
     print("SMS history filters verified", width)
     category = page.get_by_role("table",name="Операции по SMS").get_by_role("combobox",name="Статья бюджета")
     if not LIVE:
-        expense = page.get_by_role("table",name="Операции по SMS").locator("tbody tr").filter(has=page.get_by_text("ВТБ", exact=True)).first.get_by_role("combobox")
+        expense = page.get_by_role("table",name="Операции по SMS").locator("tbody tr").filter(has=page.get_by_text(re.compile(r"^ВТБ(?: ·|$)"))).first.get_by_role("combobox")
         line = "food" if width < 768 else "restaurants"
         with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/category")) as saved:
             expense.select_option(line)
@@ -1071,24 +1305,10 @@ def verify(context, width):
         page.get_by_role("button",name="Сохранить интервал").click()
         expect(page.get_by_text("Интервал сохранён",exact=True)).to_be_visible()
     page.get_by_role("link",name="Категории",exact=True).click()
-    mapping_table = page.get_by_role("table",name="Сопоставление категорий")
-    expect(mapping_table.get_by_role("columnheader")).to_have_count(2)
-    expect(mapping_table.get_by_role("columnheader",name="Категория из SMS")).to_be_visible()
-    expect(mapping_table.get_by_role("columnheader",name="Категория в Wealth")).to_be_visible()
-    if not LIVE:
-        editor = page.get_by_role("region",name="Категории операций и бюджета")
-        title = f"Категория из настроек QA {width}"
-        editor.get_by_label("Название категории").fill(title)
-        editor.get_by_role("button",name="Добавить категорию").click()
-        expect(editor.get_by_text("Сохранено",exact=True)).to_be_visible()
-        expect(mapping_table.locator("select").first.locator("option",has_text=title)).to_have_count(1)
-        block = page.locator("#category-rules")
-        block.get_by_role("button",name="Добавить правило").click()
-        block.get_by_label("Новая категория из SMS").fill(f"Новая QA {width}")
-        block.get_by_label("Категория Wealth для нового правила").select_option(label=title)
-        block.get_by_role("button",name="Сохранить",exact=True).click()
-        expect(mapping_table.get_by_role("rowheader",name=f"Новая QA {width}")).to_be_visible()
-    print("Sync interval and two-column SMS mapping verified", width)
+    if LIVE:
+        verify_live_sms_sources(page)
+    else:
+        verify_preview_sms_sources(page, width, device_token)
     page.goto(SITE + "/")
     stamp = page.get_by_test_id("last-synchronization")
     expect(stamp).to_contain_text("Последняя синхронизация")
@@ -1113,18 +1333,6 @@ def verify(context, width):
         nav.get_by_role("link",name="Бюджет",exact=True).click()
         nav.get_by_role("link",name="Настройки",exact=True).click()
         page.get_by_role("link",name="Категории",exact=True).click()
-        rules=page.locator("#category-rules")
-        rule=rules.get_by_label("Статья для SMS · Покупки QA",exact=True)
-        save=rules.get_by_role("button",name="Сохранить",exact=True)
-        line="food" if width<768 else "restaurants"
-        rule.select_option(line)
-        expect(save).to_be_enabled()
-        save.click()
-        expect(rules.get_by_text("Правила сохранены",exact=True)).to_be_visible()
-        nav.get_by_role("link",name="Бюджет",exact=True).click()
-        nav.get_by_role("link",name="Настройки",exact=True).click()
-        page.get_by_role("link",name="Категории",exact=True).click()
-        expect(rule).to_have_value(line)
         nav.get_by_role("link",name="Бюджет",exact=True).click()
         category_name = f"Поездки QA {width}"
         renamed = f"Такси QA {width}"
@@ -1143,7 +1351,7 @@ def verify(context, width):
             row.get_by_label("Название статьи").press("Enter")
         assert edited.value.ok
         nav.get_by_role("link",name="Операции").click()
-        op = page.get_by_role("table",name="Операции по SMS").locator("tbody tr").filter(has=page.get_by_text("ВТБ",exact=True)).first.get_by_role("combobox")
+        op = page.get_by_role("table",name="Операции по SMS").locator("tbody tr").filter(has=page.get_by_text(re.compile(r"^ВТБ(?: ·|$)"))).first.get_by_role("combobox")
         with page.expect_response(lambda r: r.request.method=="PUT" and r.url.endswith("/category")) as moved:
             op.select_option(label=renamed)
         assert moved.value.ok
