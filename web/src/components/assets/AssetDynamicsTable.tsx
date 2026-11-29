@@ -12,6 +12,7 @@ import { useSettings } from "../../context/SettingsContext";
 import { askDynamicsAi } from "../../services/aiAssistant";
 import {
   aggregateDynamicsExtras,
+  combineReturns,
   buildAssetDynamicsTable,
   buildCategoryDonutSlices,
   buildDynamicsExtrasGrid,
@@ -98,8 +99,6 @@ export function AssetDynamicsTable({
   const [expandedCategories, setExpandedCategories] = useState<Set<string>>(
     () => new Set(portfolioTree ? [] : categories.map((c) => c.id)),
   );
-  const [showProfitColumn, setShowProfitColumn] = useState(true);
-  const [showProfitabilityColumn, setShowProfitabilityColumn] = useState(true);
   const [snapshotRevision, setSnapshotRevision] = useState(0);
   const [canUndo, setCanUndo] = useState(false);
   const undoSnapshot = useRef<SnapshotStore | null>(null);
@@ -114,6 +113,14 @@ export function AssetDynamicsTable({
         const holdings=new Map(p.items.map(i=>[i.id,i]));
         for (const row of table.rows.filter(r=>r.categoryId===p.id)) {
           for (const col of table.columns) row.months[col.id]=brokerPeriodValue(p.source,col,holdings.get(row.id));
+        }
+      }
+      if (portfolioTree) {
+        const total = table.rows.find(row => row.kind === "total");
+        if (total) for (const col of table.columns) {
+          const amounts = table.rows.filter(row => row.kind === "category").map(row => row.months[col.id]);
+          const known = amounts.filter((v): v is number => v != null);
+          total.months[col.id] = known.length ? known.reduce((a,b) => a+b,0) : null;
         }
       }
       return table;
@@ -205,6 +212,8 @@ export function AssetDynamicsTable({
         if (expandedCategories.has(p.id)) shown.push(...children);
       }
     }
+    const total = rows.find(row => row.kind === "total");
+    if (total && !list.filtered) shown.push(total);
     return shown;
   }
   const donutSlices = useMemo(
@@ -216,7 +225,9 @@ export function AssetDynamicsTable({
   );
 
   const extrasGrid = useMemo(() => {
-    const grid:Map<string,Map<string,BrokerMetrics>> = buildDynamicsExtrasGrid(categories,columns,rows);
+    const year = {id:"annual-roi", label:"ROI за год", calendarMonths:columns.flatMap(c => c.calendarMonths)};
+    const periods = [...columns, year];
+    const grid:Map<string,Map<string,BrokerMetrics>> = buildDynamicsExtrasGrid(portfolioTree ? categories.filter(p => !p.source) : categories,periods,rows);
     if (!portfolioTree) return grid;
     for (const p of categories) {
       const groups = new Map<string,typeof p.items>();
@@ -226,20 +237,34 @@ export function AssetDynamicsTable({
       }
       for (const k of p.allocationTotals?.keys()??[]) if (!groups.has(k)) groups.set(k,[]);
       for (const [kind,items] of groups) {
-        grid.set(JSON.stringify([p.id,kind]),new Map(columns.map(col=>[col.id,p.source
+        grid.set(JSON.stringify([p.id,kind]),new Map(periods.map(col=>[col.id,p.source
           ? brokerMetrics(p.source,items,col) : aggregateDynamicsExtras(items,col)])));
       }
       const source=p.source;
       if (!source) continue;
-      grid.set("cat-"+p.id,new Map(columns.map(col=>[col.id,brokerMetrics(source,p.items,col,true)])));
-      for (const i of p.items) grid.set(i.id,new Map(columns.map(col=>[col.id,brokerMetrics(source,[i],col)])));
+      grid.set("cat-"+p.id,new Map(periods.map(col=>[col.id,brokerMetrics(source,p.items,col,true)])));
+      for (const i of p.items) grid.set(i.id,new Map(periods.map(col=>[col.id,brokerMetrics(source,[i],col)])));
     }
+    const totals = new Map<string,BrokerMetrics>();
+    for (const col of periods) {
+      const parts = categories.map(p => grid.get("cat-"+p.id)?.get(col.id) ?? {profit:null,profitability:null});
+      const metrics: BrokerMetrics = combineReturns(parts);
+      // Preserve original-currency receipts until the display currency is chosen.
+      if (parts.some(part => part.payoutAmounts)) {
+        const amounts = new Map<string,number>();
+        for (const part of parts) {
+          const values = part.payoutAmounts ?? (part.profit == null ? [] : [["rub",part.profit]] as const);
+          for (const [code,n] of values) amounts.set(code,(amounts.get(code) ?? 0)+n);
+        }
+        metrics.payoutAmounts = amounts;
+      }
+      totals.set(col.id,metrics);
+    }
+    grid.set("total",totals);
     return grid;
   }, [categories, columns, rows, director, portfolioTree]);
 
-  const colsPerMonth =
-    1 + (showProfitColumn ? 1 : 0) + (showProfitabilityColumn ? 1 : 0);
-  const showSubHeaders = showProfitColumn || showProfitabilityColumn;
+  const colsPerMonth = 3;
 
   const loadStore = useCallback(
     () => loadSnapshots(snapshotStorageKey),
@@ -304,7 +329,7 @@ export function AssetDynamicsTable({
             Динамика активов
           </h2>
           <p className="mt-1 text-xs text-slate-500">
-            Последняя оценка за период в {fx.currency}{showProfitabilityColumn && " · ROI в процентах"}
+            Стоимость и выплаты в {fx.currency}. ROI рассчитан по рублёвым оценкам и фактическим движениям за период.
           </p>
         </div>
         <div role="group" aria-label="Поиск и фильтры динамики" className="min-w-0 sm:ml-auto">
@@ -312,28 +337,6 @@ export function AssetDynamicsTable({
         </div>
       </div>
         <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
-          <button
-            type="button"
-            onClick={() => setShowProfitColumn((v) => !v)}
-            className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
-              showProfitColumn
-                ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
-                : "border-slate-800 bg-slate-950/60 text-slate-500 hover:text-slate-300"
-            }`}
-          >
-            {showProfitColumn ? "Скрыть генерацию прибыли" : "Показать генерацию прибыли"}
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowProfitabilityColumn((v) => !v)}
-            className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
-              showProfitabilityColumn
-                ? "border-violet-500/40 bg-violet-500/15 text-violet-300"
-                : "border-slate-800 bg-slate-950/60 text-slate-500 hover:text-slate-300"
-            }`}
-          >
-            {showProfitabilityColumn ? "Скрыть рентабельность" : "Показать рентабельность"}
-          </button>
           <YearStepper
             year={selectedYear}
             onYearChange={handleYearChange}
@@ -370,7 +373,7 @@ export function AssetDynamicsTable({
             <thead className="sticky top-0 z-30 bg-slate-950">
               <tr className="border-b border-slate-800 bg-slate-950/80">
                 <th
-                  rowSpan={showSubHeaders ? 2 : 1}
+                  rowSpan={2}
                   className="sticky left-0 z-20 min-w-[128px] sm:min-w-[180px] bg-slate-950/95 px-4 py-3 text-left font-medium text-slate-400 backdrop-blur-md"
                 >
                   Категория / актив
@@ -404,14 +407,17 @@ export function AssetDynamicsTable({
                     </th>
                   );
                 })}
+                <th rowSpan={2} scope="col" className="min-w-[90px] px-3 text-right text-xs text-violet-300"
+                  title="Фактический результат в выбранном году от первой доступной базы. Пополнения и выводы исключены.">
+                  ROI за год
+                </th>
                 <th
-                  rowSpan={showSubHeaders ? 2 : 1}
+                  rowSpan={2}
                   className="min-w-[100px] px-4 py-3 text-left text-xs font-medium text-slate-500"
                 >
                   Примечание
                 </th>
               </tr>
-              {showSubHeaders && (
                 <tr className="border-b border-slate-800 bg-slate-950/60">
                   {columns.map((col) => (
                     <th key={`sub-${col.id}`} colSpan={colsPerMonth} className="p-0">
@@ -419,21 +425,16 @@ export function AssetDynamicsTable({
                         <span className="min-w-[72px] flex-1 px-2 py-1.5 text-center text-xs font-medium text-slate-500">
                           Стоимость
                         </span>
-                        {showProfitColumn && (
-                          <span className="min-w-[72px] flex-1 px-2 py-1.5 text-center text-xs font-medium text-emerald-500/80">
+                        <span className="min-w-[72px] flex-1 px-2 py-1.5 text-center text-xs font-medium text-emerald-500/80">
                             Прибыль
                           </span>
-                        )}
-                        {showProfitabilityColumn && (
-                          <span className="min-w-[64px] flex-1 px-2 py-1.5 text-center text-xs font-medium text-violet-400/80">
+                        <span className="min-w-[64px] flex-1 px-2 py-1.5 text-center text-xs font-medium text-violet-400/80">
                             ROI
                           </span>
-                        )}
                       </div>
                     </th>
                   ))}
                 </tr>
-              )}
             </thead>
             <tbody>
               {(portfolioTree ? portfolioRows() : list.rows(rows.filter((_,i)=>isDynamicsRowVisible(rows,i,expandedCategories)),r=>r.label,r=>selectedCol?r.months[selectedCol.id]??0:0)).map((row) => {
@@ -446,7 +447,7 @@ export function AssetDynamicsTable({
 
                 return (
                   <tr
-                    key={row.id}
+                    key={row.id} data-dynamics-row={row.id}
                     className={`border-b border-slate-800/50 transition ${rowClass(row)}`}
                   >
                     <td
@@ -495,21 +496,22 @@ export function AssetDynamicsTable({
                             >
                               {fx.plain(row.months[col.id])}
                             </span>
-                            {showProfitColumn && (
-                              <span className="min-w-[72px] flex-1 whitespace-nowrap px-2 py-2.5 text-right font-mono text-xs text-emerald-300/90">
+                            <span className="min-w-[72px] flex-1 whitespace-nowrap px-2 py-2.5 text-right font-mono text-xs text-emerald-300/90">
                                 {cellExtras?.payoutAmounts ? fx.plain(fx.total(cellExtras.payoutAmounts),fx.currency) : fx.plain(cellExtras?.profit)}
                               </span>
-                            )}
-                            {showProfitabilityColumn && (
-                              <span className="min-w-[64px] flex-1 whitespace-nowrap px-2 py-2.5 text-right font-mono text-xs text-violet-300/90">
+                            <span data-period-roi={col.id} data-roi-value={cellExtras?.profitability ?? undefined} className="min-w-[64px] flex-1 whitespace-nowrap px-2 py-2.5 text-right font-mono text-xs text-violet-300/90">
                                 {formatPercent(cellExtras?.profitability)}
                                 {cellExtras?.roiBasis && <small className="block text-[9px] text-slate-400">{cellExtras.roiBasis}</small>}
                               </span>
-                            )}
                           </div>
                         </td>
                       );
                     })}
+                    <td data-year-roi={selectedYear} data-roi-value={rowExtras?.get("annual-roi")?.profitability ?? undefined}
+                      className="px-3 py-2.5 text-right text-xs tabular-nums text-violet-300">
+                      {formatPercent(rowExtras?.get("annual-roi")?.profitability)}
+                      {rowExtras?.get("annual-roi")?.roiBasis && <small className="block text-[9px] text-slate-400">{rowExtras.get("annual-roi")?.roiBasis}</small>}
+                    </td>
                     <td className="px-4 py-2.5 text-left text-xs text-slate-500">
                       {row.note ?? ""}
                     </td>

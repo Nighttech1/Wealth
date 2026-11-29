@@ -1,5 +1,6 @@
 import { loadAssetDetail } from "../../utils/assetDetailStore";
 import { loadSnapshots } from "../../utils/assetDynamicsSnapshots";
+import { brokerDynamicsReturn, observedPositionValue } from "./brokerDynamicsReturn";
 import type { DynamicsColumn, DynamicsExtras } from "../../utils/assetDynamics";
 import type { Balance, Payout, Position } from "./BankBalances";
 import type { BookPortfolio, Holding } from "./portfolioBook";
@@ -13,11 +14,7 @@ function previousMonth(month:string) {
   return m === 1 ? (y-1)+"-12" : y+"-"+String(m-1).padStart(2,"0");
 }
 const key = (p:Position) => p.uid || p.figi || p.instrument;
-function value(p:Position) {
-  if (p.valueRub != null) return Number(p.valueRub);
-  return p.currency?.toLowerCase()==="rub" && p.price != null
-    ? Number(p.quantity)*(Number(p.price)+Number(p.accrued ?? 0)) : null;
-}
+const value = observedPositionValue;
 function positionMonth(source:Balance, month:string) {
   return month===observedMonth(source.observed_at) ? source.positions : source.month_ends?.[month]?.positions;
 }
@@ -219,7 +216,7 @@ export function holdingPerformance(
     }
     const units = Number(item.quantity);
     const average = Number(item.averagePrice);
-    const pricedUnits = broker && item.currency && Number.isFinite(units) && units > 0;
+    const pricedUnits = (broker || item.cashUnit) && item.currency && Number.isFinite(units) && units > 0;
     const knownBasis = pricedUnits && Number.isFinite(average) && average > 0;
     bases.push(knownBasis ? convert(units * average, item.currency!) : null);
     const price = item.price == null ? null : Number(item.price);
@@ -230,12 +227,15 @@ export function holdingPerformance(
 
   const basis = sumKnown(bases);
   const priceGain = sumKnown(gains);
-  const income = holdingIncome(portfolio, items, through);
+  // Uninvested cash has no security distributions. Its return is its exchange-rate change.
+  const distributing = items.filter(item => !item.cashUnit);
+  const onlyCash = items.length > 0 && distributing.length === 0;
+  const income = onlyCash ? new Map<string, number>() : holdingIncome(portfolio, distributing, through);
   const actual = income === null ? null : income.size === 0 ? 0
     : sumKnown([...income].map(([currency, value]) => convert(value, currency)));
-  const calendar = broker && items.length ? projectedPayments(items, convert, today) : null;
+  const calendar = broker && distributing.length ? projectedPayments(distributing, convert, today) : null;
   const plan = !broker && items.length ? manualForecast(items, today) : null;
-  const forecast = calendar?.amount ?? (plan == null ? null : convert(plan, "rub"));
+  const forecast = onlyCash ? 0 : calendar?.amount ?? (plan == null ? null : convert(plan, "rub"));
   return {
     basis,
     price: amountAndPercent(priceGain, basis),
@@ -308,9 +308,9 @@ export function brokerMetrics(source:Balance, items:Holding[], col:DynamicsColum
   const since=source.income_since?.slice(0,7);
   const asOf=observedMonth(source.observed_at);
   const periods=col.calendarMonths.map(m=>m.id).filter(m=>m<=asOf);
-  if (!periods.length || source.origin!=="broker") return {profit:null,profitability:null};
+  if (!periods.length) return {profit:null,profitability:null};
+  if (source.origin !== "broker") return brokerDynamicsReturn(source,items,col,entire);
   const end=periods[periods.length-1]!;
-  const start=periods[0]!;
   const latest=positionMonth(source,end);
   const all=latest??source.positions??[];
   const selected=select(all);
@@ -325,33 +325,10 @@ export function brokerMetrics(source:Balance, items:Holding[], col:DynamicsColum
   const covered=since!=null && end>=since && (entire || selected.length>0 && latest!=null);
   const profit = (covered || payouts.length) && !unattributed && payouts.every(r=>r.currency==="rub" && r.amount!=null)
     ? payouts.reduce((n,r)=>n+Number(r.amount),0) : null;
-  const opening=positionMonth(source,previousMonth(start));
-  // Use cash actually committed during the period as the denominator. Account-level
-  // trades are internal reallocations, so this calculation is only for securities.
-  if (!entire && selected.length && selected.every(p=>["share","bond","etf"].includes(p.kind)) && opening && latest && profit!=null) {
-    const before = select(opening).map(value), after=selected.map(value);
-    const trades=(source.trades??[]).filter(r=>periods.includes(r.month) && relevant(r));
-    if (before.every((v):v is number=>v!=null) && after.every((v):v is number=>v!=null) && trades.every(t=>t.currency==="rub")) {
-      const invested=before.reduce((a,b)=>a+b,0)+trades.reduce((n,t)=>n+Number(t.purchases),0);
-      if (invested>0) return {profit,profitability:100*(after.reduce((a,b)=>a+b,0)+profit+trades.reduce((n,t)=>n+Number(t.proceeds),0)-invested)/invested,roiBasis:"за период"};
-    }
-  }
-  // The first observation has no opening valuation. Show the broker's price
-  // return for open securities, explicitly labelled with its different horizon.
-  const priced=latest ? selected.filter(p=>p.gainPercent!=null) : [];
-  let cost=0,gain=0;
-  for (const p of priced) {
-    const v=value(p), change=Number(p.gainPercent)/100;
-    if (v==null || change<=-1 || !Number(p.price)) continue;
-    const clean=v*Number(p.price)/(Number(p.price)+Number(p.accrued??0));
-    cost+=clean/(1+change);
-    gain+=clean-clean/(1+change);
-  }
-  const roi=priced.length===1 ? Number(priced[0].gainPercent) : cost>0 ? 100*gain/cost : null;
-  if (roi==null && profit===0 && selected.length>0 && latest && selected.every(p=>p.kind==="available_cash" && p.instrument==="RUB")) {
-    return {profit,profitability:0,roiBasis:"рублёвый остаток"};
-  }
-  return {profit,payoutText,payoutAmounts:payoutText && !unattributed && payouts.every(r=>r.currency && r.amount!=null)?currencies:undefined,profitability:roi,roiBasis:roi==null?undefined:"цена с покупки"};
+  const measured = brokerDynamicsReturn(source,items,col,entire);
+  return {...measured, profit, payoutText,
+    payoutAmounts: payoutText && !unattributed && payouts.every(r=>r.currency && r.amount!=null) ? currencies : undefined};
+
 }
 
 export function calendarYearPayoutReturn(portfolios: BookPortfolio[], convert: Convert, today = new Date()) {

@@ -1,4 +1,5 @@
 import { SynchronizationSettings } from "./settings/Synchronization";
+import { MetricGuide } from "./settings/MetricGuide";
 import { ValuationSettings } from "./settings/ValuationSettings";
 import { useEffect, useState } from "react";
 import { Bot, Download, Eye, RotateCcw, Settings } from "lucide-react";
@@ -29,7 +30,7 @@ const CATEGORY_LABELS: Record<string, string> = {
 
 const sections=[
   ["valuation","Валюта оценки"],["synchronization","Синхронизация"],["category-rules","Категории"],["wallets","Кошельки и счета"],["phone","Телефон"],
-  ["wealth-sms","Приложение SMS"],["view","Вид"],["finance","Финансы"],["backup","Резервные копии"],["ai","ИИ"],
+  ["wealth-sms","Приложение SMS"],["view","Вид"],["finance","Финансы"],["backup","Резервные копии"],["ai","ИИ"],["metric-guide","Справочник"],
 ];
 
 function WealthSmsDownload() {
@@ -356,6 +357,7 @@ export function SettingsDashboard() {
             </pre>
           </details>
         </section>
+        <MetricGuide/>
         </div>
       </div>
     </main>

@@ -91,14 +91,16 @@ it("separates payments, revaluation and new deposits, and keeps each period's re
   const position={instrument:"A",ticker:"TEST",uid:"u1",kind:"share",quantity:"2",price:"55",currency:"rub",gainPercent:"10"};
   const source:Balance={...account("broker:one",130), observed_at:"2026-11-27T10:00:00Z",positions:[position],income_since:"2026-10-01",
     payouts:[{month:"2026-11",instrument_key:"u1",ticker:"",amount:3,currency:"rub"}],
-    month_ends:{"2026-10":{amount:100,positions:[{...position,price:"50",gainPercent:"0"}]}}};
+    roi_since:"2026-10-01T00:00:00Z",
+    roi_flows:[{at:"2026-11-07T10:00:00Z",kind:"payout",instrument_key:"u1",ticker:"",amount:3,currency:"rub"}],
+    month_ends:{"2026-10":{observed_at:"2026-10-31T18:00:00Z",amount:100,positions:[{...position,price:"50",gainPercent:"0"}]}}};
   const book=portfolioBook([], new Map(), [source]);
   const col={id:"2026-11",label:"Ноя",calendarMonths:[{id:"2026-11",label:"Ноя",month:10,year:2026,monthName:"Ноябрь"}]};
   const summary=portfolioSummary(book,new Date(source.observed_at));
   expect(summary.income.get("rub")).toBe(3);
   expect(summary.change).toBe(30);
   expect(brokerMetrics(source,book[0].items,col)).toMatchObject({profit:3,profitability:13,roiBasis:"за период"});
-  expect(brokerMetrics({...source,month_ends:{}},book[0].items,col)).toMatchObject({profit:3,profitability:10,roiBasis:"цена с покупки"});
+  expect(brokerMetrics({...source,month_ends:{}},book[0].items,col)).toMatchObject({profit:3,profitability:0,roiBasis:"с первой оценки 27.11"});
 });
 
 describe("annual payouts for today's position", () => {

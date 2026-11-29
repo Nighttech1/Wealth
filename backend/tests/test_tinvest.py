@@ -1,4 +1,5 @@
 """Run against the isolated release database, using deterministic broker pages."""
+from contextlib import nullcontext
 from datetime import date, datetime, timedelta, timezone
 import json
 import os
@@ -46,6 +47,7 @@ def test_sync_replays_and_recovers(monkeypatch):
     monkeypatch.setattr(bank, "client", lambda _: httpx.Client(transport=httpx.MockTransport(upstream)))
     monkeypatch.setattr(worker, "client", bank.client)
     monkeypatch.setattr(worker, "get_rates", lambda owner, refresh: {"stale": False})
+    monkeypatch.setattr(bank.HistoricalRates, "__call__", lambda self, day: {"RUB":1, "USD":100})
     bank.connect_broker(bank.Credentials(token=token))
     assert worker.run_due()
     from app.routers.settings_router import synchronization, set_synchronization, SyncInterval
@@ -150,3 +152,62 @@ def test_cash_and_securities_use_different_sources():
         bond, cash = bank.read_holdings(api, portfolio, limits, {})
     assert (bond["name"], bond["ticker"], bond["kind"], bond["valueRub"]) == ("Тестовый выпуск","BOND123456","bond","120")
     assert (cash["kind"], cash["instrument"], cash["quantity"], cash["price"]) == ("available_cash","CNY","7","12")
+
+
+def test_currency_acquisition_cost_survives_backfill_and_sync_replay(monkeypatch):
+    owner = bank.get_or_create_default_user_id()
+    aid = "fx-qa-" + str(uuid4())
+    uid = str(uuid4())
+    now = datetime.now(timezone.utc)
+    opened = now - timedelta(days=550)
+    entries = []
+    for offset, units, amount in [(520, 100, -8000), (20, 50, -5000), (1, -30, 3300)]:
+        entries.append({"date": (now - timedelta(days=offset)).isoformat(), "id": str(offset),
+                        "type": "OPERATION_TYPE_BUY" if units > 0 else "OPERATION_TYPE_SELL",
+                        "instrumentType":"currency", "instrumentUid":uid, "quantityDone":str(abs(units)),
+                        "payment":{"currency":"rub","units":str(amount)}})
+
+    def upstream(api, method, params):
+        if method.endswith("/GetAccounts"):
+            return {"accounts":[{"id":aid,"accessLevel":bank.READ_ONLY,"openedDate":opened.isoformat()}]}
+        if method.endswith("/GetPortfolio"):
+            return {"totalAmountPortfolio":{"units":"12000","currency":"rub"}, "positions":[]}
+        if method.endswith("/GetPositions"):
+            return {"money":[{"currency":"usd","units":"120"}]}
+        if method.endswith("/CurrencyBy"):
+            return {"instrument":{"nominal":{"currency":"usd"}}}
+        assert method.endswith("/GetOperationsByCursor")
+        rows = [e for e in entries if params["from"] <= e["date"] <= params["to"]]
+        return {"items":[e for e in rows if e["type"] in params.get("operationTypes", [e["type"]])]}
+
+    monkeypatch.setattr(bank, "call", upstream)
+    class Rates:
+        request_budget = 0
+        def __call__(self, day):
+            return {"RUB":1}
+
+    monkeypatch.setattr(bank, "HistoricalRates", lambda conn: Rates())
+    # Roll back this account and active flags; another test may share the fixture DB.
+    with db_connection() as conn:
+        monkeypatch.setattr(bank, "db_connection", lambda: nullcontext(conn))
+        try:
+            for i in range(3):
+                bank.sync(conn, owner, None, now if i else None)
+                positions, complete = conn.execute(
+                    "SELECT positions,cash_history_complete FROM tinvest_accounts WHERE user_id=%s AND account_id=%s",
+                    (owner, aid)).fetchone()
+                assert complete == (i > 0)
+                source = next(s for s in bank.balances()["items"] if s["id"] == "broker:" + aid)
+                assert source["positions"] == positions
+                assert source["month_starts"] and source["month_ends"]
+                if complete:
+                    assert [float(f["fx_quantity"]) for f in source["roi_flows"]] == [100, 50, -30]
+                    assert [float(f["amount_rub"]) for f in source["roi_flows"]] == [-8000, -5000, 3300]
+                    assert float(positions[0]["cashUnitCosts"]["RUB"]) == pytest.approx(13000 / 150)
+                    count = conn.execute("SELECT count(*) FROM tinvest_movements WHERE user_id=%s AND account_id=%s",
+                                         (owner, aid)).fetchone()[0]
+                    assert count == 3
+                else:
+                    assert "cashUnitCosts" not in positions[0]
+        finally:
+            conn.rollback()

@@ -1,10 +1,11 @@
+import { cashQuote } from "./currencyPerformance";
 import { Wallet } from "lucide-react";
 import type { AssetCategory, AssetItem } from "../../types/asset";
 import { classes } from "./AutomaticCategories";
 import { kindOf } from "./allocationByAssetType";
 import type { AnnualPayouts, Balance, Position } from "./BankBalances";
 
-export type Holding = AssetItem & { annualPayouts?:AnnualPayouts; averagePrice?:string; accrued?:string; priceGain?:string; gainPercent?:string; quantity?: string; price?: string | null; currency?: string | null; unpriced?: boolean };
+export type Holding = AssetItem & { cashUnit?: string; annualPayouts?:AnnualPayouts; averagePrice?:string; accrued?:string; priceGain?:string; gainPercent?:string; quantity?: string; price?: string | null; currency?: string | null; unpriced?: boolean };
 export type BookPortfolio = Omit<AssetCategory,"items"> & {
   items: Holding[];
   source?: Balance;
@@ -27,12 +28,15 @@ function label(position: Position, kind: string) {
   return ticker ? kind + " · " + ticker.slice(-4) : kind + " · название уточняется";
 }
 
-function bankPortfolio(source: Balance, rates: Record<string, number>): BookPortfolio {
+function bankPortfolio(source: Balance, rates: Record<string, number>, reportingCurrency: string): BookPortfolio {
   const totalRub = Number(source.amount);
   const base = {source, id:source.id, title:source.name, observed:source.observed_at, color:"#38bdf8", totalRub};
   const item = {metric:"", icon:Wallet};
   if (source.origin !== "broker") {
-    return {...base, items:[{...item, id:source.id, name:source.name, assetKind:totalRub < 0 ? debtKind : cashKind, valueRub:totalRub}]};
+    // Bank SMS sources supply confirmed RUB card balances but no FX acquisition ledger.
+    const position: Position = {kind:"available_cash", instrument:"RUB", quantity:String(totalRub), price:"1", currency:"rub"};
+    return {...base, items:[{...item, id:source.id, name:source.name, assetKind:totalRub < 0 ? debtKind : cashKind,
+      valueRub:totalRub, quantity:position.quantity, ...cashQuote(position, rates, reportingCurrency)}]};
   }
   const items: Holding[] = [];
   const totals = new Map<string, number>();
@@ -45,18 +49,19 @@ function bankPortfolio(source: Balance, rates: Record<string, number>): BookPort
     const quoteCode = position.currency?.toUpperCase();
     const rate = quoteCode ? rates[quoteCode] : undefined;
     let rub = NaN;
-    if (position.valueRub != null) {
+    if (cash && position.instrument && rates[position.instrument.toUpperCase()] > 0) {
+      rub = Number(position.quantity) * rates[position.instrument.toUpperCase()];
+    } else if (position.valueRub != null) {
       rub = Number(position.valueRub);
     } else if (position.price != null && rate) {
       rub = Number(position.quantity) * (Number(position.price) + Number(position.accrued ?? 0)) * rate;
-    } else if (cash && position.instrument && rates[position.instrument.toUpperCase()]) {
-      rub = Number(position.quantity) * rates[position.instrument.toUpperCase()];
     }
     const priced = Number.isFinite(rub);
     const id = position.uid || position.figi || position.instrument || String(index);
     const name = cash ? (position.instrument ?? "Валюта") + " · " + source.name : label(position,kind);
     items.push({...item,id:source.id+"/"+id,name,assetKind:kind,valueRub:priced ? cents(rub)/100 : 0,
-      annualPayouts:position.annualPayouts, averagePrice:position.averagePrice,accrued:position.accrued,priceGain:position.priceGain,gainPercent:position.gainPercent,unpriced:!priced,quantity:position.quantity,price:position.price,currency:position.currency});
+      annualPayouts:position.annualPayouts, averagePrice:position.averagePrice,accrued:position.accrued,priceGain:position.priceGain,gainPercent:position.gainPercent,unpriced:!priced,quantity:position.quantity,price:position.price,currency:position.currency,
+      ...(cash ? cashQuote(position, rates, reportingCurrency) : {})});
     totals.set(kind, (totals.get(kind) ?? 0) + (priced ? cents(rub) : 0));
   }
   // Class valuations may include coupons, FX and blocked amounts. A valuation is not a holding.
@@ -67,8 +72,8 @@ function bankPortfolio(source: Balance, rates: Record<string, number>): BookPort
   return {...base, items, allocationTotals:totals};
 }
 
-export function portfolioBook(valued: AssetCategory[], linked: Map<string, Balance>, separate: Balance[], rates: Record<string, number> = { RUB: 1 }): BookPortfolio[] {
-  const book = [...linked.values(), ...separate].map(source => bankPortfolio(source, rates));
+export function portfolioBook(valued: AssetCategory[], linked: Map<string, Balance>, separate: Balance[], rates: Record<string, number> = { RUB: 1 }, reportingCurrency = "RUB"): BookPortfolio[] {
+  const book = [...linked.values(), ...separate].map(source => bankPortfolio(source, rates, reportingCurrency));
   for (const c of valued) {
     const independent = c.items.filter(i => !linked.has(i.id));
     if (c.items.length && !independent.length) continue;

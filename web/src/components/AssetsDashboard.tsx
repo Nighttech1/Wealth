@@ -27,9 +27,9 @@ export function AssetsDashboard({ showEmpty = false }: AssetsDashboardProps) {
   const [categoryModalOpen, setCategoryModalOpen] = useState(false);
 
   const bank=useBalances();
-  const { rates } = useValuation();
+  const { rates, currency } = useValuation();
   const {valued,linked,total,separate,pending}=useMemo(()=>resolveBalances(bank.items,portfolio.categories,bank.confirmed),[bank.items,portfolio.categories,bank.confirmed]);
-  const allocation = useMemo(() => portfolioBook(valued.filter(c=>!pending.some(p=>p.id===c.id) || c.items.length), linked, separate, rates), [valued, linked, separate, pending, rates]);
+  const allocation = useMemo(() => portfolioBook(valued.filter(c=>!pending.some(p=>p.id===c.id) || c.items.length), linked, separate, rates, currency), [valued, linked, separate, pending, rates, currency]);
   const assetTypes = useMemo(() => bookAllocation(allocation), [allocation]);
   const isEmpty =
     showEmpty || (portfolio.netWorthRub <= 0 && portfolio.categories.length === 0 && !bank.items.length);

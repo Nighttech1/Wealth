@@ -1,7 +1,5 @@
 import type { AssetCategory, AssetItem } from "../types/asset";
-import { computeAssetMetricRows } from "./assetMetrics";
 import { loadAssetDetail } from "./assetDetailStore";
-import { enrichPortfolioValueRows } from "./planFactAutomation";
 import {
   buildCalendarMonthColumnsForYear,
   calendarMonthId,
@@ -280,36 +278,67 @@ const MONTH_SHORT_LABELS = [
   "Июл", "Авг", "Сен", "Окт", "Ноя", "Дек",
 ] as const;
 
-function periodLabelForColumn(col: DynamicsColumn): string | null {
-  const last = col.calendarMonths[col.calendarMonths.length - 1];
-  if (!last) return null;
-  return `${MONTH_SHORT_LABELS[last.month]} ${last.year}`;
+export type DynamicsExtras = {
+  profit: number | null;
+  profitability: number | null;
+  gain?: number;
+  invested?: number;
+  roiBasis?: string;
+};
+
+export function periodReturn(profit: number | null, gain: number, invested: number, roiBasis: string): DynamicsExtras {
+  if (!Number.isFinite(gain) || !Number.isFinite(invested) || invested <= 0) return {profit, profitability:null};
+  return {profit, gain, invested, profitability:100 * gain / invested, roiBasis};
 }
 
-/** Генерация прибыли и рентабельность для актива на выбранный столбец */
-export function computeAssetDynamicsExtras(
-  item: AssetItem,
-  col: DynamicsColumn,
-): { profit: number | null; profitability: number | null } {
-  const period = periodLabelForColumn(col);
-  if (!period) return { profit: null, profitability: null };
-
-  const stored = loadAssetDetail(item.id);
-  const valueRows = stored?.valueRows?.length ? stored.valueRows : [];
-  const profitRows = stored?.profitRows?.length ? stored.profitRows : [];
-  const labels = new Set(col.calendarMonths.map(m=>MONTH_SHORT_LABELS[m.month]+" "+m.year));
-  const payments = profitRows.filter(r=>labels.has(r.period));
-  const profit = payments.length ? payments.reduce((sum,r)=>sum+r.fact,0) : null;
-  if (!valueRows.length) return {profit,profitability:null};
-
-  const enriched = enrichPortfolioValueRows(valueRows);
-  const roiRows = computeAssetMetricRows("roi", enriched, profitRows);
-
-  const roi = [...roiRows].reverse().find(row=>labels.has(row.period));
-  return {profit, profitability:roi?.fact ?? null};
+/** Weight each measured return by the capital actually exposed to it. */
+export function combineReturns(parts: DynamicsExtras[]): DynamicsExtras {
+  const known = parts.filter(p => p.gain != null && p.invested != null && p.invested > 0);
+  const profits = parts.map(p => p.profit).filter((p): p is number => p != null);
+  const profit = profits.length ? profits.reduce((s,n) => s+n, 0) : null;
+  if (!known.length) return {profit, profitability:null};
+  const label = known.length < parts.length ? "учтено " + known.length + " из " + parts.length : "за период";
+  return periodReturn(profit, known.reduce((s,p) => s+p.gain!, 0), known.reduce((s,p) => s+p.invested!, 0), label);
 }
 
-export type DynamicsExtras = { profit: number | null; profitability: number | null };
+const periodId = (period: string) => {
+  const [name, year] = period.split(" ");
+  const month = MONTH_SHORT_LABELS.indexOf(name as typeof MONTH_SHORT_LABELS[number]);
+  return month >= 0 && /^\d{4}$/.test(year ?? "") ? year + "-" + String(month+1).padStart(2,"0") : "";
+};
+
+export function computeAssetDynamicsExtras(item: AssetItem, col: DynamicsColumn): DynamicsExtras {
+  const labels = new Set(col.calendarMonths.map(m => m.id));
+  const lastAllowed = new Intl.DateTimeFormat("sv-SE", {timeZone:"Europe/Moscow",year:"numeric",month:"2-digit"}).format(new Date());
+  const detail = loadAssetDetail(item.id, "fact");
+  const payments = (detail?.profitRows ?? []).filter(row => labels.has(periodId(row.period)) && periodId(row.period) <= lastAllowed);
+  const profit = payments.length ? payments.reduce((sum, row) => sum + row.fact, 0) : null;
+  const records = (detail?.valueRows ?? []).filter(row =>
+    row.granularity === "month" && periodId(row.period) && periodId(row.period) <= lastAllowed
+    && [row.fact, row.contributionFact, row.growthFact].every(Number.isFinite)
+    && (row.fact !== 0 || row.contributionFact !== 0 || row.growthFact !== 0)
+  ).sort((a,b) => periodId(a.period).localeCompare(periodId(b.period)));
+  const tracked = records.filter(row => labels.has(periodId(row.period)));
+  if (!tracked.length) return {profit, profitability:null};
+  const first = tracked[0], last = tracked[tracked.length-1];
+  const before = records[records.indexOf(first)-1];
+  const numberOfMonth = (label:string) => Number(label.slice(0,4))*12+Number(label.slice(-2));
+  const consecutive = before && numberOfMonth(periodId(before.period)) + 1 === numberOfMonth(periodId(first.period));
+  // A lone valuation establishes the first observation. An explicit contribution
+  // or measured growth supplies an independently reconciled opening amount.
+  const baselineOnly = !consecutive && first.contributionFact === 0 && first.growthFact === 0;
+  const opening = consecutive ? before.fact : baselineOnly ? first.fact : first.fact-first.contributionFact-first.growthFact;
+  if (opening < 0 || numberOfMonth(periodId(last.period))-numberOfMonth(periodId(first.period))+1 !== tracked.length)
+    return {profit, profitability:null};
+  const flows = baselineOnly ? tracked.slice(1) : tracked;
+  const contributions = flows.reduce((s,r) => s+r.contributionFact,0);
+  const paid = payments.filter(r => periodId(r.period) >= periodId(first.period)
+    && periodId(r.period) <= periodId(last.period) && (!baselineOnly || r.period !== first.period))
+    .reduce((s,r) => s+r.fact,0);
+  const basis = opening + flows.reduce((s,r) => s+Math.max(r.contributionFact,0),0);
+  return periodReturn(profit, last.fact-opening-contributions+paid, basis,
+    baselineOnly ? "с первой оценки · "+first.period : "за период");
+}
 
 export function buildDynamicsExtrasGrid(
   categories: AssetCategory[],
@@ -318,50 +347,21 @@ export function buildDynamicsExtrasGrid(
 ): Map<string, Map<string, DynamicsExtras>> {
   const grid = new Map<string, Map<string, DynamicsExtras>>();
 
-  const ensure = (rowId: string, colId: string): DynamicsExtras => {
-    let rowMap = grid.get(rowId);
-    if (!rowMap) {
-      rowMap = new Map();
-      grid.set(rowId, rowMap);
-    }
-    let cell = rowMap.get(colId);
-    if (!cell) {
-      cell = { profit: null, profitability: null };
-      rowMap.set(colId, cell);
-    }
-    return cell;
-  };
-
+  for (const row of rows) grid.set(row.id,new Map());
   for (const col of columns) {
+    const all: DynamicsExtras[] = [];
     for (const cat of categories) {
-      const catExtras = aggregateDynamicsExtras(cat.items, col);
-      const catCell = ensure(`cat-${cat.id}`, col.id);
-      catCell.profit = catExtras.profit;
-      catCell.profitability = catExtras.profitability;
-
-      for (const item of cat.items) {
-        const itemExtras = computeAssetDynamicsExtras(item, col);
-        const itemCell = ensure(item.id, col.id);
-        itemCell.profit = itemExtras.profit;
-        itemCell.profitability = itemExtras.profitability;
-      }
+      const parts = cat.items.map(item => {
+        const metrics = computeAssetDynamicsExtras(item,col);
+        grid.get(item.id)?.set(col.id,metrics);
+        return metrics;
+      });
+      grid.get("cat-"+cat.id)?.set(col.id,combineReturns(parts));
+      all.push(...parts);
     }
-
-    const allItems = categories.flatMap((c) => c.items);
-    const totalExtras = aggregateDynamicsExtras(allItems, col);
-    const totalCell = ensure("total", col.id);
-    totalCell.profit = totalExtras.profit;
-    totalCell.profitability = totalExtras.profitability;
-
-    const investRow = rows.find((r) => r.kind === "invest_income");
-    if (investRow) {
-      const v = investRow.months[col.id];
-      const investCell = ensure("invest-income", col.id);
-      investCell.profit = typeof v === "number" ? v : null;
-      investCell.profitability = null;
-    }
+    grid.get("total")?.set(col.id,combineReturns(all));
+    grid.get("invest-income")?.set(col.id,{profit:null,profitability:null});
   }
-
   return grid;
 }
 
@@ -369,27 +369,7 @@ export function aggregateDynamicsExtras(
   items: AssetItem[],
   col: DynamicsColumn,
 ): DynamicsExtras {
-  let profitSum = 0;
-  let profitHas = false;
-  let weightedRoi = 0;
-  let weightSum = 0;
-
-  for (const item of items) {
-    const { profit, profitability } = computeAssetDynamicsExtras(item, col);
-    if (typeof profit === "number") {
-      profitSum += profit;
-      profitHas = true;
-    }
-    if (typeof profit === "number" && typeof profitability === "number" && item.valueRub > 0) {
-      weightedRoi += profitability * item.valueRub;
-      weightSum += item.valueRub;
-    }
-  }
-
-  return {
-    profit: profitHas ? profitSum : null,
-    profitability: weightSum > 0 ? Math.round((weightedRoi / weightSum) * 10) / 10 : null,
-  };
+  return combineReturns(items.map(item => computeAssetDynamicsExtras(item, col)));
 }
 
 export { calendarMonthId, MONTH_NAME_TO_INDEX };

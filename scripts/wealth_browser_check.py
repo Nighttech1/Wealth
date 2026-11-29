@@ -52,6 +52,7 @@ def verify_asset_tables(page, width):
           return r.json();
         }""")
         account = next(i for i in data["items"] if i["id"] == "broker:qa-car")
+        data["items"] = [account]
         account["positions"] = [
             {"instrument": "QA-B", "name":"Тестовая облигация", "gainPercent":"-5", "priceGain":"-1500", "ticker":"BOND-QA-B", "kind": "bond", "quantity": "3", "price": "10000", "currency": "rub"},
             {"instrument": "QA-A", "name":"Тестовая акция", "gainPercent":"25", "priceGain":"1250", "ticker":"SHARE-QA-A", "kind": "share", "quantity": "5", "price": "1250", "averagePrice": "1000", "currency": "rub",
@@ -74,6 +75,14 @@ def verify_asset_tables(page, width):
             {"month":"2024-02","day":"2024-02-19","kind":"OPERATION_TYPE_DIVIDEND","instrument_key":None,"ticker":"SHARE-QA-A","currency":"rub","amount":20},
             {"month":"2026-06","day":"2026-06-17","kind":"OPERATION_TYPE_DIVIDEND_TAX","instrument_key":None,"ticker":"SHARE-QA-A","currency":"rub","amount":-13},
             {"month":"2099-01","instrument_key":None,"ticker":"SHARE-QA-A","currency":"rub","amount":9999}])
+        opening = [dict(position) for position in account["positions"]]
+        opening[0]["price"] = "10500"
+        opening[1]["price"] = "1000"
+        for key, amount, stamp in [("2025-12",35000,"2025-12-31"), ("2026-10",35500,"2026-10-31")]:
+            account["month_ends"][key] = {"amount":amount, "positions":opening,"observed_at":stamp+"T18:00:00Z"}
+        account["roi_complete"] = True
+        account["roi_since"] = "2025-01-01T00:00:00Z"
+        account["roi_flows"] = [{"at":"2026-11-09T10:00:00Z","kind":"deposit","amount":200,"currency":"rub","instrument_key":None,"ticker":""}]
         account["amount"] = 37450
         account["asset_classes"]["shares"] = "7450"
         if width == 1440:
@@ -98,16 +107,33 @@ def verify_asset_tables(page, width):
         account_header = tab.get_by_role("article").filter(has=holdings).locator("header")
         for section in (overview_header, account_header):
             switch = section.get_by_role("button",name=re.compile("^Полная доходность"))
-            block = section.locator("dl > div").filter(has=tab.get_by_role("button",name=re.compile("^Полная доходность")))
+            metrics = section.locator(".wealth-performance > [data-metric]")
+            expect(metrics).to_have_count(4)
+            assert set(metrics.evaluate_all("els=>els.map(el=>el.dataset.metric)")) == {"total","annual","income","change"}
+            for metric in metrics.all():
+                expect(metric.locator("svg").first).to_be_visible()
+                icon_box = metric.locator("svg").first.bounding_box()
+                value_box = metric.locator("dd").first.bounding_box()
+                assert value_box["y"] >= icon_box["y"] + icon_box["height"] - 1
+                assert metric.locator("dt").evaluate("""dt => {
+                    const label = dt.querySelector('.sr-only');
+                    return label?.getBoundingClientRect().width <= 1 && !!dt.querySelector('svg');
+                }"""), "Screen-reader labels must not occupy visible space"
+            boxes = [metric.bounding_box() for metric in metrics.all()]
+            assert len({round(box["x"]) for box in boxes}) == (1 if width == 390 else 2), "Metric grid column count"
+            annual = section.locator('[data-metric="annual"]')
+            expect(annual.locator("dd").first).to_contain_text("%")
+            expect(annual.locator("dd").nth(1)).to_contain_text("₽")
+            block = section.locator('[data-metric="total"]')
             expect(block.locator("dd").first).to_have_text(re.compile(r"^199\s153,81\s%$"))
-            coverage = block.locator("small")
-            expect(coverage).to_have_text(re.compile(r"^Учтено позиций 13 из \d+$"))
-            assert int(coverage.inner_text().split()[-1]) > 13
+            switch.focus()
+            expect(block.get_by_role("tooltip")).to_contain_text(re.compile(r"Учтено позиций 13 из \d+"))
+            if section == account_header:
+                expect(block.get_by_role("tooltip")).to_contain_text("13 из 14")
             switch.click()
             expect(switch).to_have_attribute("aria-pressed","false")
             expect(block.locator("dd").first).to_have_text(re.compile(r"^12\s347\s536\s*₽$"))
             switch.click()
-        expect(account_header.get_by_text("Учтено позиций 13 из 14",exact=True)).to_be_visible()
         headers = holdings.locator('thead th[data-column]')
         keys = headers.evaluate_all("nodes=>nodes.map(th=>th.dataset.column)")
         assert keys[:2] == ["name","totalReturn"]
@@ -115,7 +141,7 @@ def verify_asset_tables(page, width):
         if width == 1440:
             assert keys[-3:] == ["priceGain","forecast","income"], "Legacy layout should retain the user's column order"
         unknown = holdings.locator("tr[data-position]").filter(has_text="QA-B")
-        expect(unknown.locator('[data-column="totalReturn"] summary')).to_have_text("—")
+        expect(unknown.locator('[data-column="totalReturn"]')).to_have_text("—")
         expect(tab.get_by_role("img", name="Распределение портфеля На машину",exact=True)).to_be_visible()
         expect(holdings).to_contain_text("QA-A")
         expect(holdings).to_contain_text("QA-B")
@@ -125,16 +151,12 @@ def verify_asset_tables(page, width):
         expect(stock.locator('[data-column="quantity"]')).to_have_text("5")
         expect(stock.locator('[data-column="forecast"]')).to_have_text("500")
         subtotal = holdings.locator("tr.wealth-subtotal").filter(has_text="Акции")
-        expect(stock.locator('[data-column="totalReturn"] summary')).to_have_text("37,14")
-        expect(subtotal.locator('[data-column="totalReturn"] summary')).to_have_text(re.compile(r"^199\s153,81$"))
+        expect(stock.locator('[data-column="totalReturn"]')).to_have_text("37,14")
+        expect(subtotal.locator('[data-column="totalReturn"]')).to_have_text(re.compile(r"^199\s153,81$"))
         set_column_mode(holdings, "totalReturn", "amount")
-        expect(stock.locator('[data-column="totalReturn"] summary')).to_have_text(re.compile(r"^1\s857$"))
-        expect(subtotal.locator('[data-column="totalReturn"] summary')).to_have_text(re.compile(r"^12\s347\s535,91$"))
-        breakdown = stock.locator('[data-column="totalReturn"]')
-        breakdown.locator("summary").click()
-        expect(breakdown.get_by_text("Прирост открытой позиции",exact=True)).to_be_visible()
-        expect(breakdown.locator("dd")).to_have_text([re.compile(r"1\s250 RUB"), "107 RUB", "500 RUB", re.compile(r"5\s000 RUB")])
-        breakdown.locator("summary").click()
+        expect(stock.locator('[data-column="totalReturn"]')).to_have_text(re.compile(r"^1\s857$"))
+        expect(subtotal.locator('[data-column="totalReturn"]')).to_have_text(re.compile(r"^12\s347\s535,91$"))
+        expect(holdings.locator('[data-column="totalReturn"] details')).to_have_count(0)
         for key, expected in [("income", "2,14"), ("forecast", "10"), ("priceGain","25"),
                               ("averagePrice","100"), ("price","125"), ("valueRub","16,69")]:
             set_column_mode(holdings, key, "percent")
@@ -203,11 +225,47 @@ def verify_asset_tables(page, width):
         dynamics = tab.get_by_role("table",name="Динамика по периодам")
         account = dynamics.get_by_role("row").filter(has_text="На машину")
         account.get_by_role("button").click()
+        def roi(selector, period, expected, *, annual=False):
+            attribute = "data-year-roi" if annual else "data-period-roi"
+            field = selector.locator(f'[{attribute}="{period}"]')
+            expect(field).to_have_attribute("data-roi-value", re.compile(r"-?\d"))
+            assert abs(float(field.get_attribute("data-roi-value")) - expected) < 0.001
+        roi(account, "2026-11", 100*(36700-35500-200)/(35500+200))
+        roi(account, "2026", 100*(36700-35000-200)/(35000+200), annual=True)
         group = dynamics.get_by_role("row").filter(has_text="Облигации")
         group.get_by_role("button").click()
         expect(dynamics.get_by_text("Тестовая облигация · QA-B",exact=True)).to_be_visible()
+        bond = dynamics.locator('tr[data-dynamics-row="broker:qa-car/QA-B"]')
+        roi(bond, "2026-11", 100*(10000-10500)/10500)
+        roi(bond, "2026", 100*(10000-10500)/10500, annual=True)
+        shares = dynamics.locator("tr").filter(has=tab.get_by_text("Акции",exact=True))
+        shares.get_by_role("button").click()
+        stock_roi = dynamics.locator('tr[data-dynamics-row="broker:qa-car/QA-A"]')
+        roi(stock_roi, "2026-11", 10)
+        assert dynamics.locator('tbody tr').evaluate_all(
+            "rows=>rows.every(row=>row.querySelector('[data-year-roi]'))")
+
+        verify_november_roi(tab, dynamics)
+
+        # These fixture costs are for the 120 USD remaining after a partial sale.
+        broker = data["items"][0]
+        broker["positions"].extend([
+            {"kind":"available_cash","instrument":"USD","quantity":"120","currency":"rub","price":"100",
+             "cashUnitCosts":{"RUB":str(10400/120), "EUR":str((8000/90+5000/100)/150)}},
+            {"kind":"available_cash","instrument":"EUR","quantity":"2","currency":"rub","price":"110"},
+        ])
+        broker["amount"] += 12220
 
         # Exercise currency selection, persistence after navigation and conversion on both viewports.
+        tab.goto(SITE+"/settings")
+        guide = tab.get_by_role("link",name="Справочник",exact=True)
+        contents = tab.get_by_role("navigation",name="Содержание настроек")
+        expect(contents.get_by_role("link").last).to_have_text("Справочник")
+        guide.click()
+        glossary = tab.locator("#metric-guide")
+        expect(glossary.get_by_role("heading",name="Справочник",exact=True)).to_be_in_viewport()
+        for term in ["Полная доходность", "Ожидаемая доходность", "Свободная валюта", "ROI счёта за период"]:
+            expect(glossary.get_by_text(term,exact=True)).to_be_attached()
         tab.goto(SITE+"/settings#valuation")
         with tab.expect_response(lambda r:r.request.method=="PUT" and r.url.endswith("/valuation/USD")) as saved_fx:
             tab.get_by_label("Валюта портфеля").select_option("USD")
@@ -215,6 +273,10 @@ def verify_asset_tables(page, width):
         tab.goto(SITE)
         holdings=tab.get_by_role("table",name="Позиции портфеля На машину",exact=True)
         holdings.get_by_role("button",name=re.compile("Акции")).click()
+        holdings.get_by_role("button",name=re.compile("^Деньги")).click()
+        usd = holdings.locator('tr[data-position="broker:qa-car/USD"]')
+        expect(usd.locator('[data-column="priceGain"]')).to_have_text("0")
+        expect(usd.locator('[data-column="valueRub"]')).to_have_text("120")
         stock=holdings.locator("tr[data-position]").filter(has_text="QA-A")
         expect(stock.locator('[data-column="income"] summary')).to_have_text("1,07")
         assert holdings.locator('thead th').evaluate_all("nodes=>nodes.map(th=>th.dataset.column)") == persisted_order
@@ -222,17 +284,33 @@ def verify_asset_tables(page, width):
         expect(stock.locator('[data-column="forecast"]')).to_have_text("10")
         set_column_mode(holdings,"forecast","amount")
         expect(stock.locator('[data-column="forecast"]')).to_have_text("5")
-        expect(stock.locator('[data-column="totalReturn"] summary')).to_have_text("11,07")
+        expect(stock.locator('[data-column="totalReturn"]')).to_have_text("11,07")
         set_column_mode(holdings,"totalReturn","percent")
-        expect(stock.locator('[data-column="totalReturn"] summary')).to_have_text("22,14")
+        expect(stock.locator('[data-column="totalReturn"]')).to_have_text("22,14")
         stock.locator('[data-column="income"] summary').click()
         expect(stock.locator('[data-column="income"]')).to_contain_text("Налог · -0,13")
         expect(stock.locator('[data-column="price"]')).to_have_text("11")
         tab.goto(SITE+"/settings#valuation")
         expect(tab.get_by_label("Валюта портфеля")).to_have_value("USD")
+        with tab.expect_response(lambda r:r.request.method=="PUT" and r.url.endswith("/valuation/EUR")) as saved_eur:
+            tab.get_by_label("Валюта портфеля").select_option("EUR")
+        assert saved_eur.value.ok
+        tab.goto(SITE)
+        holdings.get_by_role("button",name=re.compile("^Деньги")).click()
+        expect(usd.locator('[data-column="priceGain"]')).to_have_text("-2,02")
+        tab.goto(SITE+"/settings#valuation")
         with tab.expect_response(lambda r:r.request.method=="PUT" and r.url.endswith("/valuation/RUB")) as reset:
             tab.get_by_label("Валюта портфеля").select_option("RUB")
         assert reset.value.ok
+        tab.goto(SITE)
+        holdings.get_by_role("button",name=re.compile("^Деньги")).click()
+        expect(usd.locator('[data-column="valueRub"]')).to_have_text(re.compile(r"^12\s000$"))
+        expect(usd.locator('[data-column="priceGain"]')).to_have_text(re.compile(r"^1\s600$"))
+        set_column_mode(holdings,"priceGain","percent")
+        expect(usd.locator('[data-column="priceGain"]')).to_have_text("15,38")
+        eur = holdings.locator('tr[data-position="broker:qa-car/EUR"]')
+        expect(eur.locator('[data-column="valueRub"]')).to_have_text("220")
+        expect(eur.locator('[data-column="priceGain"]')).to_have_text("—")
 
 
 def verify_linked_goal(page, require_car=False):
@@ -351,6 +429,110 @@ def verify_live_calendar(page):
     print("Live annual payouts and total return agree in both display modes")
 
 
+def verify_november_roi(page, table):
+    # Only sign counts and formula classifications may enter the release log.
+    # Expand the tree using React clicks without scrolling live account names into logs.
+    for _ in range(2):
+        table.locator('tbody button[aria-expanded="false"]').evaluate_all("buttons=>buttons.forEach(b=>b.click())")
+    results = table.evaluate("""async table => {
+        const column = '[data-period-roi="2026-11"]';
+        const rows = Array.from(table.querySelectorAll('tr[data-dynamics-row]'));
+        const sign = n => n == null || !Number.isFinite(n) ? 'unknown' : n>0 ? 'positive' : n<0 ? 'negative' : 'zero';
+        const signs = () => ({positive:0,negative:0,zero:0,unknown:0});
+        const counts = {portfolio:signs(),group:signs(),position:signs(),total:signs()};
+        const legacy = {priceSincePurchase:signs(),measuredPeriod:signs(),portfolioSincePurchase:signs(),noOpeningPortfolio:0,zeroValuationOnHeldSecurity:0};
+        const audited = {portfolio:0, mismatch:0};
+        const response = await fetch('/api/v1/director/tinvest/balances',{cache:'no-store'});
+        if (!response.ok) throw Error('Cannot reconcile November ROI');
+        const accounts = (await response.json()).items.filter(a=>a.origin==='broker' && a.asset_id!=='@skip');
+        const numeric = n => n==null || !Number.isFinite(Number(n)) ? null : Number(n);
+        const displayed = el => numeric(el?.getAttribute('data-roi-value'));
+        const key = p => p.uid || p.figi || p.instrument;
+        const value = p => numeric(p.valueRub) ?? (p.currency==='rub' && p.price!=null ? Number(p.quantity)*(Number(p.price)+Number(p.accrued??0)) : null);
+        for (const row of rows) {
+            const id = row.dataset.dynamicsRow;
+            const kind = id.startsWith('cat-')?'portfolio':id.startsWith('[')?'group':id==='total'?'total':'position';
+            const current = row.querySelector(column);
+            if (current) counts[kind][sign(displayed(current))]++;
+        }
+        for (const a of accounts) {
+            const observed = new Intl.DateTimeFormat('sv-SE',{year:'numeric',month:'2-digit',timeZone:'Europe/Moscow'}).format(new Date(a.observed_at));
+            const close = observed==='2026-11' ? a : a.month_ends?.['2026-11'];
+            if (!close) continue;
+            const prior = a.month_ends?.['2026-10'];
+            if (!prior?.positions) legacy.noOpeningPortfolio++;
+            const priced = (close.positions??[]).filter(p=>p.gainPercent!=null);
+            let cost = 0, difference = 0;
+            for (const p of priced) {
+                const rub = value(p), growth = Number(p.gainPercent)/100;
+                if (rub==null || growth<=-1 || !Number(p.price)) continue;
+                const clean = rub*Number(p.price)/(Number(p.price)+Number(p.accrued??0));
+                cost += clean/(1+growth);
+                difference += clean-clean/(1+growth);
+            }
+            const oldRoot = priced.length===1 ? Number(priced[0].gainPercent) : cost>0 ? 100*difference/cost : null;
+            legacy.portfolioSincePurchase[sign(oldRoot)]++;
+            for (const pos of close.positions??[]) {
+                if (!['share','bond','etf'].includes(pos.kind) || !(Number(pos.quantity)>0)) continue;
+                const attached = r => r.instrument_key ? [pos.uid,pos.figi].includes(r.instrument_key)
+                    : !!pos.ticker && r.ticker===pos.ticker && close.positions.filter(p=>p.ticker===pos.ticker).length===1;
+                const receipts = (a.payouts??[]).filter(r=>r.month==='2026-11');
+                const pay = receipts.filter(attached);
+                const trades = (a.trades??[]).filter(r=>r.month==='2026-11' && attached(r));
+                const opening = prior?.positions?.filter(p=>key(p)===key(pos)).map(value);
+                const ending = value(pos);
+                if (ending===0 && Number(pos.quantity)>0) legacy.zeroValuationOnHeldSecurity++;
+                const covered = a.income_since?.slice(0,7)<='2026-11' || pay.length>0;
+                if (opening && opening.every(v=>v!=null) && ending!=null && covered &&
+                    !receipts.some(r=>!r.instrument_key && !r.ticker) && pay.every(r=>r.currency==='rub' && r.amount!=null) &&
+                    trades.every(t=>t.currency==='rub')) {
+                    const basis = opening.reduce((n,v)=>n+v,0)+trades.reduce((n,r)=>n+Number(r.purchases),0);
+                    if (basis>0) {
+                        const profit = pay.reduce((n,r)=>n+Number(r.amount),0);
+                        legacy.measuredPeriod[sign(ending+profit+trades.reduce((n,r)=>n+Number(r.proceeds),0)-basis)]++;
+                        continue;
+                    }
+                }
+                legacy.priceSincePurchase[sign(numeric(pos.gainPercent))]++;
+            }
+            const row = rows.find(r=>r.dataset.dynamicsRow==='cat-'+a.id);
+            const cell = row?.querySelector(column);
+            if (!cell || !close.observed_at || !Array.isArray(a.roi_flows)) continue;
+            const since = Date.parse(a.roi_since), to = Date.parse(close.observed_at);
+            const periodStart = Date.parse('2026-11-01T00:00:00+03:00');
+            let begin = prior?.observed_at ? prior : a.month_starts?.['2026-11'];
+            if (!prior?.observed_at && a.roi_complete && since>=periodStart && since<=to)
+                begin = {amount:0,observed_at:Math.max(since-1,periodStart-1)};
+            if (!begin?.observed_at) continue;
+            const from = typeof begin.observed_at==='number'?begin.observed_at:Date.parse(begin.observed_at);
+            if (from>to || !Number.isFinite(since) || !a.roi_complete && since>from) continue;
+            const inconsistent = snapshot => Number(snapshot.amount)===0 && snapshot.positions?.some(p=>(value(p)??0)>0);
+            if (inconsistent(begin) || inconsistent(close)) continue;
+            const flows = a.roi_flows.filter(f=>Date.parse(f.at)>from && Date.parse(f.at)<=to);
+            const external = flows.filter(f=>['deposit','withdrawal'].includes(f.kind));
+            const rub = f => numeric(f.amount_rub) ?? (f.currency==='rub' ? numeric(f.amount) : null);
+            if (Number(begin.amount)<0 || flows.some(f=>['transfer','cash_transfer'].includes(f.kind)) ||
+                external.some(f=>rub(f)==null)) continue;
+            const inputs = external.filter(f=>f.kind==='deposit').reduce((n,f)=>n+Math.abs(rub(f)),0);
+            const outputs = external.filter(f=>f.kind==='withdrawal').reduce((n,f)=>n+Math.abs(rub(f)),0);
+            const invested = Number(begin.amount)+inputs;
+            if (!(invested>0)) continue;
+            const expected = 100*(Number(close.amount)+outputs-invested)/invested;
+            audited.portfolio++;
+            const seen = displayed(cell);
+            if (seen==null || Math.abs(seen-expected)>0.0001) audited.mismatch++;
+        }
+        return {counts,legacy,audited};
+    }""")
+    print("November 2026 ROI by displayed row type:", results["counts"])
+    print("Historical November calculation on held securities:", results["legacy"])
+    print("November account ROI independent checks:", results["audited"])
+    if not LIVE:
+        assert results["counts"]["position"]["positive"] >= 1 and results["counts"]["position"]["negative"] >= 1
+        assert results["audited"]["portfolio"] == 1
+    assert results["audited"]["mismatch"] == 0, "November valuations and external cash flows disagree with the displayed ROI"
+
+
 def locate_reported_balance(page):
     # Report only the meaning of the owner's queried figure; balances and transactions stay on the VPS.
     return page.evaluate(r"""async () => {
@@ -381,7 +563,8 @@ def locate_reported_balance(page):
                 kind = 'linked goal balance';
                 reference = Number(items.find(i=>i.id===el.closest('[data-goal-balance]').dataset.goalBalance)?.amount);
             } else if (el.closest('dd')) {
-                const label = el.closest('dd').parentElement.querySelector('dt')?.textContent ?? '';
+                const parent = el.closest('dd').parentElement;
+                const label = parent.querySelector('dt [aria-label]')?.getAttribute('aria-label') ?? parent.querySelector('dt')?.textContent ?? '';
                 if (/полная доходность/i.test(label)) {
                     kind = role + ' projected total return (' + (el.textContent.includes('%')?'percent':'amount') + ')';
                 } else if (/прибыл|выплат|доход/i.test(label)) {
@@ -648,8 +831,10 @@ def verify(context, width):
     expect(periods.first).to_have_css("text-align", "center")
     periods.first.click()
     expect(periods.first).to_have_attribute("aria-pressed","true")
-    dynamics.get_by_role("button",name="Скрыть рентабельность").click()
-    expect(dynamics.get_by_role("button",name="Показать рентабельность")).to_be_visible()
+    expect(dynamics.get_by_role("button",name=re.compile("(Скрыть|Показать) (генерацию прибыли|рентабельность)"))).to_have_count(0)
+    assert table.locator("tbody tr").evaluate_all("rows=>rows.length>0 && rows.every(row=>row.querySelector('[data-year-roi]'))")
+    if LIVE:
+        verify_november_roi(page, table)
     if not LIVE:
         dynamics.screenshot(path=f"ui-evidence/dynamics-{width}.png")
         verify_asset_tables(page, width)

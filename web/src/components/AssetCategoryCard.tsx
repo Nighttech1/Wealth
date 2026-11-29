@@ -72,28 +72,6 @@ function performanceCell(column: "totalReturn" | "priceGain" | "income" | "forec
   const metric = {totalReturn: result.total, priceGain: result.price, income: result.actual, forecast: result.forecast}[column];
   const value = asPercent ? metric.percent : metric.amount;
   const display = formatted(value);
-  if (column === "totalReturn") {
-    const isBroker = portfolio.source?.origin === "broker";
-    const amounts = [
-      [isBroker ? "Прирост открытой позиции" : "Изменение стоимости актива", result.price.amount],
-      [isBroker ? "Выплаты по бумаге за историю счёта" : "Получено по активу", result.actual.amount],
-      [isBroker ? "Прогноз выплат на следующие 12 месяцев" : "План дохода на следующие 12 месяцев", result.forecast.amount],
-      [isBroker ? "Стоимость покупки открытой позиции" : "Подтверждённые вложения с учётом изъятий", result.basis],
-    ] as const;
-    return <details className="wealth-receipts" data-no-drag-scroll>
-      <summary aria-label={"Расшифровка полной доходности " + display}>{display}</summary>
-      <div className="wealth-return-details">
-        <p>{isBroker
-          ? "Прирост открытой позиции + выплаты по бумаге за доступную историю счёта + ожидаемые выплаты на нынешнее количество бумаг за следующие 12 месяцев."
-          : "Изменение стоимости актива + полученный доход + план дохода на следующие 12 месяцев."}</p>
-        <dl>{amounts.map(([label, amount]) => <div key={label}><dt>{label}</dt><dd>{formatted(amount)}{amount == null ? "" : " " + fx.currency}</dd></div>)}</dl>
-        <p>{isBroker
-          ? "Процент от стоимости покупки открытой позиции. Цена для прогноза остаётся текущей. История выплат может включать ранее проданные бумаги."
-          : "Процент от подтверждённых вложений за вычетом изъятий."}</p>
-        {result.asOf && <p>Календарь выплат на {result.asOf}.</p>}
-      </div>
-    </details>;
-  }
   if (column === "income") {
     const receipts = holdingReceipts(portfolio, rows);
     if (receipts.length) return <details className="wealth-receipts" data-no-drag-scroll>
@@ -197,7 +175,6 @@ export function AssetCategoryCard({category}: {category:BookPortfolio}) {
         <div className="flex flex-wrap items-baseline gap-x-5 gap-y-2"><strong className="whitespace-nowrap text-xl tabular-nums text-cyan-300">{fx.money(category.totalRub)}</strong><PerformanceSummary portfolios={[category]}/></div>
       </div>
     </header>
-    <p className="mt-3 text-xs text-slate-400">Нажми на заголовок, чтобы переключить {fx.currency} и %. Перетащи его, чтобы изменить порядок.</p>
     {list.controls}
     <DragScrollArea role="region" label={"Прокрутка позиций "+category.title} className="wealth-holdings max-h-[27.5rem] max-w-full overflow-auto rounded-xl border border-slate-800 focus-visible:outline-cyan-400">
       <table aria-label={"Позиции портфеля "+category.title} className="w-full text-xs tabular-nums sm:text-sm">
