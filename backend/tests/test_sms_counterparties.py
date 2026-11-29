@@ -53,7 +53,8 @@ def test_source_rules_and_history(bridge):
     named = dict(old, counterparty_kind="merchant", counterparty="Север Маркет")
     for body in (old,named,old):
         post(body)
-    second = dict(named, event_id=str(uuid4()), counterparty="СЕВЕР   маркет")
+    second = dict(named, event_id=str(uuid4()), counterparty="СЕВЕР   маркет",
+                  received_at="2026-11-14T10:20:00Z", card_suffix="4455", balance_kopecks=500)
     other_store = dict(named, event_id=str(uuid4()), counterparty="Север Маркет Экспресс")
     other_bank = dict(named, event_id=str(uuid4()), bank="tbank")
     other_kind = dict(named, event_id=str(uuid4()), counterparty_kind="person")
@@ -106,6 +107,7 @@ def test_source_rules_and_history(bridge):
     assert len(grouped) == 3
     common = next(r for r in grouped if r["line_id"] == "own-transfer")
     assert common["count"] == 4 and common["kopecks"] == -100
+    assert observed(q="4455") == [common]
     whole = observed()
     pages = [row for offset in range(0,len(whole),2) for row in observed(offset=offset,limit=2)]
     assert pages == whole

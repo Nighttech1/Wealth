@@ -813,9 +813,17 @@ def verify_preview_sms_sources(page, width, device_token):
     save()
     deliver(purchases[0], purchases[2])
 
-    history_response = page.request.get(SITE + base + "recent",params={"since":month+"-01","until":month+"-28"})
-    assert history_response.ok
-    classified = {x["id"]:(x["line_id"],x["category_locked"]) for x in history_response.json()["items"]}
+    def read_preview_items(endpoint, params):
+        # Only Chromium uses the preview hostname override. Read within the authenticated tab.
+        return page.evaluate("""async ({path, params}) => {
+            const response = await fetch(path + '?' + new URLSearchParams(params),
+                {cache:'no-store', credentials:'same-origin'});
+            if (!response.ok) throw Error('Preview SMS check ' + path + ' returned HTTP ' + response.status);
+            return (await response.json()).items;
+        }""", {"path":base + endpoint, "params":params})
+
+    recent = read_preview_items("recent", {"since":month+"-01","until":month+"-28"})
+    classified = {x["id"]:(x["line_id"],x["category_locked"]) for x in recent}
     assert len(classified) == 9
     for item, line, locked_status in (
         (purchases[0], "restaurants", True), (purchases[1], "food", False), (purchases[2], "food", False),
@@ -824,9 +832,7 @@ def verify_preview_sms_sources(page, width, device_token):
         (similar, None, False), (namesake, None, False),
     ):
         assert classified[item["event_id"]] == (line,locked_status)
-    facts_response = page.request.get(SITE + base + "budget-fact", params={"month":month})
-    assert facts_response.ok
-    facts = {i["category"]:i["kopecks"] for i in facts_response.json()["items"]}
+    facts = {i["category"]:i["kopecks"] for i in read_preview_items("budget-fact", {"month":month})}
     assert facts.get("food") == abs(purchases[1]["kopecks"] + purchases[2]["kopecks"])
     assert facts.get("restaurants") == abs(purchases[0]["kopecks"])
     assert facts.get("income-extra") == incoming["kopecks"] and "own-transfer" not in facts

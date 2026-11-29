@@ -127,20 +127,23 @@ def list_sources(conn, owner, bank, direction, q, offset, limit):
     if direction:
         clauses.append("(kopecks>0)=%s")
         values.append(direction == "incoming")
-    search = ""
+    search_column = ""
+    search_filter = ""
     term = unicodedata.normalize("NFKC", " ".join(q.split())).casefold()
     if term:
-        search = """AND (strpos(coalesce(e.counterparty_key,''),%s)>0 OR strpos(e.card_suffix,%s)>0
-                    OR strpos((e.kopecks::numeric / 100)::numeric(20,2)::text,%s)>0
-                    OR strpos(lower(coalesce(e.parser_key,'')),%s)>0)"""
-        values.extend((term, term, term.replace(",", "."), term))
+        search_column = """, bool_or(strpos(coalesce(counterparty_key,''),%s)>0 OR strpos(card_suffix,%s)>0
+                    OR strpos((kopecks::numeric / 100)::numeric(20,2)::text,%s)>0
+                    OR strpos(lower(coalesce(parser_key,'')),%s)>0) OVER w AS matched"""
+        search_filter = "AND e.matched"
+        values.extend((term, term, term.replace(",", ".").replace(" ", ""), term))
     # A nameless message forms its own group. Representative fields all come from
     # the same latest event, including when several operations share a timestamp.
     with conn.cursor(row_factory=dict_row) as cur:
-        cur.execute(f"""WITH ranked AS (
-            SELECT *, row_number() OVER w AS rn, count(*) OVER w AS count FROM sms_events
-            WHERE {" AND ".join(clauses)}
-            WINDOW w AS (PARTITION BY bank,(kopecks>0),counterparty_kind,counterparty_key,
+        cur.execute(f"""WITH filtered AS (
+            SELECT * FROM sms_events WHERE {" AND ".join(clauses)}
+        ), ranked AS (
+            SELECT *, row_number() OVER w AS rn, count(*) OVER w AS count {search_column}
+            FROM filtered WINDOW w AS (PARTITION BY bank,(kopecks>0),counterparty_kind,counterparty_key,
                          CASE WHEN counterparty_key IS NULL THEN event_id END
                          ORDER BY received_at DESC,event_id DESC
                          ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING))
@@ -151,7 +154,7 @@ def list_sources(conn, owner, bank, direction, q, offset, limit):
                 CASE WHEN e.counterparty_key IS NULL THEN e.budget_line_id ELSE r.line_id END AS line_id,
                 e.category_locked,e.parser_key
             FROM ranked e LEFT JOIN sms_counterparty_rules r ON {MATCH_RULE}
-            WHERE rn=1 {search} ORDER BY e.received_at DESC,e.event_id DESC LIMIT %s OFFSET %s""",
+            WHERE rn=1 {search_filter} ORDER BY e.received_at DESC,e.event_id DESC LIMIT %s OFFSET %s""",
                     (*values,limit+1,offset))
         rows = cur.fetchall()
     return {"items": rows[:limit], "has_more": len(rows)>limit}
