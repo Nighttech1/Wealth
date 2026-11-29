@@ -1386,6 +1386,7 @@ def verify(context, width):
         with page.expect_response(lambda r:r.request.method=="POST" and r.url.endswith("/sms/categories")) as child:
             table.get_by_label("Название новой категории").press("Enter")
         assert child.value.ok
+        child_id = child.value.json()["id"]
         nav.get_by_role("link",name="Настройки",exact=True).click()
         expect(page.locator("#category-rules select option").filter(has_text="Дочерняя " + category_name).first).to_be_attached()
         nav.get_by_role("link",name="Бюджет",exact=True).click()
@@ -1416,7 +1417,7 @@ def verify(context, width):
             table.get_by_role("button",name="Удалить",exact=True).click()
         assert removed.value.ok
         expect(row).to_have_count(0)
-        expect(table.locator(f'[data-budget-row="{child.value.json()["id"]}"]')).to_have_count(0)
+        expect(table.locator(f'[data-budget-row="{child_id}"]')).to_have_count(0)
         nav.get_by_role("link",name="Операции").click()
         op = page.locator(f'tr[data-event-id="{event_id}"] select')
         expect(op).to_have_value("exp-unmapped")
