@@ -2,7 +2,7 @@ import { LastSynchronization } from "./settings/Synchronization";
 import { useValuation } from "../context/ValuationContext";
 import { useMemo, useState } from "react";
 import { useDirectorValues } from "../services/directorValues";
-import { annualInvestmentReturn, annualPercent } from "./assets/annualInvestmentReturn";
+import { annualInvestmentReturn } from "./assets/annualInvestmentReturn";
 import { FinancialGoalsBlock } from "./assets/FinancialGoalsBlock";
 import { PurchasePlanModal, PurchasePlanWidget } from "./assets/PurchasePlanModal";
 import type { AssetCategory } from "../types/asset";
@@ -43,20 +43,17 @@ export function DashboardHeader({ netWorthRub, categories = [], sources = [],ref
           <h1 className="mt-2 text-3xl font-bold tracking-tight text-white md:text-4xl">
             АКТИВЫ
           </h1>
-          <div className="wealth-assets-overview mt-5 flex flex-wrap items-end gap-4">
-            <div className="min-w-0">
-              <h2 className="text-sm text-slate-300">Медиана годовой доходности активов</h2>
-              <p data-testid="annual-median" data-covered={annual.covered} data-eligible={annual.eligible} className="mt-1 break-words font-mono text-4xl font-semibold text-cyan-400 md:text-5xl">
-                {annualPercent(annual.median)}
-              </p>
-              <p className="mt-2 text-sm text-slate-300">По сумме вложений, годовых · <strong data-testid="annual-weighted">{annualPercent(annual.weighted)}</strong></p>
-              <p className="mt-1 text-xs text-slate-400">Учтено позиций {annual.covered} из {annual.eligible}
-                {annual.incomplete > 0 && <> · неполный прогноз выплат у {annual.incomplete}</>}</p>
+          <div className="wealth-assets-overview mt-5 space-y-4">
+            <div>
+              <h2 className="text-sm text-slate-300">Общая стоимость активов</h2>
+              <p data-testid="portfolio-total" className="mt-1 break-words font-mono text-4xl font-semibold text-cyan-400 md:text-5xl">{formatRub(netWorthRub)}</p>
             </div>
-            {performance && <PerformanceSummary portfolios={performance}/>}
+            {performance && <PerformanceSummary portfolios={performance} returns={annual}/>}
           </div>
           <details className="mt-3 max-w-prose text-sm text-slate-400">
             <summary className="cursor-pointer text-cyan-200">Как считается доходность</summary>
+            <p className="mt-2">Учтено позиций {annual.covered} из {annual.eligible}.
+              {annual.incomplete > 0 && <> Неполный прогноз выплат у {annual.incomplete}.</>}</p>
             {annual.firstValuation && annual.lastValuation ? <>
               <p className="mt-2">Оценки позиций на {displayDay(annual.firstValuation)}{annual.lastValuation!==annual.firstValuation && " — "+displayDay(annual.lastValuation)}.</p>
               <p>Выплаты учтённых позиций за текущий год · получено {formatRub(annual.received)}, ожидается {formatRub(annual.expected)} по известному календарю и ручным планам.</p>
@@ -64,7 +61,6 @@ export function DashboardHeader({ netWorthRub, categories = [], sources = [],ref
             <p className="mt-2">Валюта расчёта — рубли. Для каждой открытой позиции годовая ставка XIRR уравнивает стоимость покупок и комиссий со стоимостью продаж, текущей оценкой и выплатами за текущий календарный год. Каждый поток приводится к одной дате по фактическому числу дней в базе 365. Цена в прогнозе фиксируется на дату последней оценки.</p>
             <p className="mt-2">Медиана — середина отсортированного ряда ставок. Для доходности по сумме вложений в один расчёт входят все потоки учтённых позиций. Пополнения брокерского счёта и свободные рубли исключаются.</p>
             <p className="mt-2">Выплаты до даты оценки берутся из истории, будущие до 31 декабря — из известного календаря по текущему количеству бумаг. Для ручных активов учитываются фактические выплаты и планы до конца года. В текущем месяце в прогноз входит только ещё не полученная часть плана. Доходность с ожидаемыми выплатами является прогнозной. При нехватке данных о вложениях позиция пропускается.</p>
-            <p className="mt-2">Стоимость активов · <span data-testid="portfolio-total">{formatRub(netWorthRub)}</span></p>
           </details>
           {breakdown}
             <div className="mt-4">

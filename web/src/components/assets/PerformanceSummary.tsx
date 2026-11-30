@@ -4,10 +4,18 @@ import type { BookPortfolio } from "./portfolioBook";
 import { performanceLabels } from "./performanceLabels";
 import { aggregateHoldingReturn, calendarYearPayoutReturn, portfolioSummary } from "./portfolioPerformance";
 
+import { annualPercent, type annualInvestmentReturn } from "./annualInvestmentReturn";
+
 const percentFormat = new Intl.NumberFormat("ru-RU", {maximumFractionDigits:2});
 type Metric = keyof typeof performanceLabels;
 
-export function PerformanceSummary({ portfolios }: {portfolios:BookPortfolio[]}) {
+const portfolioMetrics = ["total", "annual", "income", "change"] as const;
+const overviewMetrics = [...portfolioMetrics, "median", "weighted"] as const;
+
+export function PerformanceSummary({ portfolios, returns }: {
+  portfolios: BookPortfolio[];
+  returns?: ReturnType<typeof annualInvestmentReturn>;
+}) {
   const fx = useValuation();
   const [showPercent, setShowPercent] = useState(true);
   const [open, setOpen] = useState<Metric | null>(null);
@@ -21,6 +29,8 @@ export function PerformanceSummary({ portfolios }: {portfolios:BookPortfolio[]})
     total: fullValue == null ? "—" : showPercent ? percentFormat.format(fullValue) + " %" : fx.money(fullValue, fx.currency),
     annual: annual.percent == null ? "—" : percentFormat.format(annual.percent) + " %",
     income: hasIncome && amount != null ? fx.money(amount, fx.currency) : "—",
+    median: annualPercent(returns?.median ?? null),
+    weighted: annualPercent(returns?.weighted ?? null),
     change: change == null ? "—" : (change > 0 ? "+" : "") + fx.money(change),
   };
 
@@ -32,7 +42,7 @@ export function PerformanceSummary({ portfolios }: {portfolios:BookPortfolio[]})
   };
 
   return <div className="wealth-performance-wrap"><dl className="wealth-performance">
-    {(Object.keys(performanceLabels) as Metric[]).map(key => {
+    {(returns ? overviewMetrics : portfolioMetrics).map(key => {
       const { icon: Icon, name, formula } = performanceLabels[key];
       const label = key === "annual" ? name + " за " + annual.year : name;
       const switchHint = key === "total" ? ". Показать " + (showPercent ? "в " + fx.currency : "в процентах") : "";
@@ -46,7 +56,10 @@ export function PerformanceSummary({ portfolios }: {portfolios:BookPortfolio[]})
           onClick={() => {setOpen(key); if (key === "total") setShowPercent(previous => !previous);}}>
           <Icon aria-hidden /><span className="sr-only">{label}</span>
         </button></dt>
-        <dd>{values[key]}</dd>
+        <dd data-testid={key === "median" || key === "weighted" ? "annual-" + key : undefined}
+          data-covered={key === "median" ? returns?.covered : undefined}
+          data-eligible={key === "median" ? returns?.eligible : undefined}>{values[key]}</dd>
+        {key === "median" && returns && <dd className="wealth-coverage" aria-label={`Учтено позиций ${returns.covered} из ${returns.eligible}`}>{returns.covered}/{returns.eligible}</dd>}
         {key === "total" && coverage && <dd className="wealth-coverage" aria-label={coverage}>{full.covered}/{full.count}</dd>}
         {key === "annual" && annual.amount != null && <dd className="wealth-coverage"
           aria-label={fx.money(annual.amount, fx.currency) + " выплат" + (annual.complete ? "" : ", неполные данные")}>

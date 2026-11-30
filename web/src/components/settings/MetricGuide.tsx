@@ -2,8 +2,6 @@ import { performanceLabels } from "../assets/performanceLabels";
 import { ASSET_METRIC_HINTS, ASSET_METRIC_LABELS, type AssetMetricId } from "../../utils/assetMetrics";
 
 const positionTerms = [
-  ["Медиана годовой доходности активов", "Середина отсортированного ряда годовых ставок открытых инвестиционных позиций. При чётном числе позиций берётся среднее двух центральных. Для каждой позиции XIRR учитывает суммы и даты вложений, продаж, последнюю оценку и полученные и известные ожидаемые выплаты текущего календарного года."],
-  ["Доходность по сумме вложений", "Общая XIRR учтённых позиций. Подбирается годовая ставка, при которой сумма всех денежных потоков, приведённых к одной дате на базе 365 дней, равна нулю. Будущие выплаты учитываются до 31 декабря по известному календарю. Позиции с неподтверждёнными датами вложений или оценкой пропускаются. Рублёвый денежный остаток исключается из числа инвестиций."],
   ["Суммарные активы", "Оценка включённых банковских и брокерских счетов плюс самостоятельные ручные активы. Связанный с банком актив учитывается один раз. Отрицательные остатки уменьшают итог. Финансовые цели показывают назначение средств на счёте."],
   ["Количество", "Открытое количество бумаг или свободных единиц валюты. Количества разных валют не складываются."],
   ["Средняя покупка и цена сейчас", "Средняя покупка — цена приобретения одной бумаги по данным брокера. В процентном режиме она равна 100%, а цена сейчас равна текущей цене, делённой на среднюю покупку, × 100."],
@@ -35,7 +33,7 @@ function Terms({ rows }: {rows: ReadonlyArray<readonly [string, string]>}) {
 export function MetricGuide() {
   return <section id="metric-guide" aria-labelledby="metric-guide-title" className="glass-card mt-6 p-5 md:p-8">
     <h2 id="metric-guide-title" className="text-xl font-semibold text-white">Справочник</h2>
-    <h3 className="mt-5 font-semibold text-cyan-200">Значки в шапке портфеля</h3>
+    <h3 className="mt-5 font-semibold text-cyan-200">Показатели активов и портфелей</h3>
     <dl className="mt-2 grid gap-x-6 gap-y-4 md:grid-cols-2">{Object.entries(performanceLabels).map(([key, {icon:Icon,name,formula}]) =>
       <div key={key} data-guide-metric={key}><dt className="flex items-center gap-2 font-medium"><Icon aria-hidden className="h-4 w-4 shrink-0"/>{name}</dt>
         <dd className="mt-1 text-sm text-slate-400">{formula}</dd></div>

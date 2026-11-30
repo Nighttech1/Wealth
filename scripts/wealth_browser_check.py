@@ -106,13 +106,21 @@ def verify_asset_tables(page, width):
         holdings.get_by_role("button", name=re.compile("Облигации")).click()
         overview_header = tab.locator("header").filter(has=tab.get_by_test_id("portfolio-total"))
         account_header = tab.get_by_role("article").filter(has=holdings).locator("header")
+        expect(overview_header.get_by_test_id("portfolio-total")).to_be_visible()
+        donut = account_header.get_by_role("img", name="Распределение портфеля На машину").bounding_box()
+        metric_box = account_header.locator(".wealth-performance").bounding_box()
+        assert donut["width"] >= (80 if width == 390 else 125)
+        assert donut["x"] + donut["width"] <= metric_box["x"]
         expect(overview_header.get_by_test_id("annual-median")).to_be_visible()
         expect(overview_header.get_by_test_id("annual-weighted")).to_be_visible()
         for section in (overview_header, account_header):
             switch = section.get_by_role("button",name=re.compile("^Полная доходность"))
             metrics = section.locator(".wealth-performance > [data-metric]")
-            expect(metrics).to_have_count(4)
-            assert set(metrics.evaluate_all("els=>els.map(el=>el.dataset.metric)")) == {"total","annual","income","change"}
+            expected_metrics = {"total","annual","income","change"}
+            if section == overview_header:
+                expected_metrics.update({"median","weighted"})
+            expect(metrics).to_have_count(len(expected_metrics))
+            assert set(metrics.evaluate_all("els=>els.map(el=>el.dataset.metric)")) == expected_metrics
             for metric in metrics.all():
                 expect(metric.locator("svg").first).to_be_visible()
                 icon_box = metric.locator("svg").first.bounding_box()
@@ -123,11 +131,9 @@ def verify_asset_tables(page, width):
                     return label?.getBoundingClientRect().width <= 1 && !!dt.querySelector('svg');
                 }"""), "Screen-reader labels must not occupy visible space"
             boxes = [metric.bounding_box() for metric in metrics.all()]
-            columns = 2 if width >= 640 else (4 if section == overview_header else 1)
+            columns = 3 if width == 390 and section == overview_header else 2
             assert len({round(box["x"]) for box in boxes}) == columns, "Metric grid column count"
-            if columns == 4:
-                assert len({round(box["y"]) for box in boxes}) == 1
-                assert metrics.evaluate_all("nodes => nodes.every(n => n.scrollWidth <= n.clientWidth + 1)")
+            assert metrics.evaluate_all("nodes => nodes.every(n => n.scrollWidth <= n.clientWidth + 1)")
             annual = section.locator('[data-metric="annual"]')
             expect(annual.locator("dd").first).to_contain_text("%")
             expect(annual.locator("dd").nth(1)).to_contain_text("₽")
@@ -1096,13 +1102,10 @@ def verify(context, width):
         print("Reported 37 284 on current assets dashboard:", locate_reported_balance(page) or "no current match")
         print("Reference rates on VPS:",reconciliation["rateDate"],"currencies",reconciliation["rateCount"],"fallback",reconciliation["stale"])
         if not reconciliation["independent"]:
-            calculation = page.locator("details").filter(has=page.get_by_test_id("portfolio-total"))
-            calculation.locator("summary").click()
-            total = calculation.get_by_test_id("portfolio-total")
+            total = page.get_by_test_id("portfolio-total")
             expect(total).to_be_visible()
             # Locale formatting may use no-break spaces for currency and digit groups.
             assert "".join(total.inner_text().split()) == "".join(reconciliation["expected"].split())
-            calculation.locator("summary").click()
             print("Live assets agree with the included account balances")
         verify_live_calendar(page)
         print("T-Bank SMS present:", page.evaluate("""async()=>{const r=await fetch('/api/v1/director/sms/recent?bank=tbank');
@@ -1489,6 +1492,10 @@ def verify(context, width):
             assert page.evaluate("JSON.parse(localStorage.getItem('wealth-budget-column-widths'))['Статья']") == initial+40
         assert table.locator('thead th, tr[data-budget-row] td').evaluate_all(
             "cells => cells.every(c => getComputedStyle(c).textAlign === 'center' && getComputedStyle(c).whiteSpace === 'nowrap')")
+        settings_tab = context.new_page()
+        settings_tab.goto(SITE+"/settings#category-rules")
+        choices = settings_tab.locator('#category-rules tr[data-direction="outgoing"] select').first
+        expect(choices).to_be_enabled()
         section.locator("td").nth(1).click()
         toolbar.get_by_role("button",name="Добавить новую категорию").click()
         expect(table.locator('[data-budget-row="expenses"] + tr input')).to_be_focused()
@@ -1507,6 +1514,10 @@ def verify(context, width):
             table.get_by_label("Название новой категории").press("Enter")
         assert child.value.ok
         child_id = child.value.json()["id"]
+        watched_parent = choices.locator(f'option[value="{line_id}"]')
+        watched_child = choices.locator(f'option[value="{child_id}"]')
+        expect(watched_parent).to_have_text(category_name)
+        expect(watched_child).to_have_text("Дочерняя " + category_name)
         nav.get_by_role("link",name="Настройки",exact=True).click()
         expect(page.locator("#category-rules select option").filter(has_text="Дочерняя " + category_name).first).to_be_attached()
         nav.get_by_role("link",name="Бюджет",exact=True).click()
@@ -1515,6 +1526,7 @@ def verify(context, width):
         with page.expect_response(lambda r:r.request.method=="PUT" and r.url.endswith("/categories/"+line_id)) as edited:
             row.get_by_label("Название статьи").press("Enter")
         assert edited.value.ok
+        expect(watched_parent).to_have_text(renamed)
         nav.get_by_role("link",name="Операции").click()
         op = page.get_by_role("table",name="Операции по SMS").locator("tbody tr").filter(has=page.get_by_text(re.compile(r"^ВТБ(?: ·|$)"))).first.get_by_role("combobox")
         with page.expect_response(lambda r: r.request.method=="PUT" and r.url.endswith("/category")) as moved:
@@ -1539,6 +1551,10 @@ def verify(context, width):
         assert removed.value.ok
         expect(row).to_have_count(0)
         expect(table.locator(f'[data-budget-row="{child_id}"]')).to_have_count(0)
+        expect(watched_parent).to_have_count(0)
+        expect(watched_child).to_have_count(0)
+        expect(choices).to_be_enabled()
+        settings_tab.close()
         nav.get_by_role("link",name="Операции").click()
         op = page.locator(f'tr[data-event-id="{event_id}"] select')
         expect(op).to_have_value("exp-unmapped")

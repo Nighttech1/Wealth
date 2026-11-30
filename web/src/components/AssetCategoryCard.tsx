@@ -173,12 +173,15 @@ export function AssetCategoryCard({category}: {category:BookPortfolio}) {
     return right - left;
   });
   return <article className="glass-card min-w-0 p-4 md:p-6">
-    <header className="flex items-center gap-3">
-      {slices.length>0 && <div role="img" aria-label={"Распределение портфеля "+category.title} className="h-14 w-14 shrink-0 sm:h-16 sm:w-16">
-        <ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={slices} dataKey="totalRub" nameKey="title" innerRadius="65%" outerRadius="95%" isAnimationActive={false}>
-          {slices.map(g=><Cell key={g.id} fill={g.color}/>)}</Pie></PieChart></ResponsiveContainer></div>}
-      <div className="min-w-0 flex-1"><h3 className="text-lg font-semibold">{category.title}</h3>
-        <div className="flex flex-wrap items-baseline gap-x-5 gap-y-2"><strong className="whitespace-nowrap text-xl tabular-nums text-cyan-300">{fx.money(category.totalRub)}</strong><PerformanceSummary portfolios={[category]}/></div>
+    <header className="wealth-portfolio-header">
+      <h3 className="text-lg font-semibold">{category.title}</h3>
+      <strong className="text-xl tabular-nums text-cyan-300">{fx.money(category.totalRub)}</strong>
+      <div className="wealth-portfolio-overview">
+        {slices.length > 0 && <div role="img" aria-label={"Распределение портфеля "+category.title} className="wealth-portfolio-donut">
+          <ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={slices} dataKey="totalRub" nameKey="title" innerRadius="65%" outerRadius="95%" isAnimationActive={false}>
+            {slices.map(g=><Cell key={g.id} fill={g.color}/>)}</Pie></PieChart></ResponsiveContainer>
+        </div>}
+        <PerformanceSummary portfolios={[category]}/>
       </div>
     </header>
     {list.controls}
