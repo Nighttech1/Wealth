@@ -29,8 +29,16 @@ public class Sync extends JobService {
         j.schedule(new JobInfo.Builder(41,service).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
                 .setPeriodic(15*60*1000L).setPersisted(true).build());
         watchInbox(c);
-        j.schedule(new JobInfo.Builder(42,service).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-                .setMinimumLatency(0).build());
+        requestUpload(c);
+    }
+    static void requestUpload(Context context) {
+        JobScheduler scheduler = context.getSystemService(JobScheduler.class);
+        JobInfo.Builder job = new JobInfo.Builder(42,new ComponentName(context,Sync.class))
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY);
+        if (android.os.Build.VERSION.SDK_INT >= 31 &&
+                scheduler.schedule(job.setExpedited(true).build()) == JobScheduler.RESULT_SUCCESS) return;
+        if (android.os.Build.VERSION.SDK_INT >= 31) job.setExpedited(false);
+        scheduler.schedule(job.setMinimumLatency(0).build());
     }
     static void watchInbox(Context context) {
         JobInfo.TriggerContentUri inbox = new JobInfo.TriggerContentUri(
@@ -47,6 +55,7 @@ public class Sync extends JobService {
         String dates = from.equals(until) ? from.toString() : from+" — "+until;
         prefs(context).edit().putString("pending_day", from.toString()).putString("pending_until",until.toString())
                 .putString("day_report","Проверка за " + dates + " в очереди Android.").commit();
+        runForeground(context, false);
         schedule(context);
     }
     private static String deliveryProblem(Exception error) {
@@ -63,15 +72,14 @@ public class Sync extends JobService {
     public boolean onStartJob(JobParameters job){
         if (job.getJobId() == 43) {
             if (active(this)) {
-                getSystemService(JobScheduler.class).schedule(new JobInfo.Builder(42, new ComponentName(this, Sync.class))
-                        .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setMinimumLatency(0).build());
+                requestUpload(this);
                 watchInbox(this);
             }
             return false;
         }
         jobs.put(job,worker.submit(()->{
             boolean retry=false;
-            try{scan();}
+            try{scan(this);}
             catch(Exception e){
                 prefs(this).edit().putString("status",deliveryProblem(e) + " Android повторит проверку.").apply();
                 if(prefs(this).contains("pending_day")) prefs(this).edit()
@@ -89,19 +97,36 @@ public class Sync extends JobService {
         Future<?> f=jobs.remove(job); if(f!=null)f.cancel(true);
         return active(this);
     }
-    void scan() throws Exception {
-        SharedPreferences p=prefs(this);
+    // A foreground action can read the inbox immediately even when Android defers jobs.
+    static void runForeground(Context context, boolean recoverToday) {
+        Context app = context.getApplicationContext();
+        worker.execute(() -> {
+            SharedPreferences p = prefs(app);
+            String token = p.getString("token",null);
+            if (token==null || app.checkSelfPermission(Manifest.permission.READ_SMS)!=PackageManager.PERMISSION_GRANTED) return;
+            try {
+                if (recoverToday && !p.contains("pending_day")) {
+                    LocalDate today = LocalDate.now();
+                    ZoneId zone = ZoneId.systemDefault();
+                    long from = Math.max(today.atStartOfDay(zone).toInstant().toEpochMilli(), p.getLong("since",0));
+                    scanRange(app,p,token,0,from,today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli(),
+                              false,new StringBuilder());
+                }
+                scan(app);
+            } catch (Exception error) {
+                if (token.equals(p.getString("token",null))) {
+                    p.edit().putString("status",deliveryProblem(error)+" Android повторит проверку.").apply();
+                    schedule(app);
+                }
+            }
+        });
+    }
+    static void scan(Context context) throws Exception {
+        SharedPreferences p=prefs(context);
         String token=p.getString("token",null);
         if(token==null)return;
-        if(checkSelfPermission(Manifest.permission.READ_SMS)!=PackageManager.PERMISSION_GRANTED)
+        if(context.checkSelfPermission(Manifest.permission.READ_SMS)!=PackageManager.PERMISSION_GRANTED)
             throw new SecurityException();
-        boolean upgrade = !p.getBoolean("parser_scan_v10",false);
-        long start = p.getLong(upgrade ? "parser_cursor_v10" : "cursor",0);
-        scanRange(p,token,start,p.getLong("since",System.currentTimeMillis()),Long.MAX_VALUE,upgrade,null);
-        if(!token.equals(p.getString("token",null)))return;
-        if (upgrade) replayKnownDates(p,token);
-        if(!token.equals(p.getString("token",null))) return;
-        p.edit().putBoolean("parser_scan_v10",true).putString("status","Проверено: "+new java.util.Date()).apply();
         String selected = p.getString("pending_day",null);
         if (selected != null) {
             java.time.LocalDate day = java.time.LocalDate.parse(selected);
@@ -112,7 +137,7 @@ public class Sync extends JobService {
             StringBuilder report = new StringBuilder();
             String dates = day.equals(last) ? day.toString() : day+" — "+last;
             p.edit().putString("day_report", "Проверяем SMS за " + dates + "…").apply();
-            scanRange(p,token,0,from,until,false,report);
+            scanRange(context,p,token,0,from,until,false,report);
             if (selected.equals(p.getString("pending_day",null)) && last.toString().equals(p.getString("pending_until",selected))
                     && token.equals(p.getString("token",null))) {
                 Set<String> imported = new HashSet<>(p.getStringSet("checked_ranges",Collections.emptySet()));
@@ -121,10 +146,18 @@ public class Sync extends JobService {
                     (report.length()==0 ? "SMS от поддерживаемых отправителей за эту дату не найдены." : report.toString())).commit();
             }
         }
+        if(!token.equals(p.getString("token",null))) return;
+        boolean upgrade = !p.getBoolean("parser_scan_v10",false);
+        long start = p.getLong(upgrade ? "parser_cursor_v10" : "cursor",0);
+        scanRange(context,p,token,start,p.getLong("since",System.currentTimeMillis()),Long.MAX_VALUE,upgrade,null);
+        if(!token.equals(p.getString("token",null))) return;
+        if (upgrade) replayKnownDates(context,p,token);
+        if(token.equals(p.getString("token",null))) p.edit().putBoolean("parser_scan_v10",true)
+                .putString("status","Входящие проверены: "+new java.util.Date()).apply();
         if(token.equals(p.getString("token",null)))p.edit().remove("last_delivery_error").apply();
     }
 
-    private void replayKnownDates(SharedPreferences p, String token) throws Exception {
+    private static void replayKnownDates(Context context, SharedPreferences p, String token) throws Exception {
         // Before version 0.8 a manual scan retained its last report and unresolved row dates.
         long since = p.getLong("since",System.currentTimeMillis());
         ZoneId zone = ZoneId.systemDefault();
@@ -144,12 +177,12 @@ public class Sync extends JobService {
             String[] days = range.split("/");
             long from = LocalDate.parse(days[0]).atStartOfDay(zone).toInstant().toEpochMilli();
             long until = LocalDate.parse(days[1]).plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli();
-            if (from < since) scanRange(p,token,0,from,Math.min(until,since),false,new StringBuilder());
+            if (from < since) scanRange(context,p,token,0,from,Math.min(until,since),false,new StringBuilder());
         }
         if (token.equals(p.getString("token",null))) p.edit().putStringSet("checked_ranges",ranges).commit();
     }
 
-    private void scanRange(SharedPreferences p,String token,long start,long from,long until,
+    private static void scanRange(Context context,SharedPreferences p,String token,long start,long from,long until,
                            boolean upgrade,StringBuilder report) throws Exception {
         long deliveredThrough = p.getLong("cursor",0);
         String filter="_id>? AND date>=? AND date<? AND address COLLATE NOCASE IN ("+
@@ -157,7 +190,7 @@ public class Sync extends JobService {
         String[] args=new String[Parser.SENDERS.length+3];
         args[0]=Long.toString(start);args[1]=Long.toString(from);args[2]=Long.toString(until);
         System.arraycopy(Parser.SENDERS,0,args,3,Parser.SENDERS.length);
-        try(Cursor rows=getContentResolver().query(Telephony.Sms.Inbox.CONTENT_URI,
+        try(Cursor rows=context.getContentResolver().query(Telephony.Sms.Inbox.CONTENT_URI,
                 new String[]{"_id","address","date","body"},filter,args,"_id ASC")){
             if(rows==null)throw new java.io.IOException();
             while(rows.moveToNext()){
@@ -197,6 +230,7 @@ public class Sync extends JobService {
                             reply=Wire.post("events",token,data);
                         }
                         if(!reply.getBoolean("ok")) throw new java.io.IOException();
+                        checkpoint.putLong("last_confirmed_sms",Math.max(date,p.getLong("last_confirmed_sms",0)));
                     } catch(Exception error) {
                         if (token.equals(p.getString("token",null))) p.edit().putString("last_delivery_error",
                             ("vtb".equals(bank)?"ВТБ":"Т-Банк") + " · " + new java.util.Date(date) +

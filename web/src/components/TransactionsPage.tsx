@@ -113,7 +113,7 @@ export function TransactionsPage() {
               <time className="text-slate-400" dateTime={item.received_at}>{smsDate.format(new Date(item.received_at))}</time></td>
             <td className="py-2 pr-1">
               <select aria-label="Статья бюджета" className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-1 text-cyan-200 sm:px-2" value={item.line_id ?? ""} disabled={saving !== null || busy} onChange={e => void choose(item.id, e.target.value)}>
-                <option disabled={!item.category_locked} value="">{item.category_locked ? "Вернуть автоматический выбор" : categories.find(c => c.id === (item.kopecks > 0 ? "inc-unmapped" : "exp-unmapped"))?.title ?? "Без категории"}</option>
+                <option disabled={!item.category_locked} value="">{item.category_locked ? "Вернуть автоматический выбор" : "Без категории"}</option>
                 {categories.filter(c => c.flow === "transfer" || c.flow === (item.kopecks > 0 ? "income" : "expense")).map(c => <option key={c.id} value={c.id}>{c.title}</option>)}
               </select>
               {item.parser_key && <small className="block text-slate-400">{item.parser_key}</small>}

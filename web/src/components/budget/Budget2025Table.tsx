@@ -26,11 +26,13 @@ function formatCell(value: number | null): string {
 import { bankFactLines, operationHistoryUrl } from "./bankFactLines";
 import { budgetMonthKey, useOperationFact } from "./useOperationFact";
 
+import { BudgetRowGrip } from "./BudgetRowGrip";
+import { budgetHierarchy } from "../../utils/budgetRowOrder";
 import { useBudgetColumns } from "./BudgetColumns";
 
 export function Budget2025Table({rows, fact}:{rows:BudgetTableRow[]; fact:ReturnType<typeof useOperationFact>}) {
   const {
-    catalog, years,
+    catalog, years, orderSiblings,
     selectedYear,
     setSelectedYear,
     selectedMonthIndex,
@@ -40,6 +42,7 @@ export function Budget2025Table({rows, fact}:{rows:BudgetTableRow[]; fact:Return
     renameBudgetRow,
     catalogStatus,
   } = useBudget();
+  const hierarchy = useMemo(() => budgetHierarchy(rows), [rows]);
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const [parent,setParent] = useState<string|null>(null);
   const [title,setTitle] = useState("");
@@ -113,8 +116,8 @@ export function Budget2025Table({rows, fact}:{rows:BudgetTableRow[]; fact:Return
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <p className="text-xs text-slate-500">
+      <div className="budget-toolbar flex flex-wrap items-end justify-between gap-3">
+        <p className="hidden text-xs text-slate-500 lg:block">
           Выбери строку для добавления или удаления. Двойной клик по названию — переименовать. Суммы в рублях.
         </p>
         <label className="flex items-center gap-2 text-sm text-slate-300 lg:hidden">Месяц бюджета
@@ -185,6 +188,8 @@ export function Budget2025Table({rows, fact}:{rows:BudgetTableRow[]; fact:Return
             <tbody>
               {rows.map((row, rowIndex) => {
                 if (!isBudgetRowVisible(rows, rowIndex, collapsed)) return null;
+                const parentId = hierarchy.parents.get(row.id);
+                const siblings = parentId ? hierarchy.children.get(parentId)! : [];
                 const isBalance = row.id === BALANCE_ROW_ID;
                 const collapsible = !isBalance && isBudgetRowCollapsible(row);
                 const flow = sectionFor(row.id) === "income" ? "income" : "expense";
@@ -215,6 +220,8 @@ export function Budget2025Table({rows, fact}:{rows:BudgetTableRow[]; fact:Return
                       title={row.label}
                     >
                       <span className="inline-flex items-center gap-1">
+                        {parentId && siblings.length > 1 && <BudgetRowGrip rowId={row.id} label={row.label}
+                          siblings={siblings.map(sibling=>sibling.id)} move={ids=>orderSiblings(parentId,ids)} />}
                         {collapsible ? (
                           <button
                             type="button"

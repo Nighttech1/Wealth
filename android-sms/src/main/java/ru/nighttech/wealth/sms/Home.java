@@ -18,6 +18,7 @@ public class Home extends Activity {
         super.onStart();
         Sync.prefs(this).registerOnSharedPreferenceChangeListener(changed);
         refresh();
+        if (Sync.active(this)) Sync.runForeground(this,true);
     }
     @Override protected void onStop() {
         Sync.prefs(this).unregisterOnSharedPreferenceChangeListener(changed);
@@ -56,8 +57,10 @@ public class Home extends Activity {
         String review=unresolved==0 ? "" : "\nТребуют проверки: " + unresolved
                 + ". Проверьте SMS за дату, начиная с "
                 + new java.text.SimpleDateFormat("dd.MM.yyyy",java.util.Locale.ROOT).format(new java.util.Date(oldest)) + ".";
+        long confirmed = p.getLong("last_confirmed_sms",0);
+        String latest = confirmed>0 ? "\nПоследняя SMS-операция, принятая Wealth: "+new java.util.Date(confirmed) : "";
         status.setText((linked?"Телефон привязан":"Сбор выключен")+"\n"+
-                p.getString("status","")+"\nДоставлено: "+p.getInt("sent",0)+" · Пропущено: "+p.getInt("skipped",0)+"\n"+diagnostic + review +
+                p.getString("status","")+"\nДоставлено: "+p.getInt("sent",0)+" · Пропущено: "+p.getInt("skipped",0)+"\n"+diagnostic + latest + review +
                 (p.contains("last_delivery_error") ? "\n"+p.getString("last_delivery_error","") : "") +
                 (unresolved>0 && p.contains("last_skip") ? "\nПоследний пропуск: "+p.getString("last_skip","") : "") +
                 (p.contains("day_report") ? "\n"+p.getString("day_report","") : ""));
@@ -84,7 +87,7 @@ public class Home extends Activity {
         check.setOnClickListener(v->{if(Sync.active(this)){
             if(checkSelfPermission(Manifest.permission.READ_SMS)!=PackageManager.PERMISSION_GRANTED)
                 requestPermissions(new String[]{Manifest.permission.READ_SMS},2);
-            else Sync.schedule(this);
+            else { Sync.runForeground(this,true); Sync.schedule(this); }
         }refresh();});
         Button today = new Button(this);
         today.setText("Проверить SMS за сегодня");
@@ -124,7 +127,7 @@ public class Home extends Activity {
     public void onRequestPermissionsResult(int req,String[] perms,int[] result){
         super.onRequestPermissionsResult(req,perms,result);
         if(req==3 && result.length>0 && result[0]==PackageManager.PERMISSION_GRANTED){if(selectedDay!=null) Sync.requestRange(this,selectedDay,selectedUntil==null?selectedDay:selectedUntil);return;}
-        if(req==2 && result.length>0 && result[0]==PackageManager.PERMISSION_GRANTED){Sync.schedule(this);refresh();return;}
+        if(req==2 && result.length>0 && result[0]==PackageManager.PERMISSION_GRANTED){Sync.runForeground(this,true);Sync.schedule(this);refresh();return;}
         if(req==1 && result.length>0 && result[0]==PackageManager.PERMISSION_GRANTED)bind();
         else status.setText("Доступ к SMS не выдан. Сбор выключен.");
     }

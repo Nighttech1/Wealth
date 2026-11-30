@@ -33,7 +33,10 @@ import { budgetLayout, type DeletedCategories, catalogEndpoint, watchFinanceChan
 const STORAGE_KEY = "finance-budget-store";
 const UPCOMING_KEY = "finance-budget-upcoming";
 
+import type {RowOrder} from "../utils/budgetRowOrder";
+
 interface BudgetStore {
+  orderByYear?: Record<string, RowOrder>;
   years: number[];
   rowsByYear: Record<string, BudgetTableRow[]>;
 }
@@ -75,7 +78,7 @@ function loadStore(): BudgetStore {
             values = clean.rowsByYear;
           } catch { /* If device storage is full, retain the original budget. */ }
         }
-        return { years: parsed.years, rowsByYear: Object.fromEntries(
+        return { orderByYear:parsed.orderByYear, years: parsed.years, rowsByYear: Object.fromEntries(
           Object.entries(values).map(([year, rows])=>[year, recalculateBudgetRollups(rows)]),
         ) };
       }
@@ -98,6 +101,8 @@ function loadUpcoming(): ScheduledTransaction[] {
 }
 
 interface BudgetContextValue {
+  orderByYear?: Record<string, RowOrder>;
+  orderSiblings: (parent:string, ids:string[]) => void;
   catalog: BudgetCategory[];
   catalogStatus: string;
   years: number[];
@@ -340,6 +345,12 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
     [selectedYear, catalog, deleted],
   );
 
+  const orderSiblings = useCallback((parent:string, ids:string[]) => {
+    setStore(prev => ({...prev, orderByYear:{...prev.orderByYear,
+      [selectedYear]:{...prev.orderByYear?.[selectedYear], [parent]:ids},
+    }}));
+  }, [selectedYear]);
+
   const addYear = useCallback((year: number) => {
     setStore((prev) => {
       if (prev.years.includes(year)) return prev;
@@ -350,7 +361,7 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
         months: r.months.map(() => null as number | null),
       }));
       return {
-        years: [...prev.years, year].sort((a, b) => a - b),
+        ...prev, years: [...prev.years, year].sort((a, b) => a - b),
         rowsByYear: { ...prev.rowsByYear, [String(year)]: blank },
       };
     });
@@ -380,7 +391,7 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo(
     () => ({
-      catalog, catalogStatus,
+      catalog, catalogStatus, orderByYear:store.orderByYear, orderSiblings,
       years: store.years,
       rowsByYear: store.rowsByYear,
       selectedYear,
@@ -402,7 +413,7 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
       addUpcoming,
       removeUpcoming,
     }),
-    [
+    [orderSiblings, store.orderByYear,
       catalog, catalogStatus, store.years,
       store.rowsByYear,
       selectedYear,

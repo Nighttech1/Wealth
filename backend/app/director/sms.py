@@ -67,7 +67,10 @@ def device_status():
             (SELECT max(last_seen) FROM sms_devices WHERE user_id=%s),
             (SELECT max(received_at) FROM sms_events WHERE user_id=%s)
         )""", (owner, owner, owner, owner)).fetchone()[0]
-    return {"linked": linked, "updated_at": updated}
+        latest, today = conn.execute("""SELECT max(received_at), count(*) FILTER (WHERE
+            (received_at AT TIME ZONE 'Europe/Moscow')::date = (now() AT TIME ZONE 'Europe/Moscow')::date)
+            FROM sms_events WHERE user_id=%s""", (owner,)).fetchone()
+    return {"linked": linked, "updated_at": updated, "last_sms_at":latest, "sms_today":today}
 
 
 @router.post("/code")

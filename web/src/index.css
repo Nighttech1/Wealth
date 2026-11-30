@@ -191,3 +191,14 @@
   background-color: #11323d;
 }
 .budget-grid tbody tr[data-budget-row] { cursor: pointer; }
+
+.budget-row-grip {display:inline-grid;place-items:center;min-width:24px;min-height:28px;touch-action:none;cursor:grab;color:#94a3b8}
+.budget-row-grip:active {cursor:grabbing;color:#67e8f9}
+.budget-grid tr[data-drop-edge=before] > td {box-shadow:inset 0 2px #22d3ee}
+.budget-grid tr[data-drop-edge=after] > td {box-shadow:inset 0 -2px #22d3ee}
+@media (max-width:1023px) {
+  .budget-toolbar {position:sticky;top:var(--wealth-header-height,0px);z-index:35;background:#0c121c;padding:.45rem .25rem;border-bottom:1px solid #334155}
+  .budget-toolbar label {min-width:0}
+  .budget-toolbar > [role=group] {margin-left:0}
+  .budget-row-grip {min-width:30px;min-height:36px}
+}

@@ -8,7 +8,7 @@ export function LastSynchronization() {
   return <div className="text-right text-xs text-slate-400" data-testid="last-synchronization">
     <span className="inline-flex items-center gap-1.5" title="Последняя синхронизация · московское время">
       <RefreshCw aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-      <span className="sr-only">Последняя синхронизация по московскому времени</span>
+      <span>Брокер и курсы · </span>
     {date ? <time dateTime={date} className="text-slate-200">{new Date(date).toLocaleString("ru-RU",{
       day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Moscow"})}</time>
       : <span>{schedule ? "Ожидается первое обновление" : error ? "Статус недоступен" : "Загрузка…"}</span>}

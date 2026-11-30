@@ -50,7 +50,7 @@ export async function loadSmsSources(params: URLSearchParams, signal: AbortSigna
 
 export async function saveSourceChanges(changes: SourceChange[]) {
   const response = await fetch(sourcesEndpoint, {
-    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ changes }),
+    method: "PUT", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ changes }),
   });
   if (!response.ok) {
     const json = await response.json().catch(() => null);

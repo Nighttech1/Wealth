@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
 import { List, PieChart, GitCompare, Settings, Wallet } from "lucide-react";
 import { ScenarioSelect } from "./scenarios/ScenarioSelect";
@@ -19,11 +19,20 @@ const tabs = [
 ] as const;
 
 export function AppLayout() {
+  const header = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const node = header.current!;
+    const measure = () => node.parentElement?.style.setProperty("--wealth-header-height", node.offsetHeight+"px");
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
   const [scenarioModalOpen, setScenarioModalOpen] = useState(false);
 
   return (
     <div className="min-h-screen pb-20 md:pb-8">
-      <header className="sticky top-0 z-50 border-b border-slate-800/80 bg-canvas/90 backdrop-blur-xl">
+      <header ref={header} className="sticky top-0 z-50 border-b border-slate-800/80 bg-canvas/90 backdrop-blur-xl">
         <div className="absolute right-3 top-3 z-[60] md:right-8">
           <CloudSyncToolbar />
         </div>

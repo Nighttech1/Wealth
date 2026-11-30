@@ -97,7 +97,7 @@ export function SettingsDashboard() {
           <Settings className="h-8 w-8 text-cyan-400" aria-hidden />
           <div>
             <h1 className="text-3xl font-bold text-white">НАСТРОЙКИ</h1>
-            {updated && <p className="mt-1 text-slate-400">Последнее обновление данных Wealth · <time dateTime={updated}>{new Date(updated).toLocaleString("ru-RU", {timeZone:"Europe/Moscow"})} МСК</time></p>}
+            {updated && <p className="mt-1 text-slate-400">Последнее изменение данных Wealth · <time dateTime={updated}>{new Date(updated).toLocaleString("ru-RU", {timeZone:"Europe/Moscow"})} МСК</time></p>}
           </div>
         </div>
       </header>

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { useBudget } from "../../context/BudgetContext";
-import { announceFinanceChange, budgetChoices, saveBudgetCategory } from "../../services/budgetCatalog";
+import { announceFinanceChange, budgetChoices, saveBudgetCategory, watchFinanceChanges } from "../../services/budgetCatalog";
 import {
   counterpartyRole, loadSmsSources, saveSourceChanges, smsAmount, smsBankNames, smsDate, sourceKey,
   type SmsSource, type SourceChange,
@@ -36,10 +36,9 @@ export function BankCategoryMappingsPanel() {
   const [revision, setRevision] = useState(0);
   const [page, setPage] = useState<{items: SmsSource[]; has_more:boolean} | null>(null);
   const [error, setError] = useState("");
-  const [drafts, setDrafts] = useState<Record<string,SourceChange>>({});
-  const [saving, setSaving] = useState(false);
+  const [pending, setPending] = useState<Record<string,string>>({});
   const [status, setStatus] = useState("");
-  const count = Object.keys(drafts).length;
+  useEffect(() => watchFinanceChanges(() => setRevision(v => v+1)), []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -47,7 +46,7 @@ export function BankCategoryMappingsPanel() {
     if (bank) params.set("bank", bank);
     if (direction) params.set("direction", direction);
     if (query) params.set("q", query);
-    setPage(null);
+
     setError("");
     loadSmsSources(params, controller.signal).then(data => {
       if (!controller.signal.aborted) setPage(data);
@@ -57,56 +56,44 @@ export function BankCategoryMappingsPanel() {
     return () => controller.abort();
   }, [bank, direction, query, offset, revision]);
 
-  function choose(item: SmsSource, lineId: string) {
-    if (count >= 500 && !(sourceKey(item) in drafts)) {
-      setStatus("Сохрани первые 500 изменений. Затем можно продолжить разметку.");
-      return;
-    }
-    setStatus("");
-    setDrafts(current => {
-      const next = {...current};
-      const key = sourceKey(item);
-      if (lineId === savedChoice(item)) delete next[key];
-      else if (item.type === "operation") next[key] = {type: item.type, id: item.id, line_id: lineId || null};
-      else next[key] = {
-        type: item.type, bank: item.bank, direction: item.direction,
-        counterparty_kind: item.counterparty_kind, counterparty: item.counterparty, line_id: lineId || null,
-      };
-      return next;
-    });
-  }
-
-  async function save() {
-    if (!count || saving) return;
-    setSaving(true);
+  async function choose(item: SmsSource, lineId: string) {
+    const key = sourceKey(item);
+    const change: SourceChange = item.type === "operation"
+      ? {type:item.type, id:item.id, line_id:lineId || null}
+      : {type:item.type, bank:item.bank, direction:item.direction, counterparty:item.counterparty,
+         counterparty_kind:item.counterparty_kind, line_id:lineId || null};
+    setPending(previous => ({...previous, [key]:lineId}));
     setStatus("");
     try {
-      const selected = new Set(Object.values(drafts).map(change=>change.line_id).filter(id=>id && id !== "own-transfer"));
-      for (const id of selected) {
-        const choice = choices.find(c=>c.id === id);
-        if (!choice) throw Error("Категория удалена из бюджета. Выбери другую статью.");
-        if (!catalog.some(c=>c.id === id)) await saveBudgetCategory(choice.title, choice.flow, choice.id);
+      const category = choices.find(c => c.id === lineId);
+      if (category && !catalog.some(c => c.id === lineId)) {
+        await saveBudgetCategory(category.title, category.flow, category.id);
       }
-      await saveSourceChanges(Object.values(drafts));
-      setDrafts({});
-      setStatus("Изменения сохранены");
+      await saveSourceChanges([change]);
+      setPage(previous => previous && ({...previous, items:previous.items.map(source => sourceKey(source) === key
+        ? {...source, line_id:change.line_id, ...(source.type === "operation" ? {category_locked:!!lineId} : {})}
+        : source)}));
+      setStatus("Сохранено");
       announceFinanceChange();
-      setRevision(r => r + 1);
     } catch (err) {
-      setStatus(err instanceof Error ? err.message : "Не удалось сохранить изменения. Попробуй ещё раз.");
+      setStatus(err instanceof Error ? err.message : "Не удалось сохранить категорию. Выбери её ещё раз.");
     } finally {
-      setSaving(false);
+      setPending(previous => {
+        const next = {...previous};
+        delete next[key];
+        return next;
+      });
     }
   }
 
   return <section id="category-rules" className="glass-card mt-6 p-4 shadow-glow-sm sm:p-6 md:p-8">
     <div className="flex items-center justify-between gap-2">
       <h2 className="text-xl font-semibold">Категории</h2>
-      <button type="button" disabled={saving} onClick={() => setRevision(r => r + 1)} className={button}>
+      <button type="button" onClick={() => setRevision(r => r + 1)} className={button}>
         <RefreshCw aria-hidden className="mr-2 inline h-4 w-4"/>Обновить
       </button>
     </div>
-    <p className="mt-2 max-w-3xl text-sm text-slate-400">Выбери статью бюджета для магазина, отправителя или получателя. После сохранения правило действует на прошлые и новые SMS этого банка в том же направлении. Статьи, выбранные для отдельных операций вручную, сохраняются.</p>
+    <p className="mt-2 max-w-3xl text-sm text-slate-400">Выбери статью бюджета для магазина, отправителя или получателя. Выбор сохраняется сразу и действует на прошлые и новые SMS этого банка в том же направлении. Статьи, выбранные для отдельных операций вручную, сохраняются.</p>
     <form role="search" aria-label="Фильтры источников" className="mt-5 grid grid-cols-2 items-end gap-3 lg:grid-cols-[minmax(12rem,2fr)_1fr_1fr_auto]" onSubmit={event => {
       event.preventDefault(); setQuery(search.trim()); setOffset(0);
     }}>
@@ -154,9 +141,9 @@ export function BankCategoryMappingsPanel() {
               </th>
               <td className="py-3">
                 <select aria-label={"Статья для " + name + ", " + (incoming ? "поступление" : "списание") + ", " + bankName + ", " + when + ", " + amount}
-                  disabled={saving || !!catalogStatus || (count >= 500 && !(key in drafts))} value={key in drafts ? drafts[key]!.line_id ?? "" : savedChoice(item)}
+                  disabled={key in pending || !!catalogStatus} value={pending[key] ?? savedChoice(item)}
                   className={control} onChange={e => choose(item, e.target.value)}>
-                  <option value="">{item.type === "counterparty" ? "Без правила" : item.category_locked ? "Вернуть автоматический выбор" : automaticTitle ? "Автоматически · " + automaticTitle : "Без категории"}</option>
+                  <option value="">{item.type === "counterparty" ? "Без категории" : item.category_locked ? "Вернуть автоматический выбор" : automaticTitle ? "Автоматически · " + automaticTitle : "Без категории"}</option>
                   {choices.filter(c => c.flow === flow).map(c => <option key={c.id} value={c.id}>{c.title}</option>)}
                   <option value="own-transfer">Между своими счетами</option>
                 </select>
@@ -171,15 +158,7 @@ export function BankCategoryMappingsPanel() {
       <div className="mt-3"><HistoryPages offset={offset} hasMore={page.has_more} go={setOffset}/></div>
     </div>}
     {catalogStatus && <p role="status" className="mt-3 text-sm text-slate-400">{catalogStatus}</p>}
-    <div className={"mt-4 flex flex-wrap items-center justify-end gap-3 border-t border-slate-700 py-3" +
-      (count ? " sticky bottom-0 z-10 bg-slate-950 px-2" : "")}>
-      <span role="status" className="text-sm text-slate-300">{status || (count === 500 ? "Сохрани эти 500 изменений, чтобы продолжить." : count ? "Изменено строк: " + count : "")}</span>
-      {count > 0 && <button type="button" disabled={saving} className={button} onClick={() => {setDrafts({}); setStatus("");}}>Отменить изменения</button>}
-      <button type="button" disabled={!count || saving} onClick={() => void save()}
-        className="min-h-11 rounded-lg bg-cyan-300 px-4 font-semibold text-slate-950 disabled:opacity-40">
-        {saving ? "Сохранение…" : "Сохранить"}
-      </button>
-    </div>
+    <p role="status" className="mt-2 text-sm text-slate-300">{Object.keys(pending).length ? "Сохранение…" : status}</p>
     <BudgetCategorySettings/>
   </section>;
 }

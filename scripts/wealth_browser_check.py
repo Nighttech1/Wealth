@@ -842,27 +842,26 @@ def verify_preview_sms_sources(page, width, device_token):
     for row in (shop, send, receive, unnamed):
         expect(row.locator('option[value="own-transfer"]')).to_have_count(1)
 
-    def save():
+    def choose(row, value):
         with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/sms/sources")) as saved:
-            block.get_by_role("button", name="Сохранить", exact=True).click()
+            row.get_by_role("combobox").select_option(value)
         assert saved.value.ok
-        expect(block.get_by_role("button",name="Сохранить",exact=True)).to_be_disabled()
 
-    shop.get_by_role("combobox").select_option(custom)
+    expect(shop.locator('option[value=""]')).to_have_text("Без категории")
+    choose(shop, custom)
     block.get_by_label("Банк источника").select_option("tbank")
     block.get_by_label("Направление операции").select_option("incoming")
     block.get_by_label("Поиск источников").fill(person)
     block.get_by_role("button", name="Найти", exact=True).click()
     expect(rows).to_have_count(1)
-    receive.get_by_role("combobox").select_option("income-extra")
+    choose(receive, "income-extra")
     block.get_by_label("Направление операции").select_option("outgoing")
-    send.get_by_role("combobox").select_option("own-transfer")
+    choose(send, "own-transfer")
     block.get_by_label("Банк источника").select_option("")
     block.get_by_label("Направление операции").select_option("")
     block.get_by_label("Поиск источников").fill("")
     block.get_by_role("button", name="Найти", exact=True).click()
-    unnamed.get_by_role("combobox").select_option("transport")
-    save()
+    choose(unnamed, "transport")
     page.reload(wait_until="domcontentloaded")
     expect(shop.get_by_role("combobox")).to_have_value(custom)
     expect(receive.get_by_role("combobox")).to_have_value("income-extra")
@@ -886,8 +885,7 @@ def verify_preview_sms_sources(page, width, device_token):
     page.get_by_role("link",name="Все источники").click()
     expect(history.locator(f'tr[data-event-id="{namesake["event_id"]}"]')).to_be_visible()
     page.goto(SITE + "/settings#category-rules",wait_until="domcontentloaded")
-    shop.get_by_role("combobox").select_option("food")
-    save()
+    choose(shop, "food")
     deliver(purchases[0], purchases[2])
 
     def read_preview_items(endpoint, params):

@@ -3,6 +3,7 @@ import { useDirectorValues } from "../services/directorValues";
 import { resolveBalances, useBalances } from "./assets/BankBalances";
 import { portfolioBook } from "./assets/portfolioBook";
 import { portfolioBudgetLines, portfolioFacts, withPortfolioLines } from "./budget/portfolioBudget";
+import { orderedBudgetRows } from "../utils/budgetRowOrder";
 import { useMemo } from "react";
 import { BUDGET_MONTHS } from "../data/budget2025";
 import { buildCashFlowFromBudget } from "../data/cashFlowExtended";
@@ -33,7 +34,7 @@ function emptyCashFlowBudget(): CashFlowBudget {
 export function BudgetDashboard() {
   const {
     years,
-    rowsByYear,
+    rowsByYear, orderByYear,
     selectedYear,
     selectedMonthIndex,
     upcoming,
@@ -54,8 +55,8 @@ export function BudgetDashboard() {
   },[balances.items,balances.confirmed,portfolio.categories]);
   const yearsWithPortfolios = useMemo(() => Object.fromEntries(years.map(year => {
     const lines = portfolioBudgetLines(book, year, currentMonth);
-    return [year, withPortfolioLines(rowsByYear[String(year)] ?? [], lines)];
-  })), [years,rowsByYear,book,currentMonth,assetDetailsRevision,director]);
+    return [year, orderedBudgetRows(withPortfolioLines(rowsByYear[String(year)] ?? [], lines), orderByYear?.[year])];
+  })), [years,rowsByYear,orderByYear,book,currentMonth,assetDetailsRevision,director]);
   const rows = yearsWithPortfolios[selectedYear] ?? [];
   const lines = rows.filter(row => row.id.startsWith("portfolio:"));
   const additions=portfolioFacts(lines,selectedMonthIndex);

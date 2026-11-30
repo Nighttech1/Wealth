@@ -6,6 +6,7 @@ const linkStyle = "inline-flex min-h-11 items-center text-sm text-cyan-300 under
 
 export function SmsConnection({ showDownload = true, onUpdated }: { showDownload?: boolean; onUpdated?: (value: string | null) => void } = {}) {
   const [status, setStatus] = useState<Connection>("loading");
+  const [facts,setFacts] = useState<{last:string|null; today:number}|null>(null);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     let active: AbortController | undefined;
@@ -20,6 +21,7 @@ export function SmsConnection({ showDownload = true, onUpdated }: { showDownload
         const data = await response.json();
         if (typeof data.linked !== "boolean") throw new Error();
         if (!request.signal.aborted) {
+          setFacts(typeof data.sms_today === "number" ? {last:data.last_sms_at, today:data.sms_today} : null);
           onUpdated?.(data.updated_at ?? null);
           setStatus(data.linked ? "linked" : "unlinked");
         }
@@ -43,6 +45,8 @@ export function SmsConnection({ showDownload = true, onUpdated }: { showDownload
     {status === "loading" && <p className="text-sm text-slate-300">Проверяем привязку телефона…</p>}
     {status === "linked" && <>
       <span className="text-sm font-medium text-emerald-300">Телефон привязан</span>
+      {facts && <p className="text-sm text-slate-300">SMS-операций за сегодня (МСК): {facts.today}.
+        {facts.last && <> Последняя операция · <time dateTime={facts.last}>{new Date(facts.last).toLocaleString("ru-RU",{timeZone:"Europe/Moscow",dateStyle:"short",timeStyle:"short"})} МСК</time></>}</p>}
       <Link to="/transactions" className={linkStyle}>Посмотреть операции</Link>
       <a href="/api/v1/director#sms" className={linkStyle}>Управление телефоном</a>
     </>}
