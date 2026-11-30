@@ -37,7 +37,7 @@ final class Counterparty {
     private static final Pattern SAFE = Pattern.compile("[\\p{L}\\d][\\p{L}\\d ’'«»\"&*_.-]*");
     private static final Pattern PRE_AMOUNT = pattern("\\s+(?:на сумму|в размере|на|сумма)\\s*[:=]?\\s*$");
 
-    private static String clean(String raw) {
+    private static String clean(String raw, boolean merchant) {
         raw = PRE_AMOUNT.matcher(raw).replaceFirst("");
         raw = raw.replaceFirst("(?iu)[.,;\\s]+(?:(?:по|через)\\s+)?СБП[.\\s]*$", "");
         raw = TRAILING_CARD.matcher(raw).replaceFirst("");
@@ -46,7 +46,9 @@ final class Counterparty {
         if (value.endsWith(".") && !value.matches(".*\\s\\p{Lu}\\.")) value = value.substring(0, value.length()-1).trim();
         if (value.length() >= 2 && (value.startsWith("«") && value.endsWith("»") || value.startsWith("\"") && value.endsWith("\"")))
             value = value.substring(1,value.length()-1).trim();
-        boolean shopNumber = value.matches(".*\\p{L}\\s+[0-9]{4}");
+        // Merchant descriptors may end with a branch number ("Market-123" or "SHOP 1234").
+        // Only permit the extra digit group as the final suffix of a name ending in a letter.
+        boolean shopNumber = merchant && value.matches("[^0-9]*\\p{L}(?:-[0-9]{1,4}| [0-9]{4})");
         if (!shopNumber && (value.matches(".*[0-9]{3}.*") || value.matches(".*(?:^|\\s|[*_])\\d+(?:$|\\s).*"))) return null;
         if (value.length() < 2 || value.length() > 64 || value.split(" ").length > 6
                 || !SAFE.matcher(value).matches() || !value.matches(".*\\p{L}.*")
@@ -55,12 +57,12 @@ final class Counterparty {
         return value;
     }
 
-    private static String field(String text, Matcher marker, int amountStart, int amountEnd) {
+    private static String field(String text, Matcher marker, int amountStart, int amountEnd, boolean merchant) {
         if (!marker.find()) return null;
         int start = marker.end();
         int end = start <= amountStart ? amountStart : text.length();
         if (start > amountStart && start < amountEnd || start > end || marker.find()) return null;
-        return clean(text.substring(start, end));
+        return clean(text.substring(start, end), merchant);
     }
 
     private static Counterparty party(String value) {
@@ -81,23 +83,23 @@ final class Counterparty {
         String tail = text.substring(end);
         if (SALE.matcher(text).find()) {
             Matcher shop = SHOP.matcher(text);
-            String value = field(text, shop, start, end);
-            if (value == null) value = clean(LEADING_CARD.matcher(tail).replaceFirst("").replaceFirst("(?iu)^\\s*в\\s+", ""));
+            String value = field(text, shop, start, end, true);
+            if (value == null) value = clean(LEADING_CARD.matcher(tail).replaceFirst("").replaceFirst("(?iu)^\\s*в\\s+", ""), true);
             if (value == null && text.substring(end).trim().isEmpty()) {
                 Matcher sale = SALE.matcher(text);
-                if (sale.find()) value = clean(text.substring(sale.end(), start));
+                if (sale.find()) value = clean(text.substring(sale.end(), start), true);
             }
             return value == null ? null : new Counterparty("merchant", value);
         }
         if (!TRANSFER.matcher(text).find()) return null;
-        Counterparty named = party(field(text, (amount > 0 ? IN : OUT).matcher(text), start, end));
+        Counterparty named = party(field(text, (amount > 0 ? IN : OUT).matcher(text), start, end, false));
         if (named != null) return named;
         // VTB's booked transfer can put the recipient directly after the masked account.
         if ("vtb".equals(bank)) {
             Matcher card = LEADING_CARD.matcher(tail);
             if (card.find()) {
                 String raw = tail.substring(card.end());
-                Counterparty candidate = party(clean(raw));
+                Counterparty candidate = party(clean(raw, false));
                 if (candidate != null && (raw.contains(" ") || LEGAL.matcher(raw).find())) return candidate;
             }
         }

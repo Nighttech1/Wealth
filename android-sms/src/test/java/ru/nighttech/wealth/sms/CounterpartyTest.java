@@ -28,6 +28,17 @@ public class CounterpartyTest {
         verify("vtb","Оплата СБП 800р Счет*7310 Прием платежей Баланс 140,55р 18:15",-80000,null,null);
     }
 
+    @Test public void vtbBranchSuffixStaysWithTheMerchant() {
+        for (String name : new String[]{"ТК Lenta-321", "TK Lenta-321", "ТК Лента-1324",
+                                        "Север Маркет", "Q-SHOP", "Книжный магазин", "TEST SHOP1"}) {
+            String body = "Оплата 73,21р Карта*1234 " + name.replace(' ', '\n') + " Баланс 900,00р";
+            verify("vtb", body, -7321, "merchant", name);
+        }
+        for (String name : new String[]{"MARKET-12345", "MARKET *321", "MARKET 321", "PIN-321"}) {
+            verify("vtb", "Оплата 75р Карта*1234 " + name + " Баланс 800р", -7500, null, null);
+        }
+    }
+
     @Test public void payeeOrPayerFollowsDirectionAndPreservesNames() {
         verify("vtb","Перевод 12500р Счет*7310\nАнна К. Баланс 8132.55р 23:43",-1250000,"person","Анна К.");
         verify("tbank","Перевод по СБП 700 ₽. Получатель: Мария Николаевна Р. Баланс 2300 ₽",-70000,"person","Мария Николаевна Р.");

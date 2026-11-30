@@ -95,13 +95,13 @@ public class Sync extends JobService {
         if(token==null)return;
         if(checkSelfPermission(Manifest.permission.READ_SMS)!=PackageManager.PERMISSION_GRANTED)
             throw new SecurityException();
-        boolean upgrade = !p.getBoolean("parser_scan_v8",false);
-        long start = p.getLong(upgrade ? "parser_cursor_v8" : "cursor",0);
+        boolean upgrade = !p.getBoolean("parser_scan_v10",false);
+        long start = p.getLong(upgrade ? "parser_cursor_v10" : "cursor",0);
         scanRange(p,token,start,p.getLong("since",System.currentTimeMillis()),Long.MAX_VALUE,upgrade,null);
         if(!token.equals(p.getString("token",null)))return;
         if (upgrade) replayKnownDates(p,token);
         if(!token.equals(p.getString("token",null))) return;
-        p.edit().putBoolean("parser_scan_v8",true).putString("status","Проверено: "+new java.util.Date()).apply();
+        p.edit().putBoolean("parser_scan_v10",true).putString("status","Проверено: "+new java.util.Date()).apply();
         String selected = p.getString("pending_day",null);
         if (selected != null) {
             java.time.LocalDate day = java.time.LocalDate.parse(selected);
@@ -229,7 +229,7 @@ public class Sync extends JobService {
                     if (amount!=null) checkpoint.putLong("last_tbank_parsed",date);
                 }
                 if(!token.equals(p.getString("token",null)))return;
-                if(upgrade)checkpoint.putLong("parser_cursor_v8",id);
+                if(upgrade)checkpoint.putLong("parser_cursor_v10",id);
                 if(!checkpoint.putLong("cursor",Math.max(deliveredThrough,id)).commit())throw new java.io.IOException();
             }
         }
