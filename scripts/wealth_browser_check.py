@@ -223,10 +223,14 @@ def verify_asset_tables(page, width):
         expect(stock.locator('[data-column="price"]')).to_have_css("text-align","center")
         if width == 1440:
             resize = holdings.get_by_role("separator",name="Ширина столбца «Цена сейчас»")
-            resize.evaluate("el=>el.scrollIntoView({inline:'center',block:'center'})")
+            # Column reordering animates the headers. Advance the fixture clock before grabbing the new edge.
+            tab.clock.run_for(500)
+            resize.evaluate("el=>el.scrollIntoView({inline:'center',block:'center',behavior:'instant'})")
+            resize.hover()
             rect = resize.bounding_box()
             initial = int(resize.get_attribute("aria-valuenow"))
             x, y = rect["x"] + rect["width"]/2, rect["y"] + rect["height"]/2
+            assert resize.evaluate("el=>{const r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}")
             tab.mouse.move(x,y)
             tab.mouse.down()
             tab.mouse.move(x+28,y,steps=5)
