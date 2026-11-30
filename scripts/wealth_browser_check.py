@@ -1435,16 +1435,23 @@ def verify(context, width):
         expect(table.locator('tr[data-budget-row^="portfolio:in:vtb:"],tr[data-budget-row^="portfolio:out:vtb:"]')).to_have_count(0)
         if width == 1440:
             # Move from a non-interactive monthly cell, not a scrollbar or column divider.
-            cell = table.locator('tr[data-budget-row="budget:balance"] td').nth(4)
-            cell.evaluate("el=>el.scrollIntoView({block:'center',inline:'center'})")
-            before = viewport.evaluate("el=>el.scrollLeft")
-            rect = cell.bounding_box()
-            x,y = rect["x"]+rect["width"]/2,rect["y"]+rect["height"]/2
+            viewport.evaluate("el=>{el.scrollIntoView({block:'center',behavior:'instant'});el.scrollTop=0;el.scrollLeft=0}")
+            point = viewport.evaluate("""el=>{
+                const r=el.getBoundingClientRect();
+                const x=r.left+el.clientWidth*.75;
+                for (let y=Math.max(r.top+48,90); y<Math.min(r.bottom-8,innerHeight-64); y+=5) {
+                    const hit=document.elementFromPoint(x,y);
+                    if (hit?.closest('td') && el.contains(hit) && !hit.closest('button,a,input,[data-no-drag-scroll]'))
+                        return [x,y];
+                }
+                throw Error('No visible draggable budget cell');
+            }""")
+            x,y=point
             page.mouse.move(x,y)
             page.mouse.down()
-            page.mouse.move(x-80,y,steps=6)
+            page.mouse.move(x-80,y,steps=8)
             page.mouse.up()
-            assert viewport.evaluate("el=>el.scrollLeft") > before
+            assert viewport.evaluate("el=>el.scrollLeft") >= 70, "Dragging left should reveal later budget months"
             # Constrain the fixture even if this sample budget has very few categories.
             assert viewport.evaluate("""el=>{
                 el.style.maxHeight='160px';el.scrollTop=80;

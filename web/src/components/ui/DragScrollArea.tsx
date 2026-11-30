@@ -59,6 +59,14 @@ export function DragScrollArea({
       if (isInteractiveTarget(e.target)) return;
       const el = ref.current;
       if (!el) return;
+      if (e.target instanceof Element) {
+        e.target.setPointerCapture(e.pointerId);
+        const row = e.target.closest<HTMLElement>("tr[tabindex]");
+        if (row) {
+          e.preventDefault();
+          row.focus({preventScroll:true});
+        }
+      }
       drag.current = {
         active: true,
         moved: false,
@@ -85,7 +93,6 @@ export function DragScrollArea({
         const vertical = axis !== "x" && el.scrollHeight > el.clientHeight && Math.abs(dy) > 4;
         if (!horizontal && !vertical) return;
         drag.current.moved = true;
-        el.setPointerCapture(e.pointerId);
         el.classList.add("drag-scroll-grabbing");
         window.getSelection()?.removeAllRanges();
       }
