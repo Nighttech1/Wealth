@@ -62,6 +62,12 @@ def main():
         conn.execute("""UPDATE sms_events SET card_suffix=CASE WHEN event_id=%s THEN '1646' ELSE '2674' END,
                         balance_kopecks=CASE WHEN event_id=%s THEN 0 ELSE 125000 END
                         WHERE user_id=%s AND bank='vtb'""", (event,event,owner))
+        # These categories were explicitly created for the isolated mapping workflow.
+        from app.budget_categories_catalog import BUDGET_CATEGORY_CATALOG
+        for category in BUDGET_CATEGORY_CATALOG:
+            if category["id"] in {"restaurants", "income-extra", "transport"}:
+                conn.execute("INSERT INTO owner_budget_categories(user_id,line_id,title,flow) VALUES(%s,%s,%s,%s)",
+                             (owner,category["id"],category["title"],category["flow"]))
         # The UI checks start with a fresh browser, independent of local budget fixtures.
         conn.execute("DELETE FROM user_app_state WHERE user_id=%s", (owner,))
 

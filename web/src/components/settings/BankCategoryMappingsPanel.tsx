@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { useBudget } from "../../context/BudgetContext";
-import { announceFinanceChange } from "../../services/budgetCatalog";
+import { announceFinanceChange, budgetChoices, saveBudgetCategory } from "../../services/budgetCatalog";
 import {
   counterpartyRole, loadSmsSources, saveSourceChanges, smsAmount, smsBankNames, smsDate, sourceKey,
   type SmsSource, type SourceChange,
@@ -26,7 +26,8 @@ function operationsHref(item: Extract<SmsSource,{type:"counterparty"}>) {
 }
 
 export function BankCategoryMappingsPanel() {
-  const { catalog, catalogStatus } = useBudget();
+  const { catalog, catalogStatus, rows } = useBudget();
+  const choices = budgetChoices(rows, catalog);
   const [bank, setBank] = useState("");
   const [direction, setDirection] = useState("");
   const [search, setSearch] = useState("");
@@ -80,6 +81,12 @@ export function BankCategoryMappingsPanel() {
     setSaving(true);
     setStatus("");
     try {
+      const selected = new Set(Object.values(drafts).map(change=>change.line_id).filter(id=>id && id !== "own-transfer"));
+      for (const id of selected) {
+        const choice = choices.find(c=>c.id === id);
+        if (!choice) throw Error("Категория удалена из бюджета. Выбери другую статью.");
+        if (!catalog.some(c=>c.id === id)) await saveBudgetCategory(choice.title, choice.flow, choice.id);
+      }
       await saveSourceChanges(Object.values(drafts));
       setDrafts({});
       setStatus("Изменения сохранены");
@@ -136,7 +143,7 @@ export function BankCategoryMappingsPanel() {
             const amount = smsAmount.format(item.kopecks/100);
             const bankName = smsBankNames[item.bank] ?? item.bank;
             const flow = incoming ? "income" : "expense";
-            const automaticTitle = item.line_id === "own-transfer" ? "Между своими счетами" : catalog.find(c => c.id === item.line_id)?.title;
+            const automaticTitle = item.line_id === "own-transfer" ? "Между своими счетами" : choices.find(c => c.id === item.line_id)?.title;
             return <tr key={key} data-source-type={item.type} data-operation-id={item.type === "operation" ? item.id : undefined} data-direction={item.direction} className="border-t border-slate-800 align-middle">
               <th scope="row" className="break-words py-3 pr-2 font-normal">
                 <span className="block text-xs text-slate-400">{incoming ? "Поступление" : "Списание"}{item.type === "counterparty" && " · " + counterpartyRole(item.counterparty_kind, incoming)}</span>
@@ -150,7 +157,7 @@ export function BankCategoryMappingsPanel() {
                   disabled={saving || !!catalogStatus || (count >= 500 && !(key in drafts))} value={key in drafts ? drafts[key]!.line_id ?? "" : savedChoice(item)}
                   className={control} onChange={e => choose(item, e.target.value)}>
                   <option value="">{item.type === "counterparty" ? "Без правила" : item.category_locked ? "Вернуть автоматический выбор" : automaticTitle ? "Автоматически · " + automaticTitle : "Без категории"}</option>
-                  {catalog.filter(c => c.flow === flow).map(c => <option key={c.id} value={c.id}>{c.title}</option>)}
+                  {choices.filter(c => c.flow === flow).map(c => <option key={c.id} value={c.id}>{c.title}</option>)}
                   <option value="own-transfer">Между своими счетами</option>
                 </select>
               </td>

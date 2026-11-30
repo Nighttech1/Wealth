@@ -1,6 +1,6 @@
 import { BUDGET_MONTHS, budget2025Rows, type BudgetTableRow } from "../data/budget2025";
 
-export type BudgetCategory = { id: string; title: string; flow: "income" | "expense"; parent_id?:string | null; customized?: boolean };
+export type BudgetCategory = { id: string; title: string; flow: "income" | "expense"; parent_id?:string | null; customized?: boolean; inactive?: boolean };
 export const catalogEndpoint = "/api/v1/director/sms/categories";
 const changeKey = "wealth-operation-catalog-revision";
 
@@ -50,13 +50,43 @@ export async function deleteBudgetCategory(id: string, flow: BudgetCategory["flo
   announceFinanceChange();
 }
 
+/** The rendered budget supplies labels, direction and order for both settings selects. */
+export function budgetChoices(rows: BudgetTableRow[], catalog: BudgetCategory[]) {
+  const known = new Map(catalog.map(c => [c.id, c]));
+  const choices: BudgetCategory[] = [];
+  let flow: BudgetCategory["flow"] | undefined;
+  for (const row of rows) {
+    if (row.kind === "section") {
+      flow = row.id === "income" ? "income" : row.id === "expenses" ? "expense" : undefined;
+      continue;
+    }
+    const entry = known.get(row.id);
+    if (!flow || row.id.startsWith("plan-") || row.id.startsWith("portfolio:") ||
+        (row.kind !== "line" && !(row.kind === "group" && entry))) continue;
+    choices.push({id:row.id, title:row.label, flow});
+  }
+  return choices;
+}
+
 /** Apply server deletions to each saved fiscal year, including an older device's snapshot. */
 export function budgetLayout(rows: BudgetTableRow[], catalog: BudgetCategory[], deleted: DeletedCategories) {
-  if (!Object.keys(deleted).length) return applyCatalog(rows, catalog);
+  const inactive = new Map(catalog.filter(c=>c.inactive).map(c=>[c.id,c]));
+  const legacy = new Map(budget2025Rows.map(row => [row.id, row.label]));
+  const confirmed = new Set(catalog.filter(c => !c.inactive).map(c => c.id));
+  // Older clients persisted empty projections of the built-in catalog. Keep
+  // owner values, renamed rows, notes and structural parents on restore.
+  const layout = rows.filter(row => {
+    const entry = inactive.get(row.id);
+    const templateLabel = legacy.get(row.id);
+    const isTemplate = row.label === templateLabel || row.label === entry?.title;
+    return confirmed.has(row.id) || row.kind !== "line" || !isTemplate || !!row.note || row.months.some(n => n != null);
+  });
+  const active = catalog.filter(c=>!c.inactive);
+  if (!Object.keys(deleted).length) return applyCatalog(layout, active);
   const transfers = new Map<string, (number | null)[]>();
   const kept: BudgetTableRow[] = [];
   const removedLevels: number[] = [];
-  for (const row of rows) {
+  for (const row of layout) {
     while (removedLevels.length && removedLevels[removedLevels.length - 1]! >= row.indent) removedLevels.pop();
     const flow = deleted[row.id] ?? (row.id.startsWith("plan-") ? deleted[row.id.slice(5)] : undefined);
     if (!flow) {
@@ -70,7 +100,7 @@ export function budgetLayout(rows: BudgetTableRow[], catalog: BudgetCategory[], 
     row.months.forEach((value, i) => { if (value != null) sums[i] = (sums[i] ?? 0) + value; });
     transfers.set(id, sums);
   }
-  const result = applyCatalog(kept, catalog).slice();
+  const result = applyCatalog(kept, active).slice();
   for (const [id, sums] of transfers) {
     const index = result.findIndex(row => row.id === id);
     if (index < 0 || !sums.some(v => v != null)) continue;

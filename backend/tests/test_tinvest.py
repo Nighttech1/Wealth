@@ -236,3 +236,27 @@ def test_first_priced_instrument_observations_survive_total_only_daily_snapshots
             assert len(starts) == 2
         finally:
             conn.rollback()
+
+
+def test_maturity_cashflows_require_complete_fixed_schedule(monkeypatch):
+    nominal = {"units":"1000", "currency":"rub"}
+    info = {"maturityDate":"2027-11-27", "nominal":nominal, "initialNominal":nominal}
+    def coupon(number, start, end):
+        return {"couponNumber":number, "couponStartDate":start, "couponDate":end,
+                "couponType":"COUPON_TYPE_FIX", "payOneBond":{"units":"25", "currency":"rub"}}
+    coupons = [coupon(1,"2026-11-27","2027-05-27"), coupon(2,"2027-05-27","2027-11-27")]
+    def broker(api, method, params):
+        return {"instrument":info} if method.endswith("/BondBy") else {"events":coupons}
+    monkeypatch.setattr(bank, "call", broker)
+    def project():
+        return bank.maturity_cashflows(None, {"uid":"qa"}, date(2026,11,27))
+    assert [p["amount"] for p in project()["payments"]] == ["25","25","1000"]
+    info["floatingCouponFlag"] = True
+    assert project() is None
+    info.pop("floatingCouponFlag")
+    coupons[0]["fixDate"] = "2026-11-27"
+    assert [p["amount"] for p in project()["payments"]] == ["25","1000"]
+    coupons[1]["couponNumber"] = 3
+    assert project() is None
+    coupons.pop()
+    assert project() is None

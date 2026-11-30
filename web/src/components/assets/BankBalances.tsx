@@ -5,7 +5,8 @@ import type { AssetCategory } from "../../types/asset";
 import { useAssetList } from "./AssetListTools";
 
 export type AnnualPayouts = { asOf: string; amounts: Record<string, string>; calendarYear?: { complete: boolean; payments: { day: string; amounts: Record<string, string> }[] } };
-export type Position={cashUnitCosts?:Record<string,string>;annualPayouts?:AnnualPayouts;averagePrice?:string;accrued?:string;priceGain?:string;gainPercent?:string;name?:string|null;ticker?:string|null;valueRub?:string;figi?:string;uid?:string;instrument:string|null;kind:string;quantity:string;price:string|null;currency:string|null};
+export type BondProjection = {asOf:string; terms:{currency:string; maturity:string; payments:{day:string;amount:string}[]} | null};
+export type Position={bondProjection?:BondProjection;cashUnitCosts?:Record<string,string>;annualPayouts?:AnnualPayouts;averagePrice?:string;accrued?:string;priceGain?:string;gainPercent?:string;name?:string|null;ticker?:string|null;valueRub?:string;figi?:string;uid?:string;instrument:string|null;kind:string;quantity:string;price:string|null;currency:string|null};
 export type Payout = {day?:string; kind?:string; month:string; instrument_key:string|null; ticker:string; currency:string|null; amount:number|string|null};
 export type MonthEnd = {observed_at?:string; amount:number|string; positions:Position[]|null};
 export type Trade = Omit<Payout,"amount"> & {purchases:number|string; proceeds:number|string};

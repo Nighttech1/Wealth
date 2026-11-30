@@ -8,10 +8,11 @@ import { PercentChange } from "../PercentChange";
 interface BudgetSummaryHeaderProps {
   data: CashFlowBudget;
   history?: CashFlowMonth[];
+  ready?: boolean;
   currentMonthLabel?: string;
 }
 
-export function BudgetSummaryHeader({ data, history = [], currentMonthLabel }: BudgetSummaryHeaderProps) {
+export function BudgetSummaryHeader({ data, history = [], currentMonthLabel, ready = true }: BudgetSummaryHeaderProps) {
   const positive = data.netCashFlow >= 0;
   const incomeSeries = history.map((p) => p.income);
   const expenseSeries = history.map((p) => p.expense);
@@ -50,7 +51,7 @@ export function BudgetSummaryHeader({ data, history = [], currentMonthLabel }: B
         <div className="mt-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <KpiCard
             label="Общий доход"
-            value={formatRub(data.totalIncome)}
+            value={ready ? formatRub(data.totalIncome) : "—"}
             change={incomeChange}
             icon={<ArrowUpRight className="h-4 w-4 text-emerald-400" />}
             accent="border-emerald-500/25 bg-emerald-500/5"
@@ -58,7 +59,7 @@ export function BudgetSummaryHeader({ data, history = [], currentMonthLabel }: B
           />
           <KpiCard
             label="Общие расходы"
-            value={formatRub(data.totalExpense)}
+            value={ready ? formatRub(data.totalExpense) : "—"}
             change={expenseChange}
             invertColors
             icon={<ArrowDownRight className="h-4 w-4 text-rose-400" />}
@@ -67,7 +68,7 @@ export function BudgetSummaryHeader({ data, history = [], currentMonthLabel }: B
           />
           <KpiCard
             label="Чистый поток (дельта)"
-            value={formatRub(data.netCashFlow)}
+            value={ready ? formatRub(data.netCashFlow) : "—"}
             change={netChange}
             icon={
               positive ? (
@@ -85,7 +86,7 @@ export function BudgetSummaryHeader({ data, history = [], currentMonthLabel }: B
           />
           <KpiCard
             label="Норма сбережений"
-            value={`${data.savingsRatePercent}%`}
+            value={ready ? `${data.savingsRatePercent}%` : "—"}
             change={savingsChange}
             icon={<PiggyBank className="h-4 w-4 text-cyan-400" />}
             accent="border-cyan-500/25 bg-cyan-500/10"

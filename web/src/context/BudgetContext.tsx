@@ -145,7 +145,8 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
         const data = await response.json();
         if (!request.signal.aborted) {
           const overrides = new Set<string>(data.updated_ids);
-          setCatalog((data.categories as BudgetCategory[]).map(entry => ({ ...entry, customized: overrides.has(entry.id) })));
+          const inactive = new Set<string>(data.inactive_default_ids);
+          setCatalog((data.categories as BudgetCategory[]).map(entry => ({ ...entry, customized: overrides.has(entry.id), inactive: inactive.has(entry.id) })));
           setDeleted(data.deleted ?? {});
           setCatalogStatus("");
         }

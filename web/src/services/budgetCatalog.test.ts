@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { BudgetTableRow } from "../data/budget2025";
-import { applyCatalog, budgetLayout, type BudgetCategory } from "./budgetCatalog";
+import { applyCatalog, budgetChoices, budgetLayout, type BudgetCategory } from "./budgetCatalog";
 
 const row = (id:string,label:string,indent:number,kind:BudgetTableRow["kind"]):BudgetTableRow => ({
   id,label,indent,kind,months:Array(12).fill(null),
@@ -30,4 +30,19 @@ it("переносит план удалённой группы один раз 
   expect(output.map(x=>x.id)).toEqual([expense.id,fallback.id]);
   expect(output[1]!.months[1]).toBe(300);
   expect(budgetLayout(output,catalog,deleted)).toEqual(output);
+});
+
+it("keeps owner choices and real operations, omitting empty historical examples in both screens", () => {
+  const root = row("expenses", "Расходы", 0, "section");
+  const unused = row("restaurants", "По ресторанам", 1, "line");
+  const food = row("food", "Хавчик", 1, "line");
+  const owner = row("custom", "Для семьи", 1, "line");
+  const entries: BudgetCategory[] = [
+    {id:unused.id, title:unused.label, flow:"expense", inactive:true},
+    {id:food.id, title:food.label, flow:"expense"},
+  ];
+  const rows = budgetLayout([root, unused, owner], entries, {});
+  expect(budgetChoices(rows, entries).map(c => c.id)).toEqual(["custom", "food"]);
+  unused.months[3] = 500;
+  expect(budgetLayout([root, unused], entries, {}).map(r => r.id)).toContain("restaurants");
 });

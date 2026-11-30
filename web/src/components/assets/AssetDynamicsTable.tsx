@@ -38,7 +38,7 @@ import { AssetDynamicsDonut } from "./AssetDynamicsDonut";
 
 const percent = new Intl.NumberFormat("ru-RU", { style:"percent", maximumFractionDigits:2 });
 const rub = new Intl.NumberFormat("ru-RU", { style:"currency", currency:"RUB", maximumFractionDigits:2 });
-const subcolumns = [["value","Стоимость"],["profit","Прибыль"],["roi","ROI"]] as const;
+const subcolumns = [["value","Стоимость"],["profit","Выплаты"],["roi","Результат"]] as const;
 
 function formatPercent(value: number | null | undefined) {
   if (value == null || !Number.isFinite(value)) return "—";
@@ -94,6 +94,7 @@ export function AssetDynamicsTable({
   const today = new Date().toDateString();
   const now = useMemo(() => new Date(today), [today]);
   const currentMonthId = calendarMonthId(now.getFullYear(), now.getMonth());
+  const scrollContext = useRef("");
   const sectionRef = useRef<HTMLElement>(null);
 
   const [selectedYear, setSelectedYear] = useState(() => now.getFullYear());
@@ -169,11 +170,13 @@ export function AssetDynamicsTable({
   useEffect(() => {
     if (!selectedColumnId || !sectionRef.current) return;
     const scrollEl = sectionRef.current.querySelector<HTMLElement>(".drag-scroll-area");
-    if (!scrollEl) return;
+    const context = selectedYear + "/" + scale;
+    if (!scrollEl || scrollContext.current === context) return;
     const el = scrollEl.querySelector<HTMLElement>(
       `[data-column-id="${selectedColumnId}"]`,
     );
     if (el) {
+      scrollContext.current = context;
       const offset = el.getBoundingClientRect().left - scrollEl.getBoundingClientRect().left;
       scrollEl.scrollLeft += offset + el.offsetWidth / 2 - scrollEl.clientWidth / 2;
     }
@@ -351,7 +354,7 @@ export function AssetDynamicsTable({
             Динамика активов
           </h2>
           <p className="mt-1 text-xs text-slate-500">
-            Стоимость и выплаты в {fx.currency}. Нажми на ROI, чтобы увидеть результат и базу в рублях.
+            Результат за период включает изменение стоимости и фактические выплаты с учётом операций. Суммы в {fx.currency}. Нажми на ROI, чтобы увидеть результат и базу в рублях.
           </p>
           <details className="mt-2 max-w-2xl text-xs text-slate-400"><summary className="cursor-pointer text-cyan-300">Как считается ROI</summary>
             <p className="mt-2">Для счёта результат равен конечной стоимости минус начальная стоимость и пополнения плюс выводы.
@@ -518,7 +521,10 @@ export function AssetDynamicsTable({
                           </td>
                           <td data-period-roi={col.id} data-roi-value={cellExtras?.profitability ?? undefined}
                             className="px-2 py-2 font-mono text-xs text-violet-300/90">
-                            <ReturnCell metric={cellExtras}/>
+                            {cellExtras?.gain == null ? "—" : <details className="wealth-roi" data-no-drag-scroll>
+                              <summary title="Результат с учётом выплат и операций">{fx.plain(cellExtras.gain)}</summary>
+                              <small>Доходность периода {formatPercent(cellExtras.profitability)}. {cellExtras.roiBasis}</small>
+                            </details>}
                           </td>
                         </Fragment>
                       );

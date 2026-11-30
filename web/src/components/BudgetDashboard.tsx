@@ -87,11 +87,11 @@ export function BudgetDashboard() {
     <div className="mx-auto max-w-7xl space-y-8 px-4 py-6 md:px-8 md:py-10">
       <ScenarioOverlayBanner />
       {fact.error && <p role="alert">{fact.error}</p>}
-      {fact.rows && <BudgetSummaryHeader
+      <BudgetSummaryHeader ready={!!fact.rows}
         data={summaryData}
         history={cashFlowHistory}
         currentMonthLabel={label}
-      />}
+      />
       {balances.status && <p role="status" className="text-sm text-slate-400">{balances.status}</p>}
       <Budget2025Table rows={rows} fact={fact} />
 

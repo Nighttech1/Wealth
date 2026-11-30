@@ -59,6 +59,9 @@ def verify_asset_tables(page, width):
             {"instrument": "QA-A", "name":"Тестовая акция", "gainPercent":"25", "priceGain":"1250", "ticker":"SHARE-QA-A", "kind": "share", "quantity": "5", "price": "1250", "averagePrice": "1000", "currency": "rub",
              "annualPayouts": {"asOf": "2026-11-27", "amounts": {"rub": "100"}}},
         ]
+        account["positions"][0].update(accrued="0", bondProjection={"asOf":"2026-11-27", "terms":{
+            "currency":"rub", "maturity":"2027-11-27", "payments":[
+                {"day":"2027-11-27","amount":"250"}, {"day":"2027-11-27","amount":"9500"}]}})
         account["positions"].extend({"instrument": f"QA-{n:02}", "kind": "share", "quantity": "1",
                                      "price": "100", "averagePrice": "100", "priceGain": "0", "currency": "rub",
                                      "annualPayouts":{"asOf":"2026-11-27","amounts":{}}} for n in range(12))
@@ -108,6 +111,18 @@ def verify_asset_tables(page, width):
         account_header = tab.get_by_role("article").filter(has=holdings).locator("header")
         expect(overview_header.get_by_test_id("portfolio-total")).to_be_visible()
         donut = account_header.get_by_role("img", name="Распределение портфеля На машину").bounding_box()
+        chart = account_header.locator(".wealth-portfolio-donut")
+        chart.scroll_into_view_if_needed()
+        point = chart.evaluate("""chart => {
+            const r = chart.getBoundingClientRect();
+            for (let y = Math.ceil(r.top); y < r.bottom; y += 2)
+              for (let x = Math.ceil(r.left); x < r.right; x += 2)
+                if (document.elementFromPoint(x,y)?.closest('.recharts-pie-sector')) return {x,y};
+        }""")
+        assert point, "A visible donut segment must receive pointer events"
+        tab.mouse.move(point["x"],point["y"])
+        expect(chart.locator(".recharts-tooltip-wrapper")).to_contain_text(re.compile(r"(Облигации|Акции).*₽.*%",re.S))
+        tab.mouse.move(0,0)
         metric_box = account_header.locator(".wealth-performance").bounding_box()
         assert donut["width"] >= (80 if width == 390 else 125)
         assert donut["x"] + donut["width"] <= metric_box["x"]
@@ -154,6 +169,7 @@ def verify_asset_tables(page, width):
         if width == 1440:
             assert keys[-3:] == ["priceGain","forecast","income"], "Legacy layout should retain the user's column order"
         unknown = holdings.locator("tr[data-position]").filter(has_text="QA-B")
+        expect(unknown.locator('[data-column="ytm"]')).to_have_text(re.compile(r"[-−]2,5\s*%"))
         expect(unknown.locator('[data-column="totalReturn"]')).to_have_text("—")
         expect(tab.get_by_role("img", name="Распределение портфеля На машину",exact=True)).to_be_visible()
         expect(holdings).to_contain_text("QA-A")
@@ -161,6 +177,7 @@ def verify_asset_tables(page, width):
         assert holdings.evaluate("t=>{const scroller=t.parentElement; scroller.scrollLeft=120; return scroller.scrollLeft>0}")
 
         stock = holdings.locator("tr[data-position]").filter(has_text="QA-A")
+        expect(stock.locator('[data-column="cashYield"]')).to_have_text(re.compile(r"8\s*%"))
         expect(stock.locator('[data-column="quantity"]')).to_have_text("5")
         expect(stock.locator('[data-column="forecast"]')).to_have_text("500")
         subtotal = holdings.locator("tr.wealth-subtotal").filter(has_text="Акции")
@@ -745,11 +762,12 @@ def verify_live_sms_sources(page):
     if history:
         table = page.get_by_role("table", name="Источники операций")
         expect(table).to_be_visible()
-        catalog = page.request.get(SITE + "/api/v1/director/sms/categories")
-        assert catalog.ok
-        choices = {flow: {"", "own-transfer"} for flow in ("income", "expense")}
-        for item in catalog.json()["categories"]:
-            choices[item["flow"]].add(item["id"])
+        editor = page.get_by_role("region", name="Категории операций и бюджета")
+        choices = {}
+        for flow in ("income","expense"):
+            editor.get_by_label("Направление",exact=True).select_option(flow)
+            options = editor.get_by_label("Категория",exact=True).locator("option").evaluate_all("options => options.map(o => o.value)")
+            choices[flow] = {"own-transfer", *options}
         # Return only option ids; an assertion failure must not print an owner's row.
         visible = table.locator("tbody tr[data-source-type]").evaluate_all(
             """rows => rows.map(row => [row.dataset.direction, Array.from(row.querySelector('select').options, i=>i.value)])""")
@@ -1266,6 +1284,24 @@ def verify(context, width):
         row = page.locator(f'tr[data-budget-row="{line}"]')
         expect(row.locator("td").nth(1)).to_have_text(page.evaluate("(v)=>(v/100).toLocaleString('ru-RU')", kopecks))
     print("Monthly SMS history and displayed budget categories reconciled", width)
+    if not LIVE:
+        # Keep the summary space and viewport while the next month's data is in flight.
+        select_budget_month(page, "Ноябрь")
+        header = page.locator("header").filter(has=page.get_by_role("heading", name="БЮДЖЕТ И ПОТОКИ"))
+        header_height = header.bounding_box()["height"]
+        page.evaluate("""() => {
+          const fetchPage = window.fetch.bind(window);
+          const wait = new Promise(resolve => window.finishDecember = resolve);
+          window.fetch = async (url, options) => {
+            if (String(url).includes('budget-fact?month=2026-12')) await wait;
+            return fetchPage(url, options);
+          };
+        }""")
+        select_budget_month(page, "Декабрь")
+        expect(header).to_contain_text("Декабрь")
+        assert abs(header.bounding_box()["height"]-header_height) <= 1
+        page.evaluate("window.finishDecember()")
+
 
     select_budget_month(page, "Октябрь")
     expect(page.get_by_role("button",name="Месяц Октябрь",exact=True)).to_have_attribute("aria-pressed","true")

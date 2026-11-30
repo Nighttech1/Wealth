@@ -183,12 +183,28 @@ class CategoryCreate(CategoryTitle):
     id: str | None = Field(default=None, max_length=64, pattern=r"^[a-z0-9][a-z0-9_-]*$")
 
 
+def evidenced_categories(conn, owner):
+    rows = conn.execute("""
+        SELECT DISTINCT budget_line_id FROM sms_events WHERE user_id=%(owner)s
+        UNION SELECT line_id FROM owner_budget_categories WHERE user_id=%(owner)s
+        UNION SELECT parent_id FROM owner_budget_categories WHERE user_id=%(owner)s
+        UNION SELECT target FROM director_period_values WHERE user_id=%(owner)s AND scope='budget'
+        UNION SELECT i.mapped_budget_line_id FROM parsing_request_items i
+            JOIN parsing_requests r ON r.id=i.request_id AND r.status='approved'
+            JOIN transactions t ON t.user_id=r.user_id AND t.external_id=i.external_id
+            WHERE r.user_id=%(owner)s AND i.item_status='new'
+        """, {"owner":owner})
+    return {"inc-unmapped", "exp-unmapped", *(line for line, in rows if line)}
+
+
 @router.get("/categories")
 def categories():
     owner = get_or_create_default_user_id()
     with db_connection() as conn:
+        catalog = owner_budget_categories(conn, owner)
         return {
-            "categories": list(owner_budget_categories(conn, owner).values()),
+            "categories": list(catalog.values()),
+            "inactive_default_ids": sorted(catalog.keys() - evidenced_categories(conn, owner)),
             "deleted": dict(conn.execute("SELECT line_id,flow FROM deleted_budget_categories WHERE user_id=%s",(owner,)).fetchall()),
             "updated_ids": [row[0] for row in conn.execute(
                 "SELECT line_id FROM public.owner_budget_categories WHERE user_id=%s", (owner,)
@@ -196,7 +212,7 @@ def categories():
         }
 
 
-def save_category(line_id: str, title: str, new_flow: BudgetFlow | None, parent_id: str | None = None):
+def save_category(line_id: str, title: str, new_flow: BudgetFlow | None, parent_id: str | None = None, *, adopt_template=False):
     owner = get_or_create_default_user_id()
     with db_connection() as conn:
         sources.lock_classification(conn, owner)
@@ -216,6 +232,12 @@ def save_category(line_id: str, title: str, new_flow: BudgetFlow | None, parent_
             if line_id in {"income", "expenses", "own-transfer", "uncategorized", "rent", "environment"} or line_id.endswith("-gr") or line_id.startswith("group-"):
                 raise HTTPException(422, "Этот идентификатор зарезервирован")
             flow = new_flow
+        # A user can explicitly add a previously unused template by its name.
+        if adopt_template:
+            matching = next((row for row in catalog.values() if row["flow"] == flow
+                             and row["title"].casefold() == title.casefold()), None)
+            if matching and matching["id"] not in evidenced_categories(conn, owner):
+                line_id = matching["id"]
         if any(row["id"] != line_id and row["flow"] == flow and
                row["title"].casefold() == title.casefold() for row in catalog.values()):
             raise HTTPException(409, "Статья с таким названием уже существует")
@@ -229,7 +251,7 @@ def save_category(line_id: str, title: str, new_flow: BudgetFlow | None, parent_
 
 @router.post("/categories", status_code=201)
 def create_category(body: CategoryCreate):
-    return save_category(body.id or f"line-{uuid4().hex}", body.title, body.flow, body.parent_id)
+    return save_category(body.id or f"line-{uuid4().hex}", body.title, body.flow, body.parent_id, adopt_template=body.id is None)
 
 
 @router.put("/categories/{line_id}")

@@ -316,6 +316,52 @@ def add_annual_payouts(api, positions, cache, attempted, end):
             position["annualPayouts"] = snapshot
 
 
+def maturity_cashflows(api, position, day):
+    """Future amounts per bond, for plain fixed-coupon bullet issues only."""
+    key = position.get("uid") or position["figi"]
+    info = call(api, "InstrumentsService/BondBy", {
+        "id": key, "idType": "INSTRUMENT_ID_TYPE_UID" if position.get("uid") else "INSTRUMENT_ID_TYPE_FIGI",
+    }).get("instrument", {})
+    nominal = info.get("nominal") or {}
+    face = money(nominal)
+    currency = nominal.get("currency")
+    maturity = (info.get("maturityDate") or "")[:10]
+    if not currency or not face.is_finite() or face <= 0 or maturity <= day.isoformat():
+        return None
+    if any(info.get(flag) for flag in ("perpetualFlag", "amortizationFlag", "floatingCouponFlag", "indexedNominalFlag")):
+        return None
+    initial = info.get("initialNominal")
+    if initial and money(initial) > 0 and money(initial) != face:
+        return None
+    call_day = (info.get("callDate") or "")[:10]
+    if day.isoformat() < call_day < maturity or info.get("bondType") == "BOND_TYPE_REPLACED":
+        return None
+    stop = date.fromisoformat(maturity) + timedelta(days=1)
+    result = call(api, "InstrumentsService/GetBondCoupons", {
+        "instrumentId": key, "from": day.isoformat()+"T00:00:00Z", "to": stop.isoformat()+"T00:00:00Z",
+    })
+    coupons = sorted((row for row in result.get("events", []) if row["couponDate"][:10] > day.isoformat()),
+                     key=lambda row: row["couponDate"])
+    if not coupons or coupons[-1]["couponDate"][:10] != maturity or coupons[0]["couponStartDate"][:10] > day.isoformat():
+        return None
+    payments = []
+    previous = None
+    for row in coupons:
+        pay = row.get("payOneBond") or {}
+        number = int(row["couponNumber"])
+        amount = money(pay)
+        if (row.get("couponType") not in {"COUPON_TYPE_FIX", "COUPON_TYPE_CONSTANT"}
+                or pay.get("currency") != currency or not amount.is_finite() or amount <= 0
+                or previous is not None and number != previous + 1):
+            return None
+        previous = number
+        # A new buyer after the record date is not entitled to this coupon.
+        if not row.get("fixDate") or row["fixDate"][:10] > day.isoformat():
+            payments.append({"day": row["couponDate"][:10], "amount": str(amount)})
+    payments.append({"day": maturity, "amount": str(face)})
+    return {"currency": currency, "maturity": maturity, "payments": payments}
+
+
 def sync(conn, owner, api, previous):
     end = datetime.now(timezone.utc)
     available = accounts(api)
@@ -323,10 +369,15 @@ def sync(conn, owner, api, previous):
     catalog = {}
     rate_history = HistoricalRates(conn)
     payout_cache = {}
+    bond_cache = {}
+    valuation_day = end.astimezone(ZoneInfo("Europe/Moscow")).date()
     attempted = set()
     for (saved,) in conn.execute("SELECT positions FROM tinvest_accounts WHERE user_id=%s", (owner,)):
         for row in saved:
             key = row.get("uid") or row.get("figi")
+            saved_terms = row.get("bondProjection")
+            if key and saved_terms and saved_terms.get("asOf") == valuation_day.isoformat():
+                bond_cache[key] = saved_terms
             snapshot = row.get("annualPayouts")
             if key and snapshot and snapshot["asOf"] > payout_cache.get(key, {}).get("asOf", ""):
                 payout_cache[key] = snapshot
@@ -342,6 +393,17 @@ def sync(conn, owner, api, previous):
         limits = call(api, "OperationsService/GetPositions", {"accountId": aid})
         positions = read_holdings(api, portfolio, limits, catalog)
         add_annual_payouts(api, positions, payout_cache, attempted, end)
+        for position in positions:
+            key = position.get("uid") or position.get("figi")
+            if position["kind"] != "bond" or not key:
+                continue
+            if key not in bond_cache:
+                try:
+                    terms = maturity_cashflows(api, position, valuation_day)
+                    bond_cache[key] = {"asOf": valuation_day.isoformat(), "terms": terms}
+                except (BrokerError, KeyError, TypeError, ValueError, InvalidOperation):
+                    continue
+            position["bondProjection"] = bond_cache[key]
         opened = account.get("openedDate")
         opened_at = datetime.fromisoformat(opened.replace("Z", "+00:00")) if opened else None
         cash_complete = bool(existing and existing[2])

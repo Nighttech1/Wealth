@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useBudget } from "../../context/BudgetContext";
-import { saveBudgetCategory, type BudgetCategory } from "../../services/budgetCatalog";
+import { budgetChoices, saveBudgetCategory, type BudgetCategory } from "../../services/budgetCatalog";
 
 export function BudgetCategorySettings({onSaved}:{onSaved?:()=>void}) {
   const { catalog, catalogStatus, rows } = useBudget();
@@ -9,16 +9,7 @@ export function BudgetCategorySettings({onSaved}:{onSaved?:()=>void}) {
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  const localLabels = new Map(rows.map(row => [row.id, row.label]));
-  const options = catalog.filter(item => item.flow === flow).map(item => ({
-    ...item, title: localLabels.get(item.id) ?? item.title,
-  }));
-  let section = "";
-  for (const row of rows) {
-    if (row.kind === "section") section = row.id;
-    if (row.kind === "line" && section === (flow === "expense" ? "expenses" : "income") &&
-        !options.some(item => item.id === row.id)) options.push({ id: row.id, title: row.label, flow });
-  }
+  const options = budgetChoices(rows, catalog).filter(item => item.flow === flow);
   const control = "min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-slate-100";
   return <section aria-label="Категории операций и бюджета" className="glass-card mt-6 p-5 md:p-8">
     <h2 className="text-xl font-semibold">Категории операций и бюджета</h2>

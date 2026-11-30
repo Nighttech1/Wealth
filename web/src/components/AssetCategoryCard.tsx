@@ -1,6 +1,6 @@
 import { useRef, useState, type PointerEvent } from "react";
 import { motion, useReducedMotion } from "motion/react";
-import { Cell, Pie, PieChart, ResponsiveContainer } from "recharts";
+import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import { useValuation } from "../context/ValuationContext";
 import { useAssetList } from "./assets/AssetListTools";
 import { bookAllocation, type BookPortfolio, type Holding } from "./assets/portfolioBook";
@@ -8,21 +8,24 @@ import { AssetItemSideMetrics } from "./assets/AssetItemSideMetrics";
 import { holdingPerformance, holdingReceipts } from "./assets/portfolioPerformance";
 import { DragScrollArea } from "./ui/DragScrollArea";
 import { useTableColumns } from "./ui/useTableColumns";
+import { annualMoneyWeightedRate, annualPercent } from "./assets/annualInvestmentReturn";
+import { DonutTooltip } from "./charts/DonutTooltip";
 import { PerformanceSummary } from "./assets/PerformanceSummary";
 
 const labels = {
   name: "Позиция", totalReturn: "Полная доходность", quantity: "Кол-во",
+  cashYield: "Доход выплат за 12 мес.", ytm: "К погашению (YTM)",
   averagePrice: "Средняя покупка", price: "Цена сейчас", valueRub: "Стоимость",
   priceGain: "Прирост", income: "Прибыль (факт)", forecast: "Прогноз выплат за год",
 };
 type Column = keyof typeof labels;
-type MoneyColumn = Exclude<Column, "name" | "quantity">;
+type MoneyColumn = Exclude<Column, "name" | "quantity" | "ytm" | "cashYield">;
 const columns = Object.keys(labels) as Column[];
 const defaultWidths: Record<Column, number> = {
-  name: 196, totalReturn: 176, quantity: 96, averagePrice: 140, price: 128,
+  cashYield: 148, ytm: 142, name: 196, totalReturn: 176, quantity: 96, averagePrice: 140, price: 128,
   valueRub: 140, priceGain: 140, income: 188, forecast: 156,
 };
-const hasModes = (column: Column): column is MoneyColumn => column !== "name" && column !== "quantity";
+const hasModes = (column: Column): column is MoneyColumn => column !== "name" && column !== "quantity" && column !== "ytm" && column !== "cashYield";
 const percentBasis: Record<MoneyColumn, string> = {
   totalReturn: "Полная доходность в процентах от стоимости покупки открытой позиции",
   averagePrice: "Средняя цена покупки принята за 100%",
@@ -56,6 +59,8 @@ function loadOrder(key: string): Column[] {
   if (!ordered.includes("name")) ordered.unshift("name");
   if (!ordered.includes("quantity")) ordered.splice(ordered.indexOf("name") + 1, 0, "quantity");
   if (!ordered.includes("totalReturn")) ordered.splice(ordered.indexOf("name") + 1, 0, "totalReturn");
+  const indicators = (["cashYield", "ytm"] as const).filter(c => !ordered.includes(c));
+  ordered.splice(ordered.indexOf("totalReturn") + 1, 0, ...indicators);
   return [...ordered, ...columns.filter(c => !ordered.includes(c))];
 }
 
@@ -89,8 +94,28 @@ function performanceCell(column: "totalReturn" | "priceGain" | "income" | "forec
   return column === "forecast" && result.asOf ? <span title={"Календарь выплат на " + result.asOf}>{display}</span> : display;
 }
 
-function positionCell(column: MoneyColumn | "quantity", percent: boolean, rows: Holding[], portfolio: BookPortfolio,
+function positionCell(column: Exclude<Column,"name">, percent: boolean, rows: Holding[], portfolio: BookPortfolio,
   result: Performance, fx: Valuation, rubValue: number | null) {
+  if (column === "ytm" || column === "cashYield") {
+    const item = rows.length === 1 ? rows[0] : undefined;
+    if (!item?.currency || !(Number(item.price) > 0)) return unavailable;
+    const bond = item.assetKind === "Облигации";
+    if (bond && item.accrued == null) return unavailable;
+    const price = Number(item.price) + (bond ? Number(item.accrued) : 0);
+    const asOf = portfolio.source?.observed_at;
+    if (column === "ytm") {
+      const projection = item.bondProjection;
+      const terms = projection?.terms;
+      if (!asOf || !projection || !terms || terms.currency.toUpperCase() !== item.currency.toUpperCase()) return unavailable;
+      const rate = annualMoneyWeightedRate([{day:projection.asOf, amount:-price},
+        ...terms.payments.map(p => ({day:p.day,amount:Number(p.amount)}))]);
+      return <span title={"Годовых до " + terms.maturity + " по цене с НКД на " + projection.asOf + ", до налогов и комиссий"}>{annualPercent(rate)}</span>;
+    }
+    const payouts = item.annualPayouts;
+    if (!payouts || !asOf || Math.abs(Date.parse(payouts.asOf) - Date.parse(asOf)) > 7*86400000) return unavailable;
+    const cash = fx.total(new Map(Object.entries(payouts.amounts).map(([code,n])=>[code,Number(n)]))), value = fx.convert(price, item.currency);
+    return annualPercent(cash != null && value != null && value > 0 ? 100*cash/value : null);
+  }
   if (column === "totalReturn" || column === "priceGain" || column === "income" || column === "forecast")
     return performanceCell(column, percent, result, portfolio, rows, fx);
   if (column === "valueRub") {
@@ -172,6 +197,7 @@ export function AssetCategoryCard({category}: {category:BookPortfolio}) {
     if (right === null) return -1;
     return right - left;
   });
+  const sliceTotal = slices.reduce((sum, slice) => sum + slice.totalRub, 0);
   return <article className="glass-card min-w-0 p-4 md:p-6">
     <header className="wealth-portfolio-header">
       <h3 className="text-lg font-semibold">{category.title}</h3>
@@ -179,7 +205,10 @@ export function AssetCategoryCard({category}: {category:BookPortfolio}) {
       <div className="wealth-portfolio-overview">
         {slices.length > 0 && <div role="img" aria-label={"Распределение портфеля "+category.title} className="wealth-portfolio-donut">
           <ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={slices} dataKey="totalRub" nameKey="title" innerRadius="65%" outerRadius="95%" isAnimationActive={false}>
-            {slices.map(g=><Cell key={g.id} fill={g.color}/>)}</Pie></PieChart></ResponsiveContainer>
+            {slices.map(g=><Cell key={g.id} fill={g.color}/>)}</Pie>
+            <Tooltip allowEscapeViewBox={{x:true,y:true}} wrapperStyle={{zIndex:30,pointerEvents:"none"}}
+              content={<DonutTooltip formatValue={value => fx.money(value) + " · " + number.format(100 * value / sliceTotal) + " %"} />} />
+          </PieChart></ResponsiveContainer>
         </div>}
         <PerformanceSummary portfolios={[category]}/>
       </div>
@@ -195,7 +224,9 @@ export function AssetCategoryCard({category}: {category:BookPortfolio}) {
           const percentUnit = c === "forecast" ? "% годовых" : c === "valueRub" ? "% портфеля" : manualBasis ? "% к вложениям" : "% к покупке";
           const unit = percent ? percentUnit : fx.currency;
           const basis = monetary ? (manualBasis ? "Доля от подтверждённых вложений за вычетом изъятий" : percentBasis[c]) : "";
-          const hint = monetary ? basis + ". Нажми для переключения суммы и процентов. " : "";
+          const hint = monetary ? basis + ". Нажми для переключения суммы и процентов. " :
+            c === "ytm" ? "Эффективная годовая ставка по известным купонам и номиналу от текущей цены с НКД. " :
+            c === "cashYield" ? "Выплаты на одну бумагу за последние 12 месяцев по календарю эмитента / текущая цена. " : "";
           return <motion.th layout={reduced?false:"position"} layoutDependency={order} transition={{duration:0.2}} key={c} scope="col" data-column={c}
             data-mode={monetary ? (percent ? "percent" : "amount") : undefined} data-target={target===c || undefined}>
             <button type="button" aria-label={labels[c]} aria-description={monetary ? (unit + ". " + hint) : undefined} title={hint+"Перетащить столбец · Alt + ← / →"} aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight" aria-pressed={monetary ? percent : undefined}
