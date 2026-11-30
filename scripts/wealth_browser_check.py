@@ -1096,7 +1096,13 @@ def verify(context, width):
         print("Reported 37 284 on current assets dashboard:", locate_reported_balance(page) or "no current match")
         print("Reference rates on VPS:",reconciliation["rateDate"],"currencies",reconciliation["rateCount"],"fallback",reconciliation["stale"])
         if not reconciliation["independent"]:
-            assert page.get_by_test_id("portfolio-total").inner_text().strip() == reconciliation["expected"]
+            calculation = page.locator("details").filter(has=page.get_by_test_id("portfolio-total"))
+            calculation.locator("summary").click()
+            total = calculation.get_by_test_id("portfolio-total")
+            expect(total).to_be_visible()
+            # Locale formatting may use no-break spaces for currency and digit groups.
+            assert "".join(total.inner_text().split()) == "".join(reconciliation["expected"].split())
+            calculation.locator("summary").click()
             print("Live assets agree with the included account balances")
         verify_live_calendar(page)
         print("T-Bank SMS present:", page.evaluate("""async()=>{const r=await fetch('/api/v1/director/sms/recent?bank=tbank');
