@@ -404,7 +404,7 @@ export function AssetDynamicsTable({
               <tr className="border-b border-slate-800 bg-slate-950/80">
                 <th
                   rowSpan={2}
-                  className="sticky left-0 z-20 bg-slate-950/95 px-4 py-3 text-left font-medium text-slate-400 backdrop-blur-md"
+                  className="relative md:sticky md:left-0 z-20 bg-slate-950/95 px-4 py-3 text-left font-medium text-slate-400 backdrop-blur-md"
                 >
                   Категория / актив{sizing.handle("asset","Категория / актив")}
                 </th>
@@ -473,7 +473,7 @@ export function AssetDynamicsTable({
                     className={`border-b border-slate-800/50 transition ${rowClass(row)}`}
                   >
                     <td
-                      className={`sticky left-0 z-10 break-words py-2.5 text-left backdrop-blur-md ${
+                      className={`relative md:sticky md:left-0 z-10 break-words py-2.5 text-left backdrop-blur-md ${
                         row.kind === "total"
                           ? "bg-amber-500/15 px-4 font-semibold text-amber-100"
                           : isCategory
