@@ -143,11 +143,11 @@ export function Budget2025Table({rows, fact}:{rows:BudgetTableRow[]; fact:Return
       </div>
 
       <div className="grid gap-6 lg:grid-cols-12">
-        <DragScrollArea className="min-w-0 lg:col-span-8">
-          <table role="table" aria-label="Бюджет по статьям" data-no-drag-scroll className="budget-grid table-fixed border-collapse whitespace-nowrap text-center text-sm"
+        <DragScrollArea axis="x" role="region" label="Прокрутка таблицы бюджета" className="relative isolate max-h-[72dvh] min-w-0 self-start lg:col-span-8">
+          <table role="table" aria-label="Бюджет по статьям" className="budget-grid table-fixed border-collapse whitespace-nowrap text-center text-sm"
             style={{width:keys.reduce((sum,k) => sum+columns.width(k),0)}}>
             <colgroup>{keys.map(key => <col key={key} style={{width:columns.width(key)}}/>)}</colgroup>
-            <thead>
+            <thead className="sticky top-0 z-20 bg-slate-950">
               <tr className="border-b border-slate-800">
                 <th className="relative lg:sticky lg:left-0 z-10 bg-slate-950 px-3 py-2 text-center text-xs font-semibold uppercase tracking-wider text-slate-500">
                   Статья{columns.handle("Статья")}
@@ -202,14 +202,13 @@ export function Budget2025Table({rows, fact}:{rows:BudgetTableRow[]; fact:Return
                 return (
                   <Fragment key={row.id}>
                   <tr data-budget-row={row.id} data-selected={selectedId === row.id} tabIndex={0}
-                    onFocus={() => select(row.id)} onClick={() => select(row.id)}
+                    onFocus={e => { if (e.target.matches(":focus-visible")) select(row.id); }} onClick={() => select(row.id)}
                     onKeyDown={e => { if (e.target === e.currentTarget && (e.key === " " || e.key === "Enter")) {e.preventDefault(); select(row.id);} }}
                     className={`border-b border-slate-800/40 ${
                       row.highlight ? "bg-cyan-500/5" : ""
                     }`}
                   >
                     <td
-                        data-no-drag-scroll
                         className={`lg:sticky lg:left-0 z-10 cursor-text bg-slate-950 px-3 py-1.5 ${
                         row.highlight ? "bg-cyan-500/5" : ""
                       }`}

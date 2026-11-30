@@ -16,7 +16,8 @@ import {
 } from "../data/budget2025";
 import type { ScheduledTransaction } from "../types/budget";
 import { mergeBudgetRows } from "../services/aiAssistant";
-import { ensurePlanSnapshot } from "../utils/budgetPlanSnapshots";
+import { cleanBudgetExamples } from "../utils/budgetDemoCleanup";
+import { ensurePlanSnapshot, loadPlanSnapshots, savePlanSnapshots } from "../utils/budgetPlanSnapshots";
 import { getCurrentBudgetContext } from "../utils/budgetMonth";
 import { markUserDataInitialized } from "../services/appBackup";
 import { useAppRestore } from "./AppRestoreContext";
@@ -58,11 +59,25 @@ function loadStore(): BudgetStore {
       if (Array.isArray(parsed.years) && parsed.rowsByYear) {
         const migrated: Record<string, BudgetTableRow[]> = {};
         for (const [y, rows] of Object.entries(parsed.rowsByYear)) {
-          migrated[y] = recalculateBudgetRollups(
-            migrateBudgetMonths(rows as BudgetTableRow[]),
-          );
+          migrated[y] = migrateBudgetMonths(rows as BudgetTableRow[]);
         }
-        return { years: parsed.years, rowsByYear: migrated };
+        const snapshots = loadPlanSnapshots();
+        const clean = cleanBudgetExamples(migrated, snapshots);
+        const snapshotsChanged = Object.keys(clean.snapshots).some(key=>clean.snapshots[key]!==snapshots[key]);
+        const examplesFound = snapshotsChanged || Object.keys(migrated).some(key=>clean.rowsByYear[key]!==migrated[key]);
+        let values = migrated;
+        if (examplesFound) {
+          // The recovery copy is local to this device and is excluded from finance-* synchronization.
+          try {
+            const backupKey = "wealth-budget-before-demo-cleanup-v1";
+            if (!localStorage.getItem(backupKey)) localStorage.setItem(backupKey,JSON.stringify({store:parsed,snapshots}));
+            if (snapshotsChanged) savePlanSnapshots(clean.snapshots);
+            values = clean.rowsByYear;
+          } catch { /* If device storage is full, retain the original budget. */ }
+        }
+        return { years: parsed.years, rowsByYear: Object.fromEntries(
+          Object.entries(values).map(([year, rows])=>[year, recalculateBudgetRollups(rows)]),
+        ) };
       }
     }
   } catch {

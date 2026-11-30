@@ -489,10 +489,6 @@ export function getBudgetPlanFactForMonth(
 ) {
   const totals = getBudgetTotalsForMonth(year, monthIndex, rows);
   const monthLabel = BUDGET_MONTHS[monthIndex] ?? "—";
-  const decTotals = getBudgetTotalsForMonth(year, DEC, rows);
-  const incomeScale = decTotals.income > 0 ? totals.income / decTotals.income : 1;
-  const expenseScale = decTotals.expense > 0 ? totals.expense / decTotals.expense : 1;
-
   const incomeGroupSlices = rows ? buildBudgetGroupSlices(rows, monthIndex, "income") : [];
   const expenseGroupSlices = rows ? buildBudgetGroupSlices(rows, monthIndex, "expenses") : [];
 
@@ -509,29 +505,18 @@ export function getBudgetPlanFactForMonth(
     color: s.color,
   }));
 
-  const staticIncomeSlices = budgetPlanFact.income.slices.map((s) => ({
-    ...s,
-    plan: Math.round(s.plan * incomeScale),
-    fact: Math.round(s.fact * incomeScale),
-  }));
-  const staticExpenseSlices = budgetPlanFact.expense.slices.map((s) => ({
-    ...s,
-    plan: Math.round(s.plan * expenseScale),
-    fact: Math.round(s.fact * expenseScale),
-  }));
-
   return {
     monthLabel,
     monthIndex,
     income: {
-      plan: Math.round(budgetPlanFact.income.plan * incomeScale),
+      plan: totals.income,
       fact: totals.income,
-      slices: incomeSlicesFromTable.length > 0 ? incomeSlicesFromTable : staticIncomeSlices,
+      slices: incomeSlicesFromTable,
     },
     expense: {
-      plan: Math.round(budgetPlanFact.expense.plan * expenseScale),
+      plan: totals.expense,
       fact: totals.expense,
-      slices: expenseSlicesFromTable.length > 0 ? expenseSlicesFromTable : staticExpenseSlices,
+      slices: expenseSlicesFromTable,
     },
   };
 }

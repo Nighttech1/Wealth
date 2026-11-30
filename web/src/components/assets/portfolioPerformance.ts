@@ -169,7 +169,7 @@ function sumKnown(values: (number | null)[]): number | null {
   return total;
 }
 
-function manualBasis(item: Holding, currentMonth: string): number | null {
+export function manualBasis(item: Holding, currentMonth: string): number | null {
   // A first observed market value alone says nothing about what the owner invested.
   // Accept only a ledger starting with an explicit investment and reconciled through
   // the last observed balance. Contributions can be negative for withdrawals.

@@ -36,13 +36,13 @@ export function portfolioBudgetLines(book:BookPortfolio[], fiscalYear:number, to
   const lines:BudgetTableRow[]=[];
   for (const portfolio of book) {
     const source=portfolio.source;
+    if (source && source.origin !== "broker") continue;
     const details=source ? [] : portfolio.items.map(item => loadAssetDetail(item.id,"fact"));
     const cash=BUDGET_MONTHS.map((label,i) => {
       const id=budgetMonthKey(fiscalYear,i);
       const year=Number(id.slice(0,4)), month=Number(id.slice(-2))-1;
       if (id > today) return {income:null,expense:null};
       if (!source) return manualCash(details,year,month);
-      if (source.origin !== "broker") return {income:null,expense:null};
       const entry=source.budget_cash?.[id];
       const since=source.roi_since?.slice(0,10);
       const covered=!!since && since<=id+"-01" && id<=source.observed_at.slice(0,7);
@@ -60,7 +60,9 @@ export function portfolioBudgetLines(book:BookPortfolio[], fiscalYear:number, to
 }
 
 export function withPortfolioLines(base:BudgetTableRow[], lines:BudgetTableRow[]) {
-  const result=base.slice();
+  // Reserved generated IDs can also appear in imported old tables. Rebuild their
+  // projections from the current account sources so a card or duplicate cannot reappear.
+  const result=base.filter(row=>!row.id.startsWith("portfolio:in:") && !row.id.startsWith("portfolio:out:"));
   for (const incoming of [true,false]) {
     const root = result.findIndex(r => r.id === (incoming ? "income" : "expenses"));
     if (root < 0) continue;

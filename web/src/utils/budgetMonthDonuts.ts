@@ -131,21 +131,6 @@ function sectionTotal(
   return sum;
 }
 
-function fallbackSlices(
-  section: "income" | "expenses",
-  planTotal: number,
-  factTotal: number,
-): BudgetSlicePair[] {
-  const template = section === "income" ? budgetPlanFact.income.slices : budgetPlanFact.expense.slices;
-  const templateSum = template.reduce((s, x) => s + x.fact, 0) || 1;
-  return template.map((s) => ({
-    name: s.name,
-    plan: Math.round((s.plan / templateSum) * planTotal),
-    fact: Math.round((s.fact / templateSum) * factTotal),
-    color: s.color,
-  }));
-}
-
 export function buildBudgetMonthDonutData(
   fiscalYear: number,
   monthIndex: number,
@@ -176,8 +161,8 @@ export function buildBudgetMonthDonutData(
 
   if (useCurrentPlan) planSnap = liveSnap;
 
-  let incomeSlices = buildSlicesFromColumn(rows, monthIndex, "income", planSnap, factSnap);
-  let expenseSlices = buildSlicesFromColumn(rows, monthIndex, "expenses", planSnap, factSnap);
+  const incomeSlices = buildSlicesFromColumn(rows, monthIndex, "income", planSnap, factSnap);
+  const expenseSlices = buildSlicesFromColumn(rows, monthIndex, "expenses", planSnap, factSnap);
 
   const incomePlanTotal = sectionTotal(rows, "income", planSnap) ||
     getBudgetTotalsForMonth(fiscalYear, monthIndex, rows.map((r) => ({
@@ -185,7 +170,7 @@ export function buildBudgetMonthDonutData(
       months: r.months.map((_, i) => (i === monthIndex ? planSnap[r.id] ?? null : r.months[i])),
     }))).income;
 
-  let incomeFactTotal = sectionTotal(rows, "income", factSnap) ||
+  const incomeFactTotal = sectionTotal(rows, "income", factSnap) ||
     getBudgetTotalsForMonth(fiscalYear, monthIndex, rows).income;
 
   const expensePlanTotal = sectionTotal(rows, "expenses", planSnap) ||
@@ -194,17 +179,8 @@ export function buildBudgetMonthDonutData(
       months: r.months.map((_, i) => (i === monthIndex ? planSnap[r.id] ?? null : r.months[i])),
     }))).expense;
 
-  let expenseFactTotal = sectionTotal(rows, "expenses", factSnap) ||
+  const expenseFactTotal = sectionTotal(rows, "expenses", factSnap) ||
     getBudgetTotalsForMonth(fiscalYear, monthIndex, rows).expense;
-
-  if (incomeSlices.length === 0 && (incomePlanTotal > 0 || incomeFactTotal > 0)) {
-    const total = Math.max(incomePlanTotal, incomeFactTotal);
-    incomeSlices = fallbackSlices("income", total, total);
-  }
-  if (expenseSlices.length === 0 && (expensePlanTotal > 0 || expenseFactTotal > 0)) {
-    const total = Math.max(expensePlanTotal, expenseFactTotal);
-    expenseSlices = fallbackSlices("expenses", total, total);
-  }
 
   return {
     monthLabel: monthName,

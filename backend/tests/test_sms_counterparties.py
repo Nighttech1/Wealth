@@ -145,6 +145,16 @@ def test_name_validation_and_immutable_replay(bridge):
                            json=event(counterparty_kind="merchant",counterparty=name)).is_success
 
 
+def test_store_branch_enriches_existing_transaction_once(bridge):
+    client, owner, phone = bridge
+    old = event(category="food")
+    named = {**old, "counterparty_kind": "merchant", "counterparty": "ТК Lenta-321"}
+    for message in (old, named, named, old):
+        assert client.post(BASE+"/events", headers=phone, json=message).is_success
+    row, = client.get(BASE+"/recent", auth=owner).json()["items"]
+    assert (row["id"], row["counterparty"], row["kopecks"]) == (old["event_id"], "ТК Lenta-321", -100)
+
+
 def test_concurrent_save_and_ingestion(bridge):
     client, owner, phone = bridge
     named = event(counterparty="QA Market",counterparty_kind="merchant",category="food")

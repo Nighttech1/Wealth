@@ -1,6 +1,7 @@
 import { useValuation } from "../../context/ValuationContext";
 import { useDirectorValues } from "../../services/directorValues";
 import {
+  Fragment,
   useCallback,
   useEffect,
   useMemo,
@@ -29,14 +30,29 @@ import {
 } from "../../utils/assetDynamicsSnapshots";
 import { calendarMonthId, isCurrentCalendarMonth } from "../../utils/calendarMonths";
 import { portfolioItemValuesSignature } from "../../utils/portfolioSync";
+import { useTableColumns } from "../ui/useTableColumns";
 import { DragScrollArea } from "../ui/DragScrollArea";
 import { YearStepper } from "../ui/YearStepper";
 import { AiChatPanel } from "../ui/AiChatPanel";
 import { AssetDynamicsDonut } from "./AssetDynamicsDonut";
 
-function formatPercent(value: number | null | undefined): string {
-  if (value === null || value === undefined) return "—";
-  return value.toLocaleString("ru-RU",{maximumFractionDigits:1});
+const percent = new Intl.NumberFormat("ru-RU", { style:"percent", maximumFractionDigits:2 });
+const rub = new Intl.NumberFormat("ru-RU", { style:"currency", currency:"RUB", maximumFractionDigits:2 });
+const subcolumns = [["value","Стоимость"],["profit","Прибыль"],["roi","ROI"]] as const;
+
+function formatPercent(value: number | null | undefined) {
+  if (value == null || !Number.isFinite(value)) return "—";
+  if (value !== 0 && Math.abs(value) < 0.01) return value < 0 ? "−0,01 % < ROI < 0 %" : "0 % < ROI < 0,01 %";
+  return percent.format(value / 100);
+}
+
+function ReturnCell({metric}: {metric?: BrokerMetrics}) {
+  if (metric?.gain == null || metric.invested == null || metric.profitability == null) return <>—</>;
+  return <details data-no-drag-scroll className="wealth-roi">
+    <summary title="Показать расчёт ROI">{formatPercent(metric.profitability)}</summary>
+    <small>Результат {rub.format(metric.gain)} / база {rub.format(metric.invested)} × 100%.
+      {metric.roiBasis && <> {metric.roiBasis}.</>}</small>
+  </details>;
 }
 
 function rowClass(row: BuiltDynamicsRow): string {
@@ -264,7 +280,13 @@ export function AssetDynamicsTable({
     return grid;
   }, [categories, columns, rows, director, portfolioTree]);
 
-  const colsPerMonth = 3;
+  const sizing = useTableColumns("wealth-dynamics-widths", key => {
+    if (key === "asset") return 200;
+    if (key === "note") return 180;
+    if (key === "annual-roi") return 128;
+    return key.endsWith(":value") ? 128 : 108;
+  });
+  const columnKeys = ["asset", ...columns.flatMap(col=>subcolumns.map(([sub])=>col.id+":"+sub)), "annual-roi", "note"];
 
   const loadStore = useCallback(
     () => loadSnapshots(snapshotStorageKey),
@@ -329,8 +351,14 @@ export function AssetDynamicsTable({
             Динамика активов
           </h2>
           <p className="mt-1 text-xs text-slate-500">
-            Стоимость и выплаты в {fx.currency}. ROI рассчитан по рублёвым оценкам и фактическим движениям за период.
+            Стоимость и выплаты в {fx.currency}. Нажми на ROI, чтобы увидеть результат и базу в рублях.
           </p>
+          <details className="mt-2 max-w-2xl text-xs text-slate-400"><summary className="cursor-pointer text-cyan-300">Как считается ROI</summary>
+            <p className="mt-2">Для счёта результат равен конечной стоимости минус начальная стоимость и пополнения плюс выводы.
+              Для бумаги из изменения стоимости вычитаются покупки, прибавляются продажи и фактические выплаты с учётом комиссий и удержаний.
+              ROI равен результату, делённому на начальную стоимость плюс вложения за период, умноженному на 100%.
+              Например, при базе 10 000 ₽ и результате −500 ₽ ROI составляет −5%. Колонка за год охватывает доступные наблюдения в выбранном году.</p>
+          </details>
         </div>
         <div role="group" aria-label="Поиск и фильтры динамики" className="min-w-0 sm:ml-auto">
           {list.fields}
@@ -369,14 +397,16 @@ export function AssetDynamicsTable({
           axis="both"
           className="max-h-[min(70vh,640px)] rounded-xl border border-slate-800/80"
         >
-          <table aria-label="Динамика по периодам" className="w-full min-w-[720px] border-separate border-spacing-0 text-sm tabular-nums">
+          <table aria-label="Динамика по периодам" className="wealth-dynamics table-fixed border-separate border-spacing-0 text-sm tabular-nums"
+            style={{width:columnKeys.reduce((sum,key)=>sum+sizing.width(key),0)}}>
+            <colgroup>{columnKeys.map(key=><col key={key} style={{width:sizing.width(key)}}/>)}</colgroup>
             <thead className="sticky top-0 z-30 bg-slate-950">
               <tr className="border-b border-slate-800 bg-slate-950/80">
                 <th
                   rowSpan={2}
-                  className="sticky left-0 z-20 min-w-[128px] sm:min-w-[180px] bg-slate-950/95 px-4 py-3 text-left font-medium text-slate-400 backdrop-blur-md"
+                  className="sticky left-0 z-20 bg-slate-950/95 px-4 py-3 text-left font-medium text-slate-400 backdrop-blur-md"
                 >
-                  Категория / актив
+                  Категория / актив{sizing.handle("asset","Категория / актив")}
                 </th>
                 {columns.map((col) => {
                   const selected = col.id === selectedColumnId;
@@ -386,7 +416,7 @@ export function AssetDynamicsTable({
                   return (
                     <th
                       key={col.id}
-                      colSpan={colsPerMonth}
+                      colSpan={subcolumns.length}
                       className="min-w-[88px] p-0"
                     >
                       <button
@@ -407,33 +437,25 @@ export function AssetDynamicsTable({
                     </th>
                   );
                 })}
-                <th rowSpan={2} scope="col" className="min-w-[90px] px-3 text-right text-xs text-violet-300"
+                <th rowSpan={2} scope="col" className="relative px-2 text-center text-xs text-violet-300"
                   title="Фактический результат в выбранном году от первой доступной базы. Пополнения и выводы исключены.">
-                  ROI за год
+                  ROI за год{sizing.handle("annual-roi","ROI за год")}
                 </th>
                 <th
                   rowSpan={2}
-                  className="min-w-[100px] px-4 py-3 text-left text-xs font-medium text-slate-500"
+                  className="relative px-2 py-3 text-center text-xs font-medium text-slate-500"
                 >
-                  Примечание
+                  Примечание{sizing.handle("note","Примечание")}
                 </th>
               </tr>
                 <tr className="border-b border-slate-800 bg-slate-950/60">
-                  {columns.map((col) => (
-                    <th key={`sub-${col.id}`} colSpan={colsPerMonth} className="p-0">
-                      <div className="flex">
-                        <span className="min-w-[72px] flex-1 px-2 py-1.5 text-center text-xs font-medium text-slate-500">
-                          Стоимость
-                        </span>
-                        <span className="min-w-[72px] flex-1 px-2 py-1.5 text-center text-xs font-medium text-emerald-500/80">
-                            Прибыль
-                          </span>
-                        <span className="min-w-[64px] flex-1 px-2 py-1.5 text-center text-xs font-medium text-violet-400/80">
-                            ROI
-                          </span>
-                      </div>
-                    </th>
-                  ))}
+                  {columns.flatMap(col=>subcolumns.map(([sub,label])=>{
+                    const key = col.id+":"+sub;
+                    const color = sub === "profit" ? "text-emerald-400" : sub === "roi" ? "text-violet-300" : "text-slate-400";
+                    return <th key={key} scope="col" className={`relative px-2 py-1.5 text-center text-xs font-medium ${color}`}>
+                      {label}{sizing.handle(key,col.label+" · "+label)}
+                    </th>;
+                  }))}
                 </tr>
             </thead>
             <tbody>
@@ -451,7 +473,7 @@ export function AssetDynamicsTable({
                     className={`border-b border-slate-800/50 transition ${rowClass(row)}`}
                   >
                     <td
-                      className={`sticky left-0 z-10 max-w-[12rem] break-words py-2.5 text-left backdrop-blur-md ${
+                      className={`sticky left-0 z-10 break-words py-2.5 text-left backdrop-blur-md ${
                         row.kind === "total"
                           ? "bg-amber-500/15 px-4 font-semibold text-amber-100"
                           : isCategory
@@ -487,33 +509,26 @@ export function AssetDynamicsTable({
                       const highlighted = col.id === selectedColumnId;
                       const cellExtras = rowExtras?.get(col.id);
                       return (
-                        <td key={col.id} colSpan={colsPerMonth} className="p-0">
-                          <div className="flex">
-                            <span
-                              className={`min-w-[72px] flex-1 whitespace-nowrap px-2 py-2.5 text-right font-mono text-xs ${
-                                highlighted ? "bg-cyan-500/10 text-cyan-100" : "text-slate-300"
-                              } ${isCategory ? "font-semibold text-slate-200" : ""}`}
-                            >
-                              {fx.plain(row.months[col.id])}
-                            </span>
-                            <span className="min-w-[72px] flex-1 whitespace-nowrap px-2 py-2.5 text-right font-mono text-xs text-emerald-300/90">
-                                {cellExtras?.payoutAmounts ? fx.plain(fx.total(cellExtras.payoutAmounts),fx.currency) : fx.plain(cellExtras?.profit)}
-                              </span>
-                            <span data-period-roi={col.id} data-roi-value={cellExtras?.profitability ?? undefined} className="min-w-[64px] flex-1 whitespace-nowrap px-2 py-2.5 text-right font-mono text-xs text-violet-300/90">
-                                {formatPercent(cellExtras?.profitability)}
-                                {cellExtras?.roiBasis && <small className="block text-[9px] text-slate-400">{cellExtras.roiBasis}</small>}
-                              </span>
-                          </div>
-                        </td>
+                        <Fragment key={col.id}>
+                          <td className={`px-2 py-2 font-mono text-xs ${highlighted ? "bg-cyan-500/10 text-cyan-100" : "text-slate-300"}`}>
+                            {fx.plain(row.months[col.id])}
+                          </td>
+                          <td className="px-2 py-2 font-mono text-xs text-emerald-300/90">
+                            {cellExtras?.payoutAmounts ? fx.plain(fx.total(cellExtras.payoutAmounts),fx.currency) : fx.plain(cellExtras?.profit)}
+                          </td>
+                          <td data-period-roi={col.id} data-roi-value={cellExtras?.profitability ?? undefined}
+                            className="px-2 py-2 font-mono text-xs text-violet-300/90">
+                            <ReturnCell metric={cellExtras}/>
+                          </td>
+                        </Fragment>
                       );
                     })}
                     <td data-year-roi={selectedYear} data-roi-value={rowExtras?.get("annual-roi")?.profitability ?? undefined}
-                      className="px-3 py-2.5 text-right text-xs tabular-nums text-violet-300">
-                      {formatPercent(rowExtras?.get("annual-roi")?.profitability)}
-                      {rowExtras?.get("annual-roi")?.roiBasis && <small className="block text-[9px] text-slate-400">{rowExtras.get("annual-roi")?.roiBasis}</small>}
+                      className="px-2 py-2 text-xs tabular-nums text-violet-300">
+                      <ReturnCell metric={rowExtras?.get("annual-roi")}/>
                     </td>
-                    <td className="px-4 py-2.5 text-left text-xs text-slate-500">
-                      {row.note ?? ""}
+                    <td className="px-3 py-2 text-xs text-slate-400">
+                      {[row.note,rowExtras?.get("annual-roi")?.roiBasis].filter(Boolean).join(" · ")}
                     </td>
                   </tr>
                 );

@@ -38,6 +38,7 @@ export function DragScrollArea({
   const ref = useRef<HTMLDivElement>(null);
   const drag = useRef({
     active: false,
+    moved: false,
     pointerId: -1,
     startX: 0,
     startY: 0,
@@ -54,19 +55,19 @@ export function DragScrollArea({
   const onPointerDown = useCallback(
     (e: PointerEvent<HTMLDivElement>) => {
       if (e.pointerType === "touch" || !e.isPrimary || e.button !== 0) return;
+      drag.current.moved = false;
       if (isInteractiveTarget(e.target)) return;
       const el = ref.current;
       if (!el) return;
       drag.current = {
         active: true,
+        moved: false,
         pointerId: e.pointerId,
         startX: e.clientX,
         startY: e.clientY,
         scrollLeft: el.scrollLeft,
         scrollTop: el.scrollTop,
       };
-      el.setPointerCapture(e.pointerId);
-      el.classList.add("drag-scroll-grabbing");
     },
     [],
   );
@@ -76,8 +77,18 @@ export function DragScrollArea({
       if (!drag.current.active || drag.current.pointerId !== e.pointerId) return;
       const el = ref.current;
       if (!el) return;
+      if (!(e.buttons & 1)) { endDrag(el); return; }
       const dx = e.clientX - drag.current.startX;
       const dy = e.clientY - drag.current.startY;
+      if (!drag.current.moved) {
+        const horizontal = axis !== "y" && el.scrollWidth > el.clientWidth && Math.abs(dx) > 4;
+        const vertical = axis !== "x" && el.scrollHeight > el.clientHeight && Math.abs(dy) > 4;
+        if (!horizontal && !vertical) return;
+        drag.current.moved = true;
+        el.setPointerCapture(e.pointerId);
+        el.classList.add("drag-scroll-grabbing");
+        window.getSelection()?.removeAllRanges();
+      }
       if (axis === "x" || axis === "both") {
         el.scrollLeft = drag.current.scrollLeft - dx;
       }
@@ -85,7 +96,7 @@ export function DragScrollArea({
         el.scrollTop = drag.current.scrollTop - dy;
       }
     },
-    [axis],
+    [axis,endDrag],
   );
 
   const onPointerUp = useCallback(
@@ -124,6 +135,14 @@ export function DragScrollArea({
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerCancel}
+      onLostPointerCapture={e => {
+        if (e.pointerId === drag.current.pointerId) endDrag(e.currentTarget);
+      }}
+      onClickCapture={e => {
+        if (drag.current.moved && e.detail > 0) {
+          e.preventDefault(); e.stopPropagation(); drag.current.moved = false;
+        }
+      }}
     >
       {children}
     </div>

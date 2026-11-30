@@ -105,23 +105,23 @@ export function AssetAllocationCard({
           </div>
           <div className="divide-y divide-slate-700/60">
             {list.rows(slices,s=>s.name,s=>s.value).map(slice => <details key={slice.id} className="wealth-disclosure py-2">
-              <summary className="cursor-pointer list-none">
-                <span className="flex items-baseline justify-between gap-2">
-                  <span className="flex min-w-0 items-center gap-2"><span className="h-2 w-2 shrink-0 rounded-full" style={{background:slice.color}}/>{slice.name}</span>
-                  <b className="shrink-0 tabular-nums">{formatRub(slice.value)}</b>
-                </span>
-                <span className="mt-1 block text-xs text-slate-400">{slice.percent}% · состав ({slice.items.length})</span>
+              <summary>
+                <span className="wealth-allocation-label"><span className="h-2 w-2 shrink-0 rounded-full" style={{background:slice.color}}/>{slice.name}</span>
+                <b>{formatRub(slice.value)}</b>
+                <small className="wealth-allocation-count">{slice.percent}% · состав ({slice.items.length})</small>
               </summary>
               {byPortfolio?.map(({p, groups}) => {
                 const group = groups.find(g => g.id === slice.id);
                 if (!group) return null;
-                return <details key={p.id} className="wealth-disclosure ml-3 border-l border-slate-700 py-1 pl-3 text-sm">
-                  <summary className="cursor-pointer py-2"><span className="flex min-w-0 items-baseline justify-between gap-3"><span>{p.title} <small className="text-slate-400">· {group.items.length} поз.</small></span><b className="shrink-0 whitespace-nowrap tabular-nums">{formatRub(group.totalRub)}</b></span></summary>
-                  {group.items.length ? <ul className="max-h-80 overflow-y-auto">{group.items.map(i => <li key={i.id} className="flex justify-between gap-2 py-1"><span>{i.name}</span><span className="shrink-0 whitespace-nowrap tabular-nums">{i.unpriced ? "—" : formatRub(i.valueRub)}</span></li>)}</ul> : <p>Брокер передал только общую оценку.</p>}
+                return <details key={p.id} className="wealth-disclosure wealth-allocation-group text-sm">
+                  <summary><span>{p.title} <small className="whitespace-nowrap text-slate-400">· {group.items.length} поз.</small></span><b>{formatRub(group.totalRub)}</b></summary>
+                  {group.items.length ? <ul className="wealth-allocation-items max-h-80 overflow-y-auto">{group.items.map(i =>
+                    <li key={i.id}><span>{i.name}</span><span>{i.unpriced ? "—" : formatRub(i.valueRub)}</span></li>)}</ul> :
+                    <p className="pl-6 text-xs text-slate-400">Брокер передал только общую оценку.</p>}
                 </details>;
               })}
               {!byPortfolio && !slice.items.length && <p className="mt-1 text-sm text-slate-400">Брокер передал только общую оценку.</p>}
-              {!byPortfolio && <ul className="mt-1 pl-4 text-sm text-slate-300">{slice.items.map(item=><li key={item.id} className="flex justify-between gap-2 py-1"><span>{item.name}</span><span>{item.unpriced ? "—" : formatRub(item.valueRub)}</span></li>)}</ul>}
+              {!byPortfolio && <ul className="wealth-allocation-items text-sm text-slate-300">{slice.items.map(item=><li key={item.id} ><span>{item.name}</span><span>{item.unpriced ? "—" : formatRub(item.valueRub)}</span></li>)}</ul>}
             </details>)}
           </div>
         </div>

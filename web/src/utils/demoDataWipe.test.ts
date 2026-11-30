@@ -54,3 +54,12 @@ describe("demoDataWipe", () => {
     expect(localStorage.getItem(USER_DATA_FLAG_KEY)).toBe("1");
   });
 });
+
+it("preserves existing budget entries on devices without the historical demo flag",()=>{
+  const storage=mockStorage();vi.stubGlobal("localStorage",storage);
+  const raw=JSON.stringify({years:[2026],rowsByYear:{2026:[{id:"custom",months:[5000]}]}});
+  storage.setItem("finance-budget-store",raw);
+  applyDemoDataWipeIfNeeded();
+  expect(storage.getItem("finance-budget-store")).toBe(raw);
+  expect(storage.getItem(PENDING_CLOUD_RESET_KEY)).toBeNull();
+});

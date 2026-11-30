@@ -34,3 +34,16 @@ describe("portfolio cash in the personal budget",() => {
     expect(base).toHaveLength(4);
   });
 });
+
+it("omits card balances from budget portfolio lines while keeping a same-bank brokerage",()=>{
+  const cards = ["vtb","tbank"].map(origin=>({...account,id:origin+":card",name:"Банковский счёт",origin}));
+  const broker={...account,name:"ВТБ Инвестиции"};
+  const result=portfolioBudgetLines(portfolioBook([],new Map(),[...cards,broker]),2026,"2026-11");
+  expect(result.map(r=>r.id)).toEqual(["portfolio:in:broker:a","portfolio:out:broker:a"]);
+  const section=(id:string):BudgetTableRow=>({id,label:id,kind:"section",indent:0,months:Array(12).fill(null)});
+  const stale={...result[0]!,id:"portfolio:in:vtb:card",label:"Карта ВТБ"};
+  const before=[section("income"),stale,result[0]!,section("expenses"),result[1]!];
+  const merged=withPortfolioLines(before,result);
+  expect(merged.filter(row=>row.id.startsWith("portfolio:")).map(r=>r.id)).toEqual(result.map(r=>r.id));
+  expect(withPortfolioLines(merged,result)).toEqual(merged);
+});

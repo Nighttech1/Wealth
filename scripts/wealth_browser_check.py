@@ -106,6 +106,8 @@ def verify_asset_tables(page, width):
         holdings.get_by_role("button", name=re.compile("Облигации")).click()
         overview_header = tab.locator("header").filter(has=tab.get_by_test_id("portfolio-total"))
         account_header = tab.get_by_role("article").filter(has=holdings).locator("header")
+        expect(overview_header.get_by_test_id("annual-median")).to_be_visible()
+        expect(overview_header.get_by_test_id("annual-weighted")).to_be_visible()
         for section in (overview_header, account_header):
             switch = section.get_by_role("button",name=re.compile("^Полная доходность"))
             metrics = section.locator(".wealth-performance > [data-metric]")
@@ -218,6 +220,19 @@ def verify_asset_tables(page, width):
         assert holdings.locator("thead th").nth(price_index-1).get_attribute("data-column") == "price"
         persisted_order = headers.evaluate_all("nodes=>nodes.map(th=>th.dataset.column)")
         assert persisted_order != keys
+        expect(stock.locator('[data-column="price"]')).to_have_css("text-align","center")
+        if width == 1440:
+            resize = holdings.get_by_role("separator",name="Ширина столбца «Цена сейчас»")
+            resize.evaluate("el=>el.scrollIntoView({inline:'center',block:'center'})")
+            rect = resize.bounding_box()
+            initial = int(resize.get_attribute("aria-valuenow"))
+            x, y = rect["x"] + rect["width"]/2, rect["y"] + rect["height"]/2
+            tab.mouse.move(x,y)
+            tab.mouse.down()
+            tab.mouse.move(x+28,y,steps=5)
+            tab.mouse.up()
+            expect(resize).to_have_attribute("aria-valuenow",str(initial+28))
+            assert tab.evaluate("JSON.parse(localStorage.getItem('wealth-holding-widths:broker:qa-car')).price") == initial+28
         expect(holdings.locator('thead th[data-column="price"]')).to_have_attribute("data-mode","amount")
         expect(holdings.locator("tr[data-position]")).to_have_count(14)
         assert holdings.evaluate("t=>t.parentElement.scrollHeight > t.parentElement.clientHeight && t.parentElement.clientHeight <= t.querySelector('tr[data-position]').offsetHeight * 10 + 2")
@@ -243,6 +258,11 @@ def verify_asset_tables(page, width):
         bond = dynamics.locator('tr[data-dynamics-row="broker:qa-car/QA-B"]')
         roi(bond, "2026-11", 100*(10000-10500)/10500)
         roi(bond, "2026", 100*(10000-10500)/10500, annual=True)
+        explanation = bond.locator('[data-year-roi="2026"] details')
+        expect(explanation.locator("summary")).to_have_text(re.compile(r"[-−]4,76\s*%"))
+        explanation.locator("summary").click()
+        expect(explanation.locator("small")).to_contain_text(re.compile(r"31\s*500"))
+        explanation.locator("summary").click()
         shares = dynamics.locator("tr").filter(has=tab.get_by_text("Акции",exact=True))
         shares.get_by_role("button").click()
         stock_roi = dynamics.locator('tr[data-dynamics-row="broker:qa-car/QA-A"]')
@@ -294,6 +314,7 @@ def verify_asset_tables(page, width):
         expect(stock.locator('[data-column="totalReturn"]')).to_have_text("22,14")
         stock.locator('[data-column="income"] summary').click()
         expect(stock.locator('[data-column="income"]')).to_contain_text("Налог · -0,13")
+        expect(stock.locator(".wealth-receipts li").first).to_have_css("white-space","nowrap")
         expect(stock.locator('[data-column="price"]')).to_have_text("11")
         tab.goto(SITE+"/settings#valuation")
         expect(tab.get_by_label("Валюта портфеля")).to_have_value("USD")
@@ -1049,6 +1070,13 @@ def verify(context, width):
     expect(plan).to_be_visible()
     page.get_by_role("button",name="Закрыть финансовый план").click()
     if LIVE:
+        median = page.get_by_test_id("annual-median")
+        expect(median).to_be_visible()
+        covered = int(median.get_attribute("data-covered"))
+        eligible = int(median.get_attribute("data-eligible"))
+        assert 0 <= covered <= eligible
+        assert ("%" in median.inner_text()) == (covered > 0)
+        print("Annualized return coverage:", covered, "of", eligible)
         reconciliation = page.evaluate("""async () => {
             const {items, confirmed_categories} = await (await fetch('/api/v1/director/tinvest/balances')).json();
             const categories = JSON.parse(localStorage.getItem('finance-portfolio') || '{}').categories || [];
@@ -1399,6 +1427,27 @@ def verify(context, width):
         category_name = f"Поездки QA {width}"
         renamed = f"Такси QA {width}"
         table = page.get_by_role("table",name="Бюджет по статьям")
+        viewport = page.get_by_role("region",name="Прокрутка таблицы бюджета")
+        expect(table.locator('tr[data-budget-row^="portfolio:in:vtb:"],tr[data-budget-row^="portfolio:out:vtb:"]')).to_have_count(0)
+        if width == 1440:
+            # Move from a non-interactive monthly cell, not a scrollbar or column divider.
+            cell = table.locator('tr[data-budget-row="budget:balance"] td').nth(4)
+            cell.evaluate("el=>el.scrollIntoView({block:'center',inline:'center'})")
+            before = viewport.evaluate("el=>el.scrollLeft")
+            rect = cell.bounding_box()
+            x,y = rect["x"]+rect["width"]/2,rect["y"]+rect["height"]/2
+            page.mouse.move(x,y)
+            page.mouse.down()
+            page.mouse.move(x-80,y,steps=6)
+            page.mouse.up()
+            assert viewport.evaluate("el=>el.scrollLeft") > before
+            # Constrain the fixture even if this sample budget has very few categories.
+            assert viewport.evaluate("""el=>{
+                el.style.maxHeight='160px';el.scrollTop=80;
+                const top=el.querySelector('thead').getBoundingClientRect().top;
+                const pinned=el.scrollTop>0 && Math.abs(top-el.getBoundingClientRect().top)<3;
+                el.style.maxHeight='';el.scrollTop=0;el.scrollLeft=0;return pinned;
+            }"""), "Budget header should remain visible while scrolling"
         section = table.locator('[data-budget-row="expenses"]')
         original = section.get_by_title("Двойной клик — переименовать").inner_text()
         section.get_by_text(original,exact=True).dblclick()

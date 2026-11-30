@@ -7,6 +7,7 @@ import { bookAllocation, type BookPortfolio, type Holding } from "./assets/portf
 import { AssetItemSideMetrics } from "./assets/AssetItemSideMetrics";
 import { holdingPerformance, holdingReceipts } from "./assets/portfolioPerformance";
 import { DragScrollArea } from "./ui/DragScrollArea";
+import { useTableColumns } from "./ui/useTableColumns";
 import { PerformanceSummary } from "./assets/PerformanceSummary";
 
 const labels = {
@@ -17,6 +18,10 @@ const labels = {
 type Column = keyof typeof labels;
 type MoneyColumn = Exclude<Column, "name" | "quantity">;
 const columns = Object.keys(labels) as Column[];
+const defaultWidths: Record<Column, number> = {
+  name: 196, totalReturn: 176, quantity: 96, averagePrice: 140, price: 128,
+  valueRub: 140, priceGain: 140, income: 188, forecast: 156,
+};
 const hasModes = (column: Column): column is MoneyColumn => column !== "name" && column !== "quantity";
 const percentBasis: Record<MoneyColumn, string> = {
   totalReturn: "Полная доходность в процентах от стоимости покупки открытой позиции",
@@ -76,7 +81,7 @@ function performanceCell(column: "totalReturn" | "priceGain" | "income" | "forec
     const receipts = holdingReceipts(portfolio, rows);
     if (receipts.length) return <details className="wealth-receipts" data-no-drag-scroll>
       <summary aria-label={"Расшифровка прибыли " + display}>{display}</summary>
-      <ul>{receipts.map((r, index) => <li key={index}>{r.day ?? r.month} · {r.kind === "MANUAL" ? "Введённый факт" : r.kind?.includes("TAX") ? "Налог" : r.kind?.includes("COUPON") ? "Купон" : r.kind?.includes("DIV") ? "Дивиденды" : "Выплата"} · {fx.plain(r.amount == null ? null : Number(r.amount), r.currency ?? "")}</li>)}</ul>
+      <ul tabIndex={0} aria-label="Выплаты по позиции">{receipts.map((r, index) => <li key={index}>{r.day ?? r.month} · {r.kind === "MANUAL" ? "Введённый факт" : r.kind?.includes("TAX") ? "Налог" : r.kind?.includes("COUPON") ? "Купон" : r.kind?.includes("DIV") ? "Дивиденды" : "Выплата"} · {fx.plain(r.amount == null ? null : Number(r.amount), r.currency ?? "")}</li>)}</ul>
     </details>;
   }
   if (value == null) return unavailable;
@@ -121,6 +126,7 @@ export function AssetCategoryCard({category}: {category:BookPortfolio}) {
   const list=useAssetList({value: "gain", label: "По приросту, сначала выше"}), reduced=useReducedMotion();
   const [expanded,setExpanded]=useState<string[]>([]);
   const storageKey="wealth-column-order:"+category.id;
+  const sizing = useTableColumns("wealth-holding-widths:"+category.id, key => defaultWidths[key as Column]);
   const [order,setOrder]=useState(()=>loadOrder(storageKey));
   const modeKey = "wealth-column-percent:" + category.id;
   const [percentColumns, setPercentColumns] = useState(() => loadPercentColumns(modeKey));
@@ -177,7 +183,8 @@ export function AssetCategoryCard({category}: {category:BookPortfolio}) {
     </header>
     {list.controls}
     <DragScrollArea role="region" label={"Прокрутка позиций "+category.title} className="wealth-holdings max-h-[27.5rem] max-w-full overflow-auto rounded-xl border border-slate-800 focus-visible:outline-cyan-400">
-      <table aria-label={"Позиции портфеля "+category.title} className="w-full text-xs tabular-nums sm:text-sm">
+      <table aria-label={"Позиции портфеля "+category.title} className="table-fixed text-xs tabular-nums sm:text-sm" style={{width:order.reduce((sum,c)=>sum+sizing.width(c),0)}}>
+        <colgroup>{order.map(c=><col key={c} style={{width:sizing.width(c)}}/>)}</colgroup>
         <thead className="sticky top-0 z-10 bg-slate-950 text-slate-300"><tr>{order.map(c => {
           const monetary = hasModes(c);
           const percent = monetary && percentColumns.includes(c);
@@ -197,6 +204,7 @@ export function AssetCategoryCard({category}: {category:BookPortfolio}) {
               onClick={e=>{if(monetary && (!suppressClick.current || e.detail===0)) toggleMode(c);suppressClick.current=false;}}>
               {labels[c]}{monetary && <span className="wealth-column-unit" aria-hidden>{unit}</span>}
             </button>
+            {sizing.handle(c,labels[c])}
           </motion.th>;
         })}</tr></thead>
         {groups.map(group=>{
