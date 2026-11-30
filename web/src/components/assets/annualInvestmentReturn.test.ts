@@ -42,6 +42,24 @@ describe("annual XIRR of held investments",()=>{
     expect(annualMoneyWeightedRate([{day:"2026-11-30",amount:200}])).toBeNull();
     expect(annualInvestmentReturn([{id:"manual",title:"Стол",items:[{id:"unknown",valueRub:100,name:"Стол",metric:"",icon:Wallet}],totalRub:100,color:"red"}],{},today).median).toBeNull();
   });
+  it.each([
+    [100, 0, 100], [100, 30, 70], [100, 130, 0], [0, 30, 0], [-100, -30, -70],
+  ])("counts only the outstanding current-month manual plan (%s planned, %s paid)", (plan, fact, outstanding) => {
+    const memory = new Map<string,string>();
+    vi.stubGlobal("localStorage", {getItem:(k:string)=>memory.get(k) ?? null, setItem:(k:string,v:string)=>memory.set(k,v)});
+    const item = {id:"manual", name:"Актив", valueRub:1000, metric:"", icon:Wallet};
+    const portfolio = {id:"p", title:"Портфель", totalRub:1000, color:"red", items:[item]};
+    const row = {granularity:"month" as const, plan:0, fact:1000, growthFact:0, growthPlan:0, contributionPlan:0};
+    saveAssetDetail(item.id, {
+      valueRows:[{...row, period:"Окт 2026", contributionFact:1000}, {...row, period:"Ноя 2026", contributionFact:0}],
+      profitRows:[{period:"Окт 2026", granularity:"month", plan:300, fact:0},
+        {period:"Ноя 2026", granularity:"month", plan, fact}, {period:"Дек 2026", granularity:"month", plan:15, fact:0}],
+    });
+    const result = annualInvestmentReturn([portfolio], {RUB:1}, today);
+    expect([result.covered, result.received, result.expected]).toEqual([1, fact, outstanding + 15]);
+    const growth = 1 + result.median! / 100;
+    expect((1000 + fact + outstanding) / growth**(30/365) + 15 / growth**(61/365)).toBeCloseTo(1000, 7);
+  });
   it("reconciles a manual position and distinguishes confirmed total loss from a missing quote",()=>{
     const memory = new Map<string,string>();
     vi.stubGlobal("localStorage",{getItem:(k:string)=>memory.get(k) ?? null,setItem:(k:string,v:string)=>memory.set(k,v)});

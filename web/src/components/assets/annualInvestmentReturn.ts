@@ -78,20 +78,29 @@ function manualFlows(item: Holding, today: string): PositionFlows | null {
   if (!asOf || asOf.slice(0,4)!==year) return null;
   flows.push({day:asOf,amount:item.valueRub,valuation:true});
   let received = 0, expected = 0;
-  // Monthly manual records have no payment day. A month's fact supersedes plan.
-  for (const r of loadAssetDetail(item.id,"fact")?.profitRows ?? []) {
-    const m=period(r.period);
-    if (r.granularity==="month" && m.startsWith(year+"-") && m<=month && r.fact) {
+  let currentPlan = 0, currentFact = 0;
+  for (const r of detail.profitRows) {
+    const m = period(r.period);
+    if (r.granularity !== "month" || !m.startsWith(year+"-")) continue;
+    if (m <= month && r.fact) {
       received += r.fact;
-      flows.push({day:m===month ? today : lastDay(m),amount:r.fact});
+      flows.push({day:m===month ? today : lastDay(m), amount:r.fact});
+    }
+    if (m === month) {
+      currentPlan += r.plan;
+      currentFact += r.fact;
+    } else if (m > month && r.plan) {
+      expected += r.plan;
+      flows.push({day:lastDay(m), amount:r.plan});
     }
   }
-  for (const r of loadAssetDetail(item.id,"plan")?.profitRows ?? []) {
-    const m=period(r.period);
-    if (r.granularity==="month" && m.startsWith(year+"-") && m>month && r.plan) {
-      expected += r.plan;
-      flows.push({day:lastDay(m),amount:r.plan});
-    }
+  // A monthly plan is the full month's target. Only same-direction receipts
+  // fulfil it, and exceeding the target never creates an offsetting forecast.
+  const sign = Math.sign(currentPlan);
+  const remaining = sign * Math.max(0, Math.abs(currentPlan) - Math.max(0, sign * currentFact));
+  if (remaining) {
+    expected += remaining;
+    flows.push({day:lastDay(month), amount:remaining});
   }
   return {flows,incompleteForecast:false,received,expected,asOf};
 }
