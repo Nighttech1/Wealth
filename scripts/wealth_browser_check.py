@@ -1440,24 +1440,21 @@ def verify(context, width):
         viewport = page.get_by_role("region",name="Прокрутка таблицы бюджета")
         expect(table.locator('tr[data-budget-row^="portfolio:in:vtb:"],tr[data-budget-row^="portfolio:out:vtb:"]')).to_have_count(0)
         if width == 1440:
-            # Move from a non-interactive monthly cell, not a scrollbar or column divider.
-            viewport.evaluate("el=>{el.scrollIntoView({block:'center',behavior:'instant'});el.scrollTop=0;el.scrollLeft=0}")
-            point = viewport.evaluate("""el=>{
-                const r=el.getBoundingClientRect();
-                const x=r.left+el.clientWidth*.75;
-                for (let y=Math.max(r.top+48,90); y<Math.min(r.bottom-8,innerHeight-64); y+=5) {
-                    const hit=document.elementFromPoint(x,y);
-                    if (hit?.closest('td') && el.contains(hit) && !hit.closest('button,a,input,[data-no-drag-scroll]'))
-                        return [x,y];
-                }
-                throw Error('No visible draggable budget cell');
-            }""")
-            x,y=point
-            page.mouse.move(x,y)
+            # Loading the monthly summary above the table can move it between a
+            # coordinate hit-test and pointerdown. Target a real, stable month cell.
+            expect(page.get_by_role("heading", name="БЮДЖЕТ И ПОТОКИ", exact=True)).to_be_visible()
+            viewport.evaluate("el=>{el.scrollTop=0;el.scrollLeft=0}")
+            month_cell = table.locator('tr[data-budget-row="budget:balance"] td').nth(4)
+            month_cell.hover()
+            before = viewport.evaluate("el=>el.scrollLeft")
+            rect = month_cell.bounding_box()
+            x, y = rect["x"] + rect["width"]/2, rect["y"] + rect["height"]/2
+            assert month_cell.evaluate("el=>el.matches(':hover')")
             page.mouse.down()
-            page.mouse.move(x-80,y,steps=8)
+            page.mouse.move(x-80, y, steps=8)
             page.mouse.up()
-            assert viewport.evaluate("el=>el.scrollLeft") >= 70, "Dragging left should reveal later budget months"
+            after = viewport.evaluate("el=>el.scrollLeft")
+            assert after - before >= 70, f"Budget drag moved {after-before}px for an 80px pointer movement"
             # Constrain the fixture even if this sample budget has very few categories.
             assert viewport.evaluate("""el=>{
                 el.style.maxHeight='160px';el.scrollTop=80;
