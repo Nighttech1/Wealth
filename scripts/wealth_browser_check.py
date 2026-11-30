@@ -1411,9 +1411,9 @@ def verify(context, width):
     expect(stamp.locator("svg")).to_be_visible()
     expect(stamp.locator(".sr-only")).to_contain_text("Последняя синхронизация")
     summary = page.locator(".wealth-assets-overview [data-metric]")
-    expect(summary).to_have_count(4)
+    expect(summary).to_have_count(6)
     if width < 640:
-        assert summary.evaluate_all("nodes => new Set(nodes.map(n=>Math.round(n.getBoundingClientRect().top))).size === 1")
+        assert summary.evaluate_all("nodes => new Set(nodes.map(n=>Math.round(n.getBoundingClientRect().top))).size === 2")
     sync_state = page.evaluate("""async () => {const r = await fetch("/api/v1/settings/synchronization");
         if (!r.ok) throw Error("Synchronization unavailable"); return r.json();}""")
     if sync_state["last_success"]:
