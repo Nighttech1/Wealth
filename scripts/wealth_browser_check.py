@@ -18,6 +18,34 @@ SITE = "https://wealth.nighttech.ru"
 LIVE = sys.argv[1] == "live"
 
 
+def verify_sticky_ledger(page, scroller, toolbar):
+    # A short dataset still needs to exercise vertical as well as horizontal scroll.
+    original_height = scroller.evaluate("el => el.style.maxHeight")
+    scroller.evaluate("""el => {
+        el.style.maxHeight = Math.min(175, el.querySelector('table').offsetHeight - 20) + 'px';
+        el.scrollTo(0, 0);
+    }""")
+    toolbar.evaluate("""el => {
+        window.scrollTo({top:0,behavior:'instant'});
+        const header = document.querySelector('header');
+        window.scrollBy(0, el.getBoundingClientRect().top - header.offsetHeight + 8);
+    }""")
+    scroller.evaluate("el => el.scrollTo(80, 40)")
+    assert scroller.evaluate("""el => {
+        const head = el.querySelector('thead'), rect = el.getBoundingClientRect();
+        return el.scrollTop > 0 && el.scrollLeft > 0 &&
+            Math.abs(head.getBoundingClientRect().top - rect.top) < 3 &&
+            Math.abs(head.querySelector('th').getBoundingClientRect().left - rect.left) < 3;
+    }"""), "Column and row headings must stay visible after scrolling on a phone"
+    assert toolbar.evaluate("""el => {
+        const rect = el.getBoundingClientRect(), header = document.querySelector('header');
+        const control = el.querySelector('summary,button'), box = control.getBoundingClientRect();
+        return Math.abs(rect.top-header.getBoundingClientRect().bottom)<2 &&
+            control.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2));
+    }"""), "Table controls must be pinned beneath the navigation and receive taps"
+    scroller.evaluate("(el,height) => {el.style.maxHeight=height;el.scrollTo(0,0)}", original_height)
+
+
 def set_column_mode(table, key, mode):
     header = table.locator(f'thead th[data-column="{key}"]')
     if header.get_attribute("data-mode") != mode:
@@ -146,7 +174,7 @@ def verify_asset_tables(page, width):
                     return label?.getBoundingClientRect().width <= 1 && !!dt.querySelector('svg');
                 }"""), "Screen-reader labels must not occupy visible space"
             boxes = [metric.bounding_box() for metric in metrics.all()]
-            columns = 3 if width == 390 and section == overview_header else 2
+            columns = 3 if section == overview_header else 2
             assert len({round(box["x"]) for box in boxes}) == columns, "Metric grid column count"
             assert metrics.evaluate_all("nodes => nodes.every(n => n.scrollWidth <= n.clientWidth + 1)")
             annual = section.locator('[data-metric="annual"]')
@@ -373,8 +401,8 @@ def verify_asset_tables(page, width):
         expect(eur.locator('[data-column="valueRub"]')).to_have_text("220")
         expect(eur.locator('[data-column="priceGain"]')).to_have_text("—")
 
-        # Portfolio performance and funding remain visible as references outside bank totals.
-        broker.update(amount=128000, budget_cash={"2026-11":{"deposit":20000}}, roi_flows=[{
+        # Only executed payouts and charges appear in the portfolio reference rows.
+        broker.update(amount=67000, budget_cash={"2026-11":{"deposit":20000,"income":1105.31,"expense":99.87}}, roi_flows=[{
             "at":"2026-11-20T10:00:00Z","kind":"deposit","amount":20000,"currency":"rub","ticker":"","instrument_key":None}])
         broker["month_ends"]={"2026-10":{"amount":100000,"positions":[],"observed_at":"2026-10-31T20:00:00Z"}}
         broker["observed_at"]="2026-11-27T12:00:00+03:00"
@@ -385,8 +413,13 @@ def verify_asset_tables(page, width):
         tab.get_by_role("link",name="Бюджет",exact=True).first.click()
         budget=tab.get_by_role("table",name="Бюджет по статьям")
         select_budget_month(tab,"Ноябрь")
-        expect(budget.locator('tr[data-budget-row="portfolio:in:broker:qa-car"] td').nth(1)).to_have_text(re.compile(r"^8\s000$"))
-        expect(budget.locator('tr[data-budget-row="portfolio:out:broker:qa-car"] td').nth(1)).to_have_text(re.compile(r"^20\s000$"))
+        with tab.expect_response(lambda response: response.url.endswith("/tinvest/balances")) as updated:
+            tab.evaluate('window.dispatchEvent(new Event("wealth-synchronization"))')
+        assert updated.value.ok
+        for side, amount in [("in",r"^1\s105,31$"), ("out",r"^99,87$")]:
+            cells = budget.locator(f'tr[data-budget-row="portfolio:{side}:broker:qa-car"] td')
+            expect(cells.nth(1)).to_have_text(re.compile(amount))
+            expect(cells.nth(11)).to_have_text(re.compile(amount))
         for direction, fallback in [("in","inc-unmapped"),("out","exp-unmapped")]:
             lines=budget.locator(f'tr[data-budget-row^="portfolio:{direction}:"]')
             expect(lines.filter(has_text="Резерв QA")).to_have_count(1)
@@ -736,6 +769,54 @@ def select_budget_month(page, month):
         page.get_by_role("button", name=f"Месяц {month}", exact=True).click()
 
 
+def verify_live_portfolio_budget(page, november_year):
+    from collections import defaultdict
+    from decimal import Decimal
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
+    from app.director.tinvest import BUDGET_CASH_TYPES
+
+    # Reconcile settled ruble rows against the independent, paginated broker journal.
+    # FX receipts are tested against their historical rates in the release database.
+    month = f"{november_year}-11"
+    params = {"since":month+"-01", "until":month+"-30", "offset":0}
+    amounts = defaultdict(Decimal)
+    unpriced = set()
+    while True:
+        result = page.request.get(SITE+"/api/v1/director/tinvest/overview",params=params)
+        assert result.ok
+        batch = result.json()
+        accounts = {row["account_id"] for row in batch["accounts"]}
+        for row in batch["items"]:
+            if row["operation_type"] not in BUDGET_CASH_TYPES or row["account_id"] not in accounts:
+                continue
+            if row["amount"] is None:
+                unpriced.update((row["account_id"], side) for side in ("in", "out"))
+                continue
+            amount = Decimal(str(row["amount"]))
+            key = (row["account_id"], "in" if amount >= 0 else "out")
+            if (row["currency"] or "").lower() == "rub":
+                amounts[key] += abs(amount)
+            else:
+                unpriced.add(key)
+        if not batch["has_more"]:
+            break
+        params["offset"] += len(batch["items"])
+    visible = page.request.get(SITE+"/api/v1/director/tinvest/balances")
+    assert visible.ok
+    shown = {row["id"] for row in visible.json()["items"] if row["asset_id"] != "@skip"}
+    checks = []
+    for (account, side), value in amounts.items():
+        if (account, side) in unpriced or "broker:"+account not in shown:
+            continue
+        checks.append([f"portfolio:{side}:broker:{account}", str(value)])
+    page.wait_for_function("""checks => checks.every(([id, raw]) => {
+        const cells = document.querySelector('tr[data-budget-row="'+CSS.escape(id)+'"]')?.cells;
+        const expected = new Intl.NumberFormat('ru-RU',{ maximumFractionDigits:2 }).format(Number(raw));
+        return cells?.[1]?.innerText.trim() === expected && cells?.[11]?.innerText.trim() === expected;
+    })""",arg=checks)
+    print("Ruble portfolio cash totals reconciled with settled broker journal",len(checks))
+
+
 def verify_live_sms_sources(page):
     # An SMS may arrive between the two reads. Refresh once before reporting a mismatch.
     def pages(endpoint):
@@ -1070,7 +1151,8 @@ def verify(context, width):
             page.screenshot(path=f"ui-evidence/linked-settings-{width}.png")
     nav = page.get_by_role("navigation", name="Мобильная навигация" if width < 768 else "Основные разделы", exact=True)
     if not LIVE:
-        # The filter must remain usable when the initial balance response arrives late.
+        # Warm a confirmed balance, then hold its next refresh across navigation.
+        expect(page.get_by_role("region",name="Учёт счетов в активах").get_by_role("status")).to_have_count(0)
         page.evaluate("""() => {
           const request = window.fetch.bind(window);
           const gate = new Promise(resolve => { window.releaseBalances = resolve; });
@@ -1078,6 +1160,7 @@ def verify(context, width):
             if (String(input).endsWith('/tinvest/balances')) await gate;
             return request(input, init);
           };
+          window.dispatchEvent(new Event("wealth-synchronization"));
         }""")
     nav.get_by_role("link",name="Активы",exact=True).click()
     expect(panel).to_have_count(0)
@@ -1088,8 +1171,9 @@ def verify(context, width):
     expect(bank.get_by_role("searchbox")).to_be_visible()
     if not LIVE:
         search = bank.get_by_role("searchbox")
-        expect(bank.get_by_role("status")).to_have_text("Загрузка счетов…")
+        expect(bank.get_by_role("status")).to_have_count(0)
         search.fill("машину")
+        expect(bank.get_by_text("На машину", exact=True).first).to_be_visible()
         page.evaluate("() => window.releaseBalances()")
         expect(bank.get_by_role("status")).to_have_count(0)
         expect(search).to_have_value("машину")
@@ -1217,6 +1301,9 @@ def verify(context, width):
     goals = page.get_by_role("region", name="Финансовые цели", exact=True)
     expect(goals).to_be_visible()
     expect(goals.get_by_role("searchbox", include_hidden=True)).to_have_count(0)
+    expect(dynamics.get_by_text("Как считается ROI", exact=True)).to_have_count(0)
+    filter_toggle = dynamics.locator("summary").filter(has_text="Фильтры").first
+    filter_toggle.click()
     toolbar = dynamics.get_by_role("group", name="Поиск и фильтры динамики")
     expect(toolbar.get_by_role("searchbox")).to_be_visible()
     expect(toolbar.get_by_label("Фильтр по стоимости")).to_be_visible()
@@ -1226,10 +1313,13 @@ def verify(context, width):
     toolbar.get_by_role("searchbox").fill("qa-no-match-87e16ab0")
     expect(table.locator("tbody tr")).to_have_count(0)
     toolbar.get_by_role("searchbox").fill("")
+    filter_toggle.click()
     expect(table.locator("tbody tr").first).to_be_visible()
     legend = dynamics.get_by_role("list", name="Состав распределения")
     expect(legend).to_be_attached()
     assert legend.evaluate("node => node.scrollHeight <= node.clientHeight + 1")
+    if width == 390:
+        verify_sticky_ledger(page, dynamics.get_by_role("region",name="Прокрутка динамики активов"), dynamics.locator(".wealth-dynamics-tools"))
     periods = dynamics.locator("button[data-column-id]")
     expect(periods.first).to_have_css("text-align", "center")
     periods.first.click()
@@ -1397,6 +1487,31 @@ def verify(context, width):
         expect(card_value).to_have_text(displayed + " ₽")
     print("Monthly SMS history and displayed budget categories reconciled", width)
     if not LIVE:
+        # The last verified figures remain visible on both tabs during a slow refresh.
+        balance = page.locator('tr[data-budget-row="budget:balance"] td').nth(1)
+        confirmed_balance = balance.inner_text()
+        nav.get_by_role("link",name="Активы",exact=True).click()
+        confirmed_assets = page.get_by_test_id("portfolio-total").inner_text()
+        page.evaluate("""() => {
+            const original = window.fetch;
+            const gate = new Promise(resolve => window.resumeDashboardRead = resolve);
+            window.fetch = async (...args) => {
+                const path = String(args[0]);
+                if (path.includes("tinvest/balances") || path.includes("sms/budget-fact")) await gate;
+                return original(...args);
+            };
+            window.dispatchEvent(new Event("wealth-synchronization"));
+        }""")
+        try:
+            nav.get_by_role("link",name="Бюджет",exact=True).click()
+            expect(balance).to_have_text(confirmed_balance)
+            nav.get_by_role("link",name="Активы",exact=True).click()
+            expect(page.get_by_test_id("portfolio-total")).to_have_text(confirmed_assets)
+            nav.get_by_role("link",name="Бюджет",exact=True).click()
+            expect(balance).to_have_text(confirmed_balance)
+        finally:
+            page.evaluate("window.resumeDashboardRead()")
+        print("Confirmed figures survived budget/assets navigation during a delayed refresh", width)
         # Keep the summary space and viewport while the next month's data is in flight.
         select_budget_month(page, "Ноябрь")
         header = page.locator("header").filter(has=page.get_by_role("heading", name="БЮДЖЕТ И ПОТОКИ"))
@@ -1431,6 +1546,8 @@ def verify(context, width):
         nav.get_by_role("link",name="Бюджет",exact=True).click()
     select_budget_month(page, "Ноябрь")
     expect(page.get_by_role("button",name="Месяц Ноябрь",exact=True)).to_have_attribute("aria-pressed","true")
+    if LIVE:
+        verify_live_portfolio_budget(page, year - (month_number == 1))
     if not LIVE and "month=2026-11" in paid.value.url:
         table = page.get_by_role("table",name="Бюджет по статьям")
         expect(table.locator('th[scope="col"]').filter(has_text="Факт за месяц")).to_contain_text("Ноябрь")
@@ -1562,8 +1679,7 @@ def verify(context, width):
     expect(stamp.locator(".sr-only")).to_contain_text("Последняя синхронизация")
     summary = page.locator(".wealth-assets-overview [data-metric]")
     expect(summary).to_have_count(6)
-    if width < 640:
-        assert summary.evaluate_all("nodes => new Set(nodes.map(n=>Math.round(n.getBoundingClientRect().top))).size === 2")
+    assert summary.evaluate_all("nodes => new Set(nodes.map(n=>Math.round(n.getBoundingClientRect().top))).size === 2")
     sync_state = page.evaluate("""async () => {const r = await fetch("/api/v1/settings/synchronization");
         if (!r.ok) throw Error("Synchronization unavailable"); return r.json();}""")
     if sync_state["last_success"]:
@@ -1615,6 +1731,9 @@ def verify(context, width):
                 const pinned=el.scrollTop>0 && Math.abs(top-el.getBoundingClientRect().top)<3;
                 el.style.maxHeight='';el.scrollTop=0;el.scrollLeft=0;return pinned;
             }"""), "Budget header should remain visible while scrolling"
+        if width == 390:
+            verify_sticky_ledger(page, viewport, page.locator(".budget-toolbar"))
+            expect(page.get_by_role("button",name="План по месяцам",exact=True)).to_be_in_viewport()
         section = table.locator('[data-budget-row="expenses"]')
         original = section.get_by_title("Двойной клик — переименовать").inner_text()
         section.get_by_text(original,exact=True).dblclick()
@@ -1790,6 +1909,50 @@ def verify(context, width):
         expect(target.get_by_role("spinbutton")).to_have_count(0)
         page.get_by_role("button",name="Факт по операциям",exact=True).click()
         print("Director budget monthly plan, fact and retry verified")
+    if not LIVE:
+        # This scenario writes only to the disposable pre-deployment database.
+        nav.get_by_role("link",name="Бюджет",exact=True).click()
+        plan_mode = page.get_by_role("button",name="План по месяцам",exact=True)
+        fact_mode = page.get_by_role("button",name="Факт по операциям",exact=True)
+        select_budget_month(page, "Февраль")
+        table = page.get_by_role("table",name="Бюджет по статьям")
+        cell = table.locator('tr[data-budget-row="food"] td').nth(2)
+        original_fact = cell.inner_text()
+        plan_mode.click()
+        cell.get_by_role("button").click()
+        editor = cell.get_by_role("textbox")
+        with page.expect_response(lambda r:r.request.method=="PUT" and r.url.endswith("/budget-plan")) as autosave:
+            editor.fill("1678,39")
+        assert autosave.value.ok
+        month = autosave.value.json()["month"]
+        def confirmed_plan():
+            result = page.request.get(SITE+"/api/v1/director/period-values")
+            assert result.ok
+            return next(item for item in result.json()["items"] if item["scope"]=="budget"
+                        and item["metric"]=="plan" and item["target"]=="food" and item["month"]==month)
+        assert confirmed_plan()["amount"] == 1678.39
+        with page.expect_response(lambda r:r.url.endswith("/period-values")):
+            page.evaluate("window.dispatchEvent(new Event('focus'))")
+        expect(editor).to_have_value("1678,39")
+        editor.fill("2689,47")
+        with page.expect_response(lambda r:r.request.method=="PUT" and r.url.endswith("/budget-plan")) as leaving:
+            nav.get_by_role("link",name="Активы",exact=True).click()
+        assert leaving.value.ok and confirmed_plan()["amount"] == 2689.47
+        nav.get_by_role("link",name="Бюджет",exact=True).click()
+        plan_mode.click()
+        expect(cell.get_by_role("button")).to_have_text(re.compile(r"2\s?689,47"))
+        page.reload(wait_until="domcontentloaded")
+        plan_mode.click()
+        expect(cell.get_by_role("button")).to_have_text(re.compile(r"2\s?689,47"))
+        cell.get_by_role("button").click()
+        with page.expect_response(lambda r:r.request.method=="PUT" and r.url.endswith("/budget-plan")) as cleared:
+            editor.fill("")
+            editor.press("Enter")
+        assert cleared.value.ok and confirmed_plan()["cleared"]
+        expect(cell.get_by_role("button")).to_have_text("—")
+        fact_mode.click()
+        expect(cell).to_have_text(original_fact)
+        print("Plan autosave, tab switch, reload, explicit clear and read-only actual verified",width)
     print(("Live" if LIVE else "Preview"),width,"dashboard, SMS history and pairing controls passed")
 
 

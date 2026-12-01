@@ -92,6 +92,18 @@ PAYOUT_TYPES = ("OPERATION_TYPE_COUPON", "OPERATION_TYPE_DIVIDEND",
                 "OPERATION_TYPE_TAX_CORRECTION_COUPON")
 
 
+# Executed cash income and charges only. Security trades, redemptions and
+# account transfers move capital and do not belong to these budget rows.
+BUDGET_CASH_TYPES = set(PAYOUT_TYPES) | {"OPERATION_TYPE_" + kind for kind in (
+    "DIVIDEND_TRANSFER", "ACCRUING_VARMARGIN", "WRITING_OFF_VARMARGIN",
+    "BROKER_FEE", "SERVICE_FEE", "MARGIN_FEE", "SUCCESS_FEE", "TRACK_MFEE",
+    "TRACK_PFEE", "CASH_FEE", "OUT_FEE", "OUTPUT_PENALTY", "OVER_COM", "ADVICE_FEE",
+    "OUT_STAMP_DUTY", "TAX", "TAX_PROGRESSIVE", "BENEFIT_TAX", "BENEFIT_TAX_PROGRESSIVE",
+    "TAX_CORRECTION", "TAX_CORRECTION_PROGRESSIVE", "TAX_REPO", "TAX_REPO_PROGRESSIVE",
+    "TAX_REPO_HOLD", "TAX_REPO_HOLD_PROGRESSIVE", "TAX_REPO_REFUND", "TAX_REPO_REFUND_PROGRESSIVE",
+)}
+
+
 # Account cash movements are external to portfolio performance. Trades and payouts
 # cross the boundary of a single security but stay inside the brokerage account.
 ROI_FLOW_KINDS = {
@@ -661,26 +673,33 @@ def balances():
                     kind = "deposit" if row["amount"] > 0 else "withdrawal"
                 row["kind"] = kind
                 source["roi_flows"].append(row)
-        # Budget funding crosses the brokerage boundary. Trades, including cash
-        # transfers between brokerage accounts, never reach the personal budget.
-        external_types = [kind for kind, flow in ROI_FLOW_KINDS.items() if flow in ("deposit", "withdrawal")]
+        # Keep the legacy funding fields separate from receipts and deductions.
+        funding_types = {kind: flow for kind, flow in ROI_FLOW_KINDS.items() if flow in ("deposit", "withdrawal")}
         cash = cur.execute("""SELECT 'broker:'||m.account_id AS id,
                 to_char(m.occurred_at AT TIME ZONE 'Europe/Moscow','YYYY-MM') AS month,
-                m.operation_type, CASE WHEN count(*)=count(amount_rub) THEN sum(abs(amount_rub)) END AS total
+                m.operation_type, m.amount >= 0 AS incoming,
+                CASE WHEN count(*)=count(amount_rub) THEN sum(abs(amount_rub)) END AS total
             FROM (SELECT m.*, CASE WHEN lower(m.currency)='rub' THEN m.amount
                       ELSE m.amount*(fx.rates->>upper(m.currency))::numeric END AS amount_rub
                   FROM tinvest_movements m LEFT JOIN wealth_historical_fx fx
                     ON fx.requested_day=(m.occurred_at AT TIME ZONE 'Europe/Moscow')::date
                   WHERE m.user_id=%s AND m.occurred_at<=now() AND m.operation_type=ANY(%s)) m
-            GROUP BY id,month,m.operation_type""", (owner,external_types))
+            GROUP BY id,month,m.operation_type,incoming""", (owner, sorted(BUDGET_CASH_TYPES | funding_types.keys())))
         for row in cash:
             source = by_id.get(row["id"])
             if source is None:
                 continue
             month = source.setdefault("budget_cash", {}).setdefault(row["month"], {})
-            key = ROI_FLOW_KINDS[row["operation_type"]]
-            previous = month.get(key, 0)
-            month[key] = previous + row["total"] if previous is not None and row["total"] is not None else None
+            funding = funding_types.get(row["operation_type"])
+            if funding:
+                keys = [funding]
+            elif row["incoming"] is None:
+                keys = ["income", "expense"]
+            else:
+                keys = ["income" if row["incoming"] else "expense"]
+            for key in keys:
+                previous = month.get(key, 0)
+                month[key] = previous + row["total"] if previous is not None and row["total"] is not None else None
         payouts = cur.execute("""SELECT 'broker:'||account_id AS id,
               to_char(occurred_at AT TIME ZONE 'Europe/Moscow','YYYY-MM') AS month,
               instrument_key,ticker,lower(currency) AS currency,amount,

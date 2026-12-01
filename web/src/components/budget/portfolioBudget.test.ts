@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { saveAssetDetail } from "../../utils/assetDetailStore";
 import { portfolioBook } from "../assets/portfolioBook";
 import type { Balance } from "../assets/BankBalances";
 import { portfolioBudgetLines, withPortfolioLines } from "./portfolioBudget";
@@ -12,23 +13,35 @@ function lines(source:Balance, year=2026) {
   return portfolioBudgetLines(portfolioBook([],new Map(),[source]),year,"2026-11");
 }
 describe("portfolio cash in the personal budget",() => {
-  it("counts monthly profit whether it stays invested or is withdrawn, and funding only once",() => {
-    const source:Balance={...account, budget_cash:{"2026-11":{deposit:20000,withdrawal:20000}},
-      roi_flows:[["deposit",20000],["buy",-20000],["sell",28000],["withdrawal",-20000]].map(([kind,amount])=>({
-        kind:kind as "deposit"|"buy"|"sell"|"withdrawal",at:"2026-11-20T20:00:00Z",amount,currency:"rub",ticker:"",instrument_key:null}))};
-    const [inc,exp]=lines(source);
-    expect([inc.months[nov],exp.months[nov]]).toEqual([8000,20000]);
-    // Retaining the 20,000 withdrawal in the account raises its ending value by 20,000.
-    const retained={...source,amount:128000,roi_flows:source.roi_flows!.filter(f=>f.kind!=="withdrawal"),
-      budget_cash:{"2026-11":{deposit:20000}}};
-    expect(lines(retained)[0].months[nov]).toBe(8000);
-    expect(lines({...retained,amount:117000})[0].months[nov]).toBe(-3000);
-    expect(lines({...source,budget_cash:{"2026-11":{deposit:null}}})[1].months[nov]).toBeNull();
+  it("reports cash credited and charged, irrespective of funding, trades and changes in market value",() => {
+    const cash = {"2026-10": {income:20}, "2026-11": {deposit:20000, withdrawal:1500, income:95.91, expense:27.32}};
+    for (const amount of [70000,128000]) {
+      const [income,expense] = lines({...account, amount, budget_cash:cash});
+      expect([income.months[nov], expense.months[nov]]).toEqual([95.91, 27.32]);
+      expect(income.months[nov-1]).toBe(20);
+    }
+    expect(lines({...account,budget_cash:{"2026-11":{deposit:5000}}}).map(r=>r.months[nov])).toEqual([0,0]);
+    expect(lines({...account,budget_cash:{"2026-11":{expense:null}}})[1].months[nov]).toBeNull();
+  });
+  it("uses only manually entered payments and charges for owner portfolios", () => {
+    const store = new Map<string,string>();
+    vi.stubGlobal("localStorage", {getItem:(k:string)=>store.get(k) ?? null, setItem:(k:string,v:string)=>store.set(k,v)});
+    try {
+      for (const [id, fact] of [["manual-income", 58.22], ["manual-cost", -7.94]] as const) {
+        saveAssetDetail(id, {valueRows:[{period:"Ноя 2026",granularity:"month",plan:100,fact:100,
+          growthPlan:0,growthFact:-1600,contributionPlan:0,contributionFact:5000}],
+          profitRows:[{period:"Ноя 2026",granularity:"month",plan:900,fact}]});
+      }
+      const base=portfolioBook([],new Map(),[account])[0]!;
+      const portfolio={...base,source:undefined,items:["manual-income","manual-cost"].map(id=>({...base.items[0]!,id}))};
+      expect(portfolioBudgetLines([portfolio],2026,"2026-11").map(r=>r.months[nov])).toEqual([58.22,7.94]);
+    } finally { vi.unstubAllGlobals(); }
   });
   it("places both rows before their fallback and does not count future months",() => {
     const template=(id:string,kind:"section"|"line"):BudgetTableRow=>({id,label:id,kind,indent:kind==="section"?0:1,months:Array(12).fill(null)});
     const base=[template("income","section"),template("inc-unmapped","line"),template("expenses","section"),template("exp-unmapped","line")];
-    const result=withPortfolioLines(base,lines(account));
+    const result=withPortfolioLines(base,lines({...account,budget_cash:{"2026-11":{income:101,expense:45}}}));
+    expect(result.filter(r=>r.kind==="section").map(r=>r.months[nov])).toEqual([null,null,null]);
     expect(result.map(r=>r.id)).toEqual(["income","portfolio:in:broker:a","inc-unmapped","expenses","portfolio:out:broker:a","exp-unmapped","budget:balance"]);
     expect(result[1].months[10]).toBeNull();
     expect(base).toHaveLength(4);

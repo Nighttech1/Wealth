@@ -52,9 +52,9 @@ function WealthSmsDownload() {
     <section id="wealth-sms" aria-labelledby="wealth-sms-title" className="glass-card mt-4 p-5 md:p-6">
       <h2 id="wealth-sms-title" className="text-xl font-semibold text-white">Wealth SMS для Android</h2>
       <p className="mt-2 text-sm text-slate-300">
-        Чтобы добавить магазины и имена из SMS ВТБ и Т-Банка, установи обновление поверх приложения
-        и нажми «Проверить доставку» на телефоне. Привязка сохранится.
-        Для сообщений до даты привязки нажми «Проверить SMS за период».
+        Установи обновление поверх Wealth SMS, чтобы сохранить привязку телефона.
+        В версии 0.12 кнопки «Сегодня» и «Период» закреплены под отчётом.
+        Проверка доставки и выбор отдельной даты доступны в меню «Ещё».
       </p>
       <a href="/downloads/wealth-sms.apk" download="wealth-sms.apk"
         className="mt-4 inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-cyan-400 px-5 py-3 font-semibold text-slate-950 hover:bg-cyan-300 focus-visible:outline focus-visible:outline-offset-2 focus-visible:outline-cyan-300">

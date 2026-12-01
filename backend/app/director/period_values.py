@@ -5,6 +5,7 @@ from datetime import date
 from decimal import Decimal
 
 from fastapi import HTTPException
+from pydantic import BaseModel, Field
 
 from app.budget_categories_catalog import owner_budget_categories
 from app.db import db_connection
@@ -78,7 +79,7 @@ def command(owner, event_id, text):
             ON CONFLICT DO NOTHING RETURNING event_id""", (owner,event_id,text)).fetchone()
         if saved:
             conn.execute("""INSERT INTO director_period_values (user_id,scope,target,month,metric,amount) VALUES (%s,%s,%s,%s,%s,%s)
-                ON CONFLICT (user_id,scope,target,month,metric) DO UPDATE SET amount=EXCLUDED.amount, confirmed_at=clock_timestamp()""",
+                ON CONFLICT (user_id,scope,target,month,metric) DO UPDATE SET amount=EXCLUDED.amount, cleared=false, confirmed_at=clock_timestamp()""",
                 (owner,scope,target,date.fromisoformat(period+"-01"),metric,value))
         elif conn.execute("SELECT command FROM director_value_receipts WHERE user_id=%s AND event_id=%s",
                           (owner,event_id)).fetchone()[0] != text:
@@ -86,8 +87,46 @@ def command(owner, event_id, text):
         return {"reply": f"{'Сохранено' if saved else 'Уже принято ранее'} · {choices[scope][target]} · {period} · {field} {value} ₽"}
 
 
+class BudgetPlanEdit(BaseModel):
+    target: str = Field(min_length=1, max_length=100)
+    month: str = Field(pattern=r"^20\d{2}-(0[1-9]|1[0-2])$")
+    amount: Decimal | None = Field(ge=0, max_digits=14, decimal_places=2)
+    previous: Decimal | None = Field(ge=0, max_digits=14, decimal_places=2)
+
+
+def save_budget_plan(owner, edit: BudgetPlanEdit):
+    period = date.fromisoformat(edit.month + "-01")
+    with db_connection() as conn:
+        # Director edits and category deletion take this same transaction lock.
+        lock_classification(conn, owner)
+        categories = owner_budget_categories(conn, owner)
+        if edit.target not in categories:
+            if conn.execute("SELECT 1 FROM deleted_budget_categories WHERE user_id=%s AND line_id=%s",
+                            (owner, edit.target)).fetchone():
+                raise HTTPException(409, "Статья удалена.")
+            state = conn.execute("SELECT state FROM user_app_state WHERE user_id=%s", (owner,)).fetchone()
+            budget = json.loads(state[0]["keys"].get("finance-budget-store", "{}")) if state else {}
+            year = str(period.year - (period.month == 1))
+            if not any(r.get("id") == edit.target and r.get("kind") == "line"
+                       for r in budget.get("rowsByYear", {}).get(year, [])):
+                raise HTTPException(422, "Статья бюджета не найдена.")
+        key = (owner, edit.target, period)
+        prior = conn.execute("""SELECT amount, cleared FROM director_period_values
+            WHERE user_id=%s AND scope='budget' AND target=%s AND month=%s AND metric='plan'""", key).fetchone()
+        current = prior[0] if prior and not prior[1] else None
+        if current != edit.previous and current != edit.amount:
+            raise HTTPException(409, "План в этой ячейке изменился на другом устройстве.")
+        conn.execute("""INSERT INTO director_period_values(user_id,scope,target,month,metric,amount,cleared)
+            VALUES (%s,'budget',%s,%s,'plan',%s,%s)
+            ON CONFLICT (user_id,scope,target,month,metric) DO UPDATE SET amount=excluded.amount,
+                cleared=excluded.cleared, confirmed_at=clock_timestamp()""",
+            (*key, edit.amount or 0, edit.amount is None))
+        return dict(scope="budget", target=edit.target, month=edit.month, metric="plan",
+                    amount=float(edit.amount or 0), cleared=edit.amount is None)
+
+
 def list_values(owner):
     with db_connection() as conn:
-        rows = conn.execute("""SELECT scope,target,to_char(month,'YYYY-MM'),metric,amount
+        rows = conn.execute("""SELECT scope,target,to_char(month,'YYYY-MM'),metric,amount,cleared
             FROM director_period_values WHERE user_id=%s ORDER BY scope,target,month,metric""", (owner,)).fetchall()
-    return {"items": [dict(scope=s,target=t,month=m,metric=f,amount=float(v)) for s,t,m,f,v in rows]}
+    return {"items": [dict(scope=s,target=t,month=m,metric=f,amount=float(v)) | ({"cleared": True} if cleared else {}) for s,t,m,f,v,cleared in rows]}

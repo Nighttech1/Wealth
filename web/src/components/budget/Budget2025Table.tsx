@@ -14,6 +14,7 @@ import { ensurePlanSnapshot } from "../../utils/budgetPlanSnapshots";
 import { findLastDescendantIndex, rowCanHaveSubLines } from "../../utils/budgetRowOps";
 import { BALANCE_ROW_ID } from "../../utils/budgetRollups";
 import { DragScrollArea } from "../ui/DragScrollArea";
+import { BudgetPlanCell } from "./BudgetPlanCell";
 import { EditableBudgetLabel } from "./EditableBudgetLabel";
 import { PlanFactDonut } from "./PlanFactDonut";
 import { YearStepper } from "../ui/YearStepper";
@@ -68,10 +69,9 @@ export function Budget2025Table({rows, actualRows, fact}:{rows:BudgetTableRow[];
   const isCurrentFiscalYear = currentCtx !== null && currentCtx.fiscalYear === selectedYear;
 
   const monthKey=budgetMonthKey(selectedYear,selectedMonthIndex);
-  const hasDirectorPlan = useDirectorValues().some(v=>v.scope==="budget" && v.metric==="plan" && v.month===monthKey);
   const monthDonuts = useMemo(
-    () => buildBudgetMonthDonutDataForContext(selectedYear, selectedMonthIndex, planRows, hasDirectorPlan),
-    [selectedYear, selectedMonthIndex, planRows, hasDirectorPlan],
+    () => buildBudgetMonthDonutDataForContext(selectedYear, selectedMonthIndex, planRows, true),
+    [selectedYear, selectedMonthIndex, planRows],
   );
   const [view,setView] = useState<"fact"|"plan">("fact");
   const plan = useMemo(()=>new Map(planRows.map(row=>[row.id,row])),[planRows]);
@@ -118,48 +118,43 @@ export function Budget2025Table({rows, actualRows, fact}:{rows:BudgetTableRow[];
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <div role="group" aria-label="Значения по месяцам" className="inline-flex gap-1 rounded-lg border border-slate-700 p-1">
-          {(["fact","plan"] as const).map(value=><button type="button" key={value} aria-pressed={view===value}
-            className="rounded px-3 py-1.5 text-sm aria-pressed:bg-slate-700" onClick={()=>setView(value)}>
-            {value==="fact"?"Факт по операциям":"План по месяцам"}</button>)}
-        </div>
-        <span className="text-xs text-slate-400">Портфели показаны справочно. Итоги факта включают только операции бюджета.</span>
-      </div>
       {confirmations.length>0 && <details className="text-sm text-slate-400"><summary>Ручная сверка · {BUDGET_MONTHS[selectedMonthIndex]}</summary>
         {confirmations.map(v=><div key={v.target}>{catalog.find(c=>c.id===v.target)?.title ?? v.target} · {formatCell(v.amount)} ₽</div>)}
       </details>}
-      <div className="budget-toolbar flex flex-wrap items-end justify-between gap-3">
-        <p className="hidden text-xs text-slate-500 lg:block">
-          Выбери строку для добавления или удаления. Двойной клик по названию — переименовать. Суммы в рублях.
-        </p>
-        <label className="flex items-center gap-2 text-sm text-slate-300 lg:hidden">Месяц бюджета
-          <select value={selectedMonthIndex} onChange={event => handleMonthClick(Number(event.target.value))} className="rounded-lg border border-slate-700 bg-slate-950 p-2">
-            {BUDGET_MONTHS.map((month, index) => <option key={month} value={index}>{month}</option>)}
-          </select>
-        </label>
-        <div className="ml-auto flex items-center gap-2" role="group" aria-label="Управление таблицей бюджета">
-          <button type="button" title={addLabel} aria-label={addLabel} disabled={!canAdd || saving || !!catalogStatus}
-            className="rounded-lg border border-slate-700 p-2 text-cyan-300 disabled:opacity-30"
-            onClick={() => {
-              if (!selected) return;
-              setParent(selected.id); setDeleting(null); setTitle(""); setError("");
-              setCollapsed(prev => { const next=new Set(prev); next.delete(selected.id); return next; });
-            }}><Plus size={18}/></button>
-          <button type="button" title="Удалить категорию" aria-label="Удалить выбранную категорию" disabled={!canDelete || saving || !!catalogStatus}
-            className="rounded-lg border border-slate-700 p-2 text-rose-300 disabled:opacity-30"
-            onClick={() => { setParent(null); setDeleting(selectedId); setError(""); }}><Trash2 size={18}/></button>
-        <YearStepper
-          year={selectedYear}
-          onYearChange={handleYearChange}
-          minYear={minBudgetYear}
-          maxYear={maxBudgetYear}
-        />
-        </div>
-      </div>
-
       <div className="grid gap-6 lg:grid-cols-12">
-        <DragScrollArea axis="x" role="region" label="Прокрутка таблицы бюджета" className="relative isolate max-h-[72dvh] min-w-0 self-start lg:col-span-8">
+        <div className="min-w-0 lg:col-span-8">
+        <div className="budget-toolbar">
+          <div role="group" aria-label="Значения по месяцам" className="wealth-budget-mode">
+            {(["fact","plan"] as const).map(value=><button type="button" key={value} aria-pressed={view===value}
+              className="rounded-md px-3 py-1.5 text-sm" onClick={()=>setView(value)}>
+              {value==="fact"?"Факт по операциям":"План по месяцам"}</button>)}
+          </div>
+
+          <label className="budget-month-picker lg:hidden"><span className="sr-only">Месяц бюджета</span>
+            <select value={selectedMonthIndex} onChange={event => handleMonthClick(Number(event.target.value))} className="rounded-lg border border-slate-700 bg-slate-950 p-2">
+              {BUDGET_MONTHS.map((month, index) => <option key={month} value={index}>{month}</option>)}
+            </select>
+          </label>
+          <div className="ml-auto flex items-center gap-2" role="group" aria-label="Управление таблицей бюджета">
+            <button type="button" title={addLabel} aria-label={addLabel} disabled={!canAdd || saving || !!catalogStatus}
+              className="rounded-lg border border-slate-700 p-2 text-cyan-300 disabled:opacity-30"
+              onClick={() => {
+                if (!selected) return;
+                setParent(selected.id); setDeleting(null); setTitle(""); setError("");
+                setCollapsed(prev => { const next=new Set(prev); next.delete(selected.id); return next; });
+              }}><Plus size={18}/></button>
+            <button type="button" title="Удалить категорию" aria-label="Удалить выбранную категорию" disabled={!canDelete || saving || !!catalogStatus}
+              className="rounded-lg border border-slate-700 p-2 text-rose-300 disabled:opacity-30"
+              onClick={() => { setParent(null); setDeleting(selectedId); setError(""); }}><Trash2 size={18}/></button>
+          <YearStepper
+            year={selectedYear}
+            onYearChange={handleYearChange}
+            minYear={minBudgetYear}
+            maxYear={maxBudgetYear}
+          />
+          </div>
+        </div>
+        <DragScrollArea axis="x" role="region" label="Прокрутка таблицы бюджета" className="budget-scroll relative isolate max-h-[72dvh] min-w-0">
           <table role="table" aria-label="Бюджет по статьям" className="budget-grid table-fixed border-collapse whitespace-nowrap text-center text-sm"
             style={{width:keys.reduce((sum,k) => sum+columns.width(k),0)}}>
             <colgroup>{keys.map(key => <col key={key} style={{width:columns.width(key)}}/>)}</colgroup>
@@ -169,7 +164,7 @@ export function Budget2025Table({rows, actualRows, fact}:{rows:BudgetTableRow[];
                   Статья{columns.handle("Статья")}
                 </th>
                 {<th scope="col" aria-label={`${factTitle} · ${BUDGET_MONTHS[selectedMonthIndex]}`} className="relative px-2 text-center text-xs text-cyan-200">
-                  {factTitle} · {BUDGET_MONTHS[selectedMonthIndex]}{columns.handle("Факт")}
+                  <span className="block whitespace-normal py-1">{factTitle} · {BUDGET_MONTHS[selectedMonthIndex]}</span>{columns.handle("Факт")}
                 </th>}
                 {BUDGET_MONTHS.map((month, index) => {
                   const isCurrent =
@@ -249,7 +244,7 @@ export function Budget2025Table({rows, actualRows, fact}:{rows:BudgetTableRow[];
                           <span className="inline-block w-4" />
                         )}
 
-                        {row.id.startsWith("portfolio:") ? <span className={labelClassName} title={row.id.startsWith("portfolio:in:") ? "Прибыль за месяц с учётом изменения стоимости. Пополнения и выводы исключены." : "Пополнения портфеля за месяц, ₽"}>{row.label} <small>· справочно</small></span> : <EditableBudgetLabel
+                        {row.id.startsWith("portfolio:") ? <span className={labelClassName} title={row.id.startsWith("portfolio:in:") ? "Полученные выплаты и возвраты по портфелю за месяц." : "Фактически списанные налоги, комиссии и другие удержания за месяц."}>{row.label} <small>· справочно</small></span> : <EditableBudgetLabel
                           row={row}
                           className={labelClassName}
                           onRename={async (id, label) => {
@@ -271,7 +266,12 @@ export function Budget2025Table({rows, actualRows, fact}:{rows:BudgetTableRow[];
                         key={monthIndex}
                         className="px-2 py-1 text-center font-mono tabular-nums text-slate-300"
                       >
-                        {formatCell(value)}
+                        {view === "plan" && row.id.startsWith("portfolio:") ? "—" :
+                          view === "plan" && row.kind === "line" ? <BudgetPlanCell
+                            key={selectedYear} target={row.id.startsWith("plan-") ? row.id.slice(5) : row.id}
+                            month={budgetMonthKey(selectedYear,monthIndex)}
+                            label={`План · ${row.label} · ${BUDGET_MONTHS[monthIndex]}`}
+                            value={value} formatted={formatCell(value)} /> : formatCell(value)}
                       </td>
                     ))}
                   </tr>
@@ -333,6 +333,8 @@ export function Budget2025Table({rows, actualRows, fact}:{rows:BudgetTableRow[];
             </tbody>
           </table>
         </DragScrollArea>
+        <p className="mt-2 text-xs text-slate-400">Портфели показаны справочно. Итоги факта включают только операции бюджета.</p>
+        </div>
 
         <div className="flex flex-col gap-4 lg:col-span-4">
           <PlanFactDonut

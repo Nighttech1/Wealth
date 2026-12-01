@@ -1,3 +1,4 @@
+import { SlidersHorizontal } from "lucide-react";
 import { useValuation } from "../../context/ValuationContext";
 import { useDirectorValues } from "../../services/directorValues";
 import {
@@ -249,20 +250,28 @@ export function AssetDynamicsTable({
     const grid:Map<string,Map<string,BrokerMetrics>> = buildDynamicsExtrasGrid(portfolioTree ? categories.filter(p => !p.source) : categories,periods,rows);
     if (!portfolioTree) return grid;
     for (const p of categories) {
+      const source = p.source;
+      if (source) {
+        grid.set("cat-"+p.id,new Map(periods.map(col=>[col.id,brokerMetrics(source,p.items,col,true)])));
+      }
+      if (!expandedCategories.has(p.id)) continue;
+
       const groups = new Map<string,typeof p.items>();
-      for (const i of p.items) {
-        const k=i.assetKind ?? "Вид не определён";
-        groups.set(k,[...(groups.get(k)??[]),i]);
+      for (const item of p.items) {
+        const kind = item.assetKind ?? "Вид не определён";
+        const group = groups.get(kind);
+        if (group) group.push(item); else groups.set(kind,[item]);
       }
-      for (const k of p.allocationTotals?.keys()??[]) if (!groups.has(k)) groups.set(k,[]);
-      for (const [kind,items] of groups) {
-        grid.set(JSON.stringify([p.id,kind]),new Map(periods.map(col=>[col.id,p.source
-          ? brokerMetrics(p.source,items,col) : aggregateDynamicsExtras(items,col)])));
+      for (const kind of p.allocationTotals?.keys() ?? []) if (!groups.has(kind)) groups.set(kind,[]);
+      for (const [kind, items] of groups) {
+        const groupId = JSON.stringify([p.id, kind]);
+        grid.set(groupId, new Map(periods.map(col => [col.id, source
+          ? brokerMetrics(source,items,col) : aggregateDynamicsExtras(items,col)])));
+        if (!source || !expandedCategories.has(groupId)) continue;
+        for (const item of items) {
+          grid.set(item.id, new Map(periods.map(col => [col.id, brokerMetrics(source,[item],col)])));
+        }
       }
-      const source=p.source;
-      if (!source) continue;
-      grid.set("cat-"+p.id,new Map(periods.map(col=>[col.id,brokerMetrics(source,p.items,col,true)])));
-      for (const i of p.items) grid.set(i.id,new Map(periods.map(col=>[col.id,brokerMetrics(source,[i],col)])));
     }
     const totals = new Map<string,BrokerMetrics>();
     for (const col of periods) {
@@ -281,10 +290,10 @@ export function AssetDynamicsTable({
     }
     grid.set("total",totals);
     return grid;
-  }, [categories, columns, rows, director, portfolioTree]);
+  }, [categories, columns, rows, director, portfolioTree, expandedCategories]);
 
   const sizing = useTableColumns("wealth-dynamics-widths", key => {
-    if (key === "asset") return 200;
+    if (key === "asset") return window.matchMedia("(max-width: 639px)").matches ? 138 : 200;
     if (key === "note") return 180;
     if (key === "annual-roi") return 128;
     return key.endsWith(":value") ? 128 : 108;
@@ -348,26 +357,15 @@ export function AssetDynamicsTable({
 
   return (
     <section ref={sectionRef} className="glass-card min-w-0 p-4 md:p-7" aria-label="Динамика активов">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2 className="text-2xl font-semibold tracking-tight text-white">
-            Динамика активов
-          </h2>
-          <p className="mt-1 text-xs text-slate-500">
-            Результат за период включает изменение стоимости и фактические выплаты с учётом операций. Суммы в {fx.currency}. Нажми на ROI, чтобы увидеть результат и базу в рублях.
-          </p>
-          <details className="mt-2 max-w-2xl text-xs text-slate-400"><summary className="cursor-pointer text-cyan-300">Как считается ROI</summary>
-            <p className="mt-2">Для счёта результат равен конечной стоимости минус начальная стоимость и пополнения плюс выводы.
-              Для бумаги из изменения стоимости вычитаются покупки, прибавляются продажи и фактические выплаты с учётом комиссий и удержаний.
-              ROI равен результату, делённому на начальную стоимость плюс вложения за период, умноженному на 100%.
-              Например, при базе 10 000 ₽ и результате −500 ₽ ROI составляет −5%. Колонка за год охватывает доступные наблюдения в выбранном году.</p>
-          </details>
-        </div>
-        <div role="group" aria-label="Поиск и фильтры динамики" className="min-w-0 sm:ml-auto">
-          {list.fields}
-        </div>
-      </div>
-        <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
+      <div className="wealth-dynamics-tools">
+        <h2 className="text-xl font-semibold tracking-tight text-white md:text-2xl">Динамика активов</h2>
+        <details className="wealth-dynamics-filter">
+          <summary aria-label="Поиск и фильтры динамики">
+            <SlidersHorizontal size={16} aria-hidden /> Фильтры
+          </summary>
+          <div role="group" aria-label="Поиск и фильтры динамики">{list.fields}</div>
+        </details>
+        <div className="wealth-dynamics-period">
           <YearStepper
             year={selectedYear}
             onYearChange={handleYearChange}
@@ -384,6 +382,7 @@ export function AssetDynamicsTable({
                 key={opt.id}
                 type="button"
                 onClick={() => setScale(opt.id)}
+                aria-pressed={scale === opt.id}
                 className={`rounded-md px-2.5 py-1.5 font-mono text-xs transition ${
                   scale === opt.id
                     ? "bg-cyan-500/20 text-cyan-300 ring-1 ring-cyan-500/40"
@@ -395,10 +394,12 @@ export function AssetDynamicsTable({
             ))}
           </div>
         </div>
-      <div className="mt-4 grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_18rem] xl:items-start">
+      </div>
+      <div className="mt-2 grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_18rem] xl:items-start">
         <DragScrollArea
           axis="both"
-          className="max-h-[min(70vh,640px)] rounded-xl border border-slate-800/80"
+          role="region" label="Прокрутка динамики активов"
+          className="wealth-dynamics-scroll max-h-[min(70vh,640px)] rounded-xl border border-slate-800/80"
         >
           <table aria-label="Динамика по периодам" className="wealth-dynamics table-fixed border-separate border-spacing-0 text-sm tabular-nums"
             style={{width:columnKeys.reduce((sum,key)=>sum+sizing.width(key),0)}}>

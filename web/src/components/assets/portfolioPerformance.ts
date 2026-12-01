@@ -6,9 +6,10 @@ import type { Balance, Payout, Position } from "./BankBalances";
 import type { BookPortfolio, Holding } from "./portfolioBook";
 
 const months = ["Янв","Фев","Мар","Апр","Май","Июн","Июл","Авг","Сен","Окт","Ноя","Дек"];
-export const observedMonth = (date:string | Date) => new Intl.DateTimeFormat("sv-SE", {
+const monthFormat = new Intl.DateTimeFormat("sv-SE", {
   timeZone:"Europe/Moscow", year:"numeric", month:"2-digit",
-}).format(new Date(date));
+});
+export const observedMonth = (date: string | Date) => monthFormat.format(new Date(date));
 function previousMonth(month:string) {
   const [y,m]=month.split("-").map(Number);
   return m === 1 ? (y-1)+"-12" : y+"-"+String(m-1).padStart(2,"0");

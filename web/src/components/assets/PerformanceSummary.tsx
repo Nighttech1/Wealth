@@ -10,7 +10,7 @@ const percentFormat = new Intl.NumberFormat("ru-RU", {maximumFractionDigits:2});
 type Metric = keyof typeof performanceLabels;
 
 const portfolioMetrics = ["total", "annual", "income", "change"] as const;
-const overviewMetrics = [...portfolioMetrics, "median", "weighted"] as const;
+const overviewMetrics = ["total", "annual", "median", "income", "change", "weighted"] as const;
 
 export function PerformanceSummary({ portfolios, returns }: {
   portfolios: BookPortfolio[];

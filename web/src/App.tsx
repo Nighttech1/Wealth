@@ -8,6 +8,7 @@ import { AppRestoreProvider } from "./context/AppRestoreContext";
 import { CloudSyncProvider } from "./context/CloudSyncContext";
 import { PortfolioProvider } from "./context/PortfolioContext";
 import { SettingsProvider } from "./context/SettingsContext";
+import { DashboardDataProvider } from "./context/DashboardDataContext";
 import { BudgetProvider } from "./context/BudgetContext";
 import { AppLayout } from "./components/AppLayout";
 import { AssetsDashboard } from "./components/AssetsDashboard";
@@ -51,6 +52,7 @@ export default function App() {
       <ScenarioProvider>
       <PortfolioProvider>
       <BudgetProvider>
+      <DashboardDataProvider>
       <BrowserRouter>
         <AutoBackupRunner />
         <Routes>
@@ -68,6 +70,7 @@ export default function App() {
           </Route>
         </Routes>
       </BrowserRouter>
+      </DashboardDataProvider>
       </BudgetProvider>
       </PortfolioProvider>
       </ScenarioProvider>

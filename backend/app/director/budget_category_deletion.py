@@ -63,7 +63,7 @@ def merge_plans(conn, owner, ids, destination):
                     values[key] = Decimal(str(cells[pos] or 0))
         conn.execute("""INSERT INTO director_period_values(user_id,scope,target,month,metric,amount)
             VALUES (%s,'budget',%s,%s,'plan',%s) ON CONFLICT(user_id,scope,target,month,metric)
-            DO UPDATE SET amount=excluded.amount, confirmed_at=clock_timestamp()""",(owner,destination,month,sum(values.values())))
+            DO UPDATE SET amount=excluded.amount, cleared=false, confirmed_at=clock_timestamp()""",(owner,destination,month,sum(values.values())))
     conn.execute("DELETE FROM director_period_values WHERE user_id=%s AND scope='budget' AND metric='plan' AND target=ANY(%s)",(owner,ids))
 
 

@@ -39,6 +39,10 @@ export interface BudgetMonthContext {
   fullLabel: string;
 }
 
+export function budgetMonthKey(year: number, index: number): string {
+  return index === 11 ? (year + 1) + "-01" : year + "-" + String(index + 2).padStart(2, "0");
+}
+
 function moscowMonth(date: Date): [number, number] {
   const parts = new Intl.DateTimeFormat("en", { year: "numeric", month: "numeric", timeZone: "Europe/Moscow" }).formatToParts(date);
   return [Number(parts.find(p => p.type === "year")?.value), Number(parts.find(p => p.type === "month")?.value) - 1];

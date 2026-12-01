@@ -164,15 +164,31 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
   const director = useDirectorValues();
   const store = useMemo(() => {
     const plans = new Map(director.filter(v => v.scope === "budget" && v.metric === "plan")
-      .map(v => [v.target + "/" + v.month, v.amount]));
+      .map(v => [v.target + "/" + v.month, v.cleared ? null : v.amount]));
     const rowsByYear = Object.fromEntries(Object.entries(rawStore.rowsByYear).map(([year, rows]) => {
-      const updated = budgetLayout(rows, catalog, deleted).map(row => ({
-        ...row,
-        months: row.months.map((amount, i) => {
-          const month = i === 11 ? (Number(year)+1) + "-01" : year + "-" + String(i+2).padStart(2,"0");
-          return plans.get(row.id + "/" + month) ?? amount;
-        }),
-      }));
+      const layout = budgetLayout(rows, catalog, deleted);
+      const months = Array.from({length: 12}, (_, i) => i === 11
+        ? (Number(year) + 1) + "-01" : year + "-" + String(i + 2).padStart(2, "0"));
+      const updated: BudgetTableRow[] = [];
+      const ids = new Set(layout.map(row => row.id));
+      for (const row of layout) {
+        const baseId = row.id.startsWith("plan-") ? row.id.slice(5) : row.id;
+        const projected = row.months.map((amount, i) => {
+          const key = baseId + "/" + months[i];
+          return plans.has(key) ? plans.get(key)! : amount;
+        });
+        if (row.kind === "group") {
+          updated.push(row);
+          // A category can gain its first child after the owner sets a monthly plan.
+          // Keep its own amount on a leaf so that the group can roll up all its children.
+          if (!ids.has("plan-" + row.id) && months.some(m => plans.has(row.id + "/" + m))) {
+            updated.push({...row, id:"plan-"+row.id, label:"Основной план", kind:"line",
+              indent:row.indent+1, months:months.map(m => plans.get(row.id + "/" + m) ?? null)});
+          }
+        } else {
+          updated.push({...row, months:projected});
+        }
+      }
       return [year, recalculateBudgetRollups(updated)];
     }));
     return {...rawStore, rowsByYear};

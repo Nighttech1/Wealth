@@ -26,7 +26,7 @@ export function BudgetSummaryHeader({ data, history = [], currentMonthLabel, rea
   const savingsChange = usePointChange(savingsRateSeries);
 
   return (
-    <header className="glass-card relative overflow-hidden p-6 shadow-glow md:p-8">
+    <header className="glass-card relative overflow-hidden p-4 shadow-glow sm:p-6 md:p-8">
       <div
         className="pointer-events-none absolute inset-0 bg-gradient-to-br from-cyan-500/8 via-transparent to-emerald-500/5"
         aria-hidden
@@ -48,7 +48,7 @@ export function BudgetSummaryHeader({ data, history = [], currentMonthLabel, rea
           </div>
         </div>
 
-        <div className="mt-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="wealth-budget-kpis mt-5 grid grid-cols-2 gap-2 sm:mt-8 sm:gap-4 xl:grid-cols-4">
           <KpiCard
             label="Общий доход"
             value={ready ? formatBudgetRub(data.totalIncome) : "—"}
@@ -129,12 +129,12 @@ function KpiCard({
     invertColors && change !== null ? -change : change;
 
   return (
-    <div className={`rounded-2xl border p-4 transition hover:scale-[1.01] ${accent}`}>
-      <div className="flex items-start justify-between gap-2">
+    <div className={`min-w-0 rounded-xl border p-2.5 sm:rounded-2xl sm:p-4 transition hover:scale-[1.01] ${accent}`}>
+      <div className="flex flex-wrap items-start justify-between gap-1 sm:gap-2">
         <p className="text-xs text-slate-500">{label}</p>
         <PercentChange value={displayChange} />
       </div>
-      <p className={`mt-2 flex items-center gap-2 font-mono text-xl md:text-2xl ${valueClass}`}>
+      <p className={`mt-2 flex items-center gap-2 font-mono text-sm sm:text-xl md:text-2xl ${valueClass}`}>
         {icon}
         {value}
       </p>

@@ -1,5 +1,7 @@
 import { useValuation } from "../../context/ValuationContext";
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useBalances } from "../../context/DashboardDataContext";
+export { useBalances };
 import { usePortfolio } from "../../context/PortfolioContext";
 import type { AssetCategory } from "../../types/asset";
 import { useAssetList } from "./AssetListTools";
@@ -13,32 +15,9 @@ export type Trade = Omit<Payout,"amount"> & {purchases:number|string; proceeds:n
 export type RoiFlow = Pick<Payout,"ticker"|"instrument_key"|"amount"|"currency"> & {
   at:string; amount_rub?:number|string|null; fx_unit?:string|null; fx_quantity?:string|number|null; kind:"payout"|"buy"|"sell"|"fee"|"deposit"|"withdrawal"|"transfer"|"cash_transfer"|"cash";
 };
-export type BudgetCash = {deposit?:number|string|null; withdrawal?:number|string|null};
+export type BudgetCash = {income?:number|string|null; expense?:number|string|null; deposit?:number|string|null; withdrawal?:number|string|null};
 export type Balance = { budget_cash?:Record<string,BudgetCash>; position_starts?:Record<string,(Position & {observed_at:string})[]>; roi_complete?:boolean; roi_since?:string; roi_flows?:RoiFlow[]; month_starts?:Record<string,MonthEnd>; trades?:Trade[]; income_since?:string|null; payouts?:Payout[]; month_ends?:Record<string,MonthEnd>; asset_classes?:Record<string,string>; purpose?:"mortgage"|"car"|null; positions?:Position[]; id:string; name:string; amount:number|string; origin:string; observed_at:string; asset_id:string|null; account_type:string|null };
 const endpoint = "/api/v1/director/tinvest/";
-export function useBalances() {
-  const [items,setItems] = useState<Balance[]>([]);
-  const [confirmed,setConfirmed]=useState<string[]>([]);
-  const [status,setStatus] = useState("Загрузка счетов…");
-  const [revision,refresh] = useState(0);
-  useEffect(()=>{
-    const abort = new AbortController();
-    async function read() {
-      try {
-        const res=await fetch(endpoint+"balances",{signal:abort.signal,cache:"no-store"});
-        if (!res.ok) throw Error();
-        const data=await res.json();
-        if (!abort.signal.aborted) { setItems(data.items); setConfirmed(data.confirmed_categories??[]); setStatus(""); }
-      } catch { if (!abort.signal.aborted) setStatus("Не удалось обновить остатки счетов."); }
-    }
-    void read();
-    const updated=()=>refresh(v=>v+1);
-    window.addEventListener("wealth-synchronization",updated);
-    const timer=window.setInterval(read,60000);
-    return ()=>{window.removeEventListener("wealth-synchronization",updated);abort.abort();clearInterval(timer);};
-  },[revision]);
-  return {items,confirmed,status,refresh:()=>refresh(v=>v+1)};
-}
 export const normalize=(s:string)=>s.toLocaleLowerCase("ru").replace(/ё/g,"е").replace(/[^а-яa-z0-9]/g,"");
 export function resolveBalances(items:Balance[], categories:AssetCategory[], confirmed:string[]=[]) {
   const manual=categories.flatMap(c=>c.items);

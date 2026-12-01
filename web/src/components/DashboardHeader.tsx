@@ -29,13 +29,13 @@ export function DashboardHeader({ netWorthRub, categories = [], sources = [],ref
   const [purchasePlanOpen, setPurchasePlanOpen] = useState(false);
 
   return (
-    <header className="glass-card relative overflow-visible p-6 md:p-8 shadow-glow">
+    <header className="glass-card relative overflow-visible p-4 sm:p-6 md:p-8 shadow-glow">
       <div
         className="pointer-events-none absolute inset-0 overflow-hidden rounded-2xl bg-gradient-to-br from-cyan-500/10 via-transparent to-transparent"
         aria-hidden
       />
       <div className="relative mb-2 flex justify-end"><LastSynchronization /></div>
-      <div className="relative flex flex-col gap-8 lg:flex-row lg:items-start lg:justify-between">
+      <div className="relative grid min-w-0 gap-6 lg:grid-cols-[minmax(0,0.86fr)_minmax(0,1.14fr)] lg:items-start lg:gap-8">
         <div className="min-w-0 flex-1">
           <p className="font-mono text-xs uppercase tracking-[0.2em] text-slate-500">
             Wealth Symmetry
@@ -70,7 +70,7 @@ export function DashboardHeader({ netWorthRub, categories = [], sources = [],ref
               />
             </div>
         </div>
-        <div className="w-full shrink-0 lg:min-w-[min(100%,42rem)] lg:max-w-3xl lg:border-l lg:border-slate-800/80 lg:pl-8">
+        <div className="min-w-0 w-full lg:border-l lg:border-slate-800/80 lg:pl-8">
           <FinancialGoalsBlock sources={sources} refresh={refreshGoals} />
         </div>
       </div>

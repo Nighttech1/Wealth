@@ -213,6 +213,43 @@ def test_currency_acquisition_cost_survives_backfill_and_sync_replay(monkeypatch
             conn.rollback()
 
 
+def test_budget_cash_uses_settled_income_and_deductions_by_moscow_month(monkeypatch):
+    owner = bank.get_or_create_default_user_id()
+    aid = "cash-qa-" + str(uuid4())
+    # The foreign receipt is credited in the next Moscow month.
+    entries = [
+        ("2019-10-31 20:00+00", "COUPON", 1000, "rub"),
+        ("2019-10-31 20:00+00", "DIVIDEND_TAX", -130, "rub"),
+        ("2019-10-31 20:00+00", "SERVICE_FEE", -15, "rub"),
+        ("2019-10-31 20:00+00", "TAX_CORRECTION", 6, "rub"),
+        ("2019-10-31 20:00+00", "TAX_CORRECTION", -3, "rub"),
+        ("2019-10-31 20:00+00", "INPUT", 20000, "rub"),
+        ("2019-10-31 20:00+00", "BUY", -10000, "rub"),
+        ("2019-10-31 20:00+00", "BOND_REPAYMENT_FULL", 10000, "rub"),
+        ("2019-10-31 21:01+00", "DIVIDEND", 2, "usd"),
+        ("2019-10-31 21:01+00", "BROKER_FEE", -1, "zzz"),
+    ]
+    with db_connection() as conn:
+        monkeypatch.setattr(bank, "db_connection", lambda: nullcontext(conn))
+        try:
+            conn.execute("""INSERT INTO tinvest_accounts(user_id,account_id,name,total,currency)
+                            VALUES(%s,%s,'QA',500,'rub')""", (owner, aid))
+            conn.execute("""INSERT INTO wealth_historical_fx(requested_day,effective_day,rates)
+                            VALUES('2019-11-01','2019-11-01','{"USD":70.22}')
+                            ON CONFLICT(requested_day) DO UPDATE SET rates=excluded.rates""")
+            for i, (at, kind, amount, currency) in enumerate(entries):
+                conn.execute("""INSERT INTO tinvest_movements(user_id,account_id,operation_id,occurred_at,
+                            operation_type,name,ticker,amount,currency) VALUES (%s,%s,%s,%s,%s,'QA','',%s,%s)""",
+                             (owner, aid, str(i), at, "OPERATION_TYPE_"+kind, amount, currency))
+            view = next(row for row in bank.balances()["items"] if row["id"] == "broker:" + aid)
+            cash = view["budget_cash"]
+            assert cash["2019-10"] == {"income":1006, "expense":148, "deposit":20000}
+            assert float(cash["2019-11"]["income"]) == 140.44
+            assert cash["2019-11"]["expense"] is None
+        finally:
+            conn.rollback()
+
+
 def test_first_priced_instrument_observations_survive_total_only_daily_snapshots(monkeypatch):
     owner = bank.get_or_create_default_user_id()
     aid = "roi-qa-" + str(uuid4())

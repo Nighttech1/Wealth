@@ -36,11 +36,11 @@ export function AppLayout() {
         <div className="absolute right-3 top-3 z-[60] md:right-8">
           <CloudSyncToolbar />
         </div>
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 pr-[5.5rem] md:px-8 md:pr-[6.5rem]">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 pr-[6.1rem] md:px-8 md:pr-[6.5rem]">
           <NavLink
             to="/"
             end
-            className="group flex min-w-0 shrink-0 items-center gap-3 rounded-xl py-1 pr-2 transition hover:opacity-90"
+            className="wealth-brand group flex min-w-0 shrink-0 items-center gap-3 rounded-xl py-1 pr-2 transition hover:opacity-90"
             aria-label="Wealth Symmetry — на главную"
           >
             <img
@@ -118,7 +118,7 @@ export function AppLayout() {
         className="fixed bottom-0 left-0 right-0 z-50 border-t border-slate-800/80 bg-slate-950/95 backdrop-blur-xl md:hidden"
         aria-label="Мобильная навигация"
       >
-        <div className="mx-auto flex max-w-lg justify-around px-1 py-2">
+        <div className="wealth-mobile-tabs mx-auto flex max-w-lg justify-around px-1 py-1">
           {tabs.map(({ to, label, icon: Icon, end }) => (
             <NavLink
               key={to}

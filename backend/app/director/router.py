@@ -145,6 +145,11 @@ def period_records():
     return period_values.list_values(get_or_create_default_user_id())
 
 
+@router.put("/budget-plan")
+def edit_budget_plan(body: period_values.BudgetPlanEdit):
+    return period_values.save_budget_plan(get_or_create_default_user_id(), body)
+
+
 @router.post("/message")
 def message(body: Message):
     text = body.text.strip()

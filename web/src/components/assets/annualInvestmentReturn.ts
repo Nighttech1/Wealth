@@ -110,8 +110,23 @@ function amountRub(row: RoiFlow) {
   return raw==null || String(raw).trim()==="" ? NaN : Number(raw);
 }
 
-function brokerFlows(source: Balance, item: Holding, p: Position, today: string, rates:Record<string,number>): PositionFlows | null {
-  if (!source.roi_complete || !source.roi_flows || item.unpriced || item.valueRub<=0) return null;
+type DatedFlow = { row: RoiFlow; day: string };
+
+function observedFlows(source: Balance): DatedFlow[] | null {
+  if (!source.roi_complete || !source.roi_flows) return null;
+  const cutoff = Date.parse(source.observed_at);
+  if (!Number.isFinite(cutoff)) return null;
+  const result: DatedFlow[] = [];
+  for (const row of source.roi_flows) {
+    const time = Date.parse(row.at);
+    if (!Number.isFinite(time)) return null;
+    if (time <= cutoff) result.push({ row, day: dayFormat.format(time) });
+  }
+  return result;
+}
+
+function brokerFlows(source: Balance, history: DatedFlow[], item: Holding, p: Position, today: string, rates:Record<string,number>): PositionFlows | null {
+  if (item.unpriced || item.valueRub<=0) return null;
   const asOf=dayOf(source.observed_at);
   if (!asOf || asOf>today || asOf.slice(0,4)!==today.slice(0,4)) return null;
   const flows: CashFlow[]=[];
@@ -123,11 +138,7 @@ function brokerFlows(source: Balance, item: Holding, p: Position, today: string,
   const positionKeys=[p.uid,p.figi,uniqueInstrument ? p.instrument : undefined].filter(Boolean);
   const accountKeys=new Set(universe.flatMap(q=>[q.uid,q.figi,q.instrument]).filter(Boolean));
   let acquired=false, units=0, received=0, expected=0;
-  const cutoff=Date.parse(source.observed_at);
-  for (const row of source.roi_flows) {
-    if (Date.parse(row.at)>cutoff) continue;
-    const day=dayOf(row.at);
-    if (!day) return null;
+  for (const {row, day} of history) {
     if (currency) {
       const quantity=(row.currency?.toLowerCase()===currency ? Number(row.amount) : 0)
         +(row.fx_unit?.toLowerCase()===currency ? Number(row.fx_quantity) : 0);
@@ -188,11 +199,12 @@ export function annualInvestmentReturn(portfolios: BookPortfolio[], rates:Record
   const valuationDays: string[]=[];
   for (const portfolio of portfolios) {
     const source=portfolio.source;
+    const history = source && observedFlows(source);
     for (const item of portfolio.items) {
       if (item.cashUnit==="RUB" || item.assetKind==="Задолженность по счёту") continue;
       eligible++;
       const p=source?.positions?.find(q=>source.id+"/"+(q.uid||q.figi||q.instrument)===item.id);
-      const result=source ? p && brokerFlows(source,item,p,today,rates) : manualFlows(item,today);
+      const result=source ? p && history && brokerFlows(source,history,item,p,today,rates) : manualFlows(item,today);
       if (!result) continue;
       const rate=annualMoneyWeightedRate(result.flows);
       if (rate==null) continue;
