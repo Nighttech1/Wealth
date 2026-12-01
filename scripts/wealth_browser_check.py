@@ -213,10 +213,9 @@ def verify_asset_tables(page, width):
             expect(toggle).to_have_attribute("aria-expanded","true")
             toggle.press("Escape")
             expect(toggle).to_have_attribute("aria-expanded","false")
-        expect(account_header.get_by_role("region",name="Сверка стоимости")).to_be_visible()
-        # The fixture account was worth 35,000 at the year's start and received 200 externally.
-        equation = account_header.locator("[data-reconciliation]")
-        expect(equation.locator("b").nth(3)).to_have_text(re.compile(r"2\s*250"))
+        expect(account_header.get_by_role("region", name="Сверка стоимости")).to_have_count(0)
+        expect(account_header.get_by_text("Состав и даты", exact=False)).to_have_count(0)
+        expect(account_header.locator('[data-metric="total"] dd').first).to_have_text(re.compile(r"2\s*250"))
         headers = holdings.locator('thead th[data-column]')
         keys = headers.evaluate_all("nodes=>nodes.map(th=>th.dataset.column)")
         assert keys[:2] == ["name","totalReturn"]

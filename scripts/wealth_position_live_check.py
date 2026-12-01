@@ -70,7 +70,7 @@ def check_monthly_performance(page):
         if all(converted(f) is not None for f in ext):
             result=number(a["amount"])/last_rate-number(opening["amount"])/first_rate
             result-=sum((abs(converted(f)) if f["kind"]=="deposit" else -abs(converted(f)) for f in ext),Decimal(0))
-            assert matches(card.locator("[data-reconciliation] b").nth(3),result), "Monthly account result differs from boundary balances and external flows"
+            assert matches(card.locator('[data-metric="total"] dd').first,result), "Monthly account result differs from boundary balances and external flows"
             known_accounts+=1
         if not opening.get("positions") or not a.get("positions"): continue
         # Check ruble-quoted continuing securities. Closed, FX and missing quotes
@@ -95,4 +95,6 @@ def check_monthly_performance(page):
             assert matches(value,total), "Monthly security result differs from the broker journal"
             known_positions+=1
     controls.get_by_role("button",name="С 1 января",exact=True).click()
+    from playwright.sync_api import expect
+    expect(page.get_by_role("region", name="Сверка стоимости")).to_have_count(0)
     print("Monthly performance verified against account and security marks",known_accounts,known_positions)

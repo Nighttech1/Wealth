@@ -172,6 +172,10 @@ def message(body: Message):
                 + (", ".join(f"{bank}: {count}" for bank,count in rows) or "0")}
     if re.fullmatch(r"выплаты [a-zа-я0-9._-]{1,24}", cmd):
         return {"reply": payout_statement(cmd.split()[1].upper())}
+    if re.fullmatch(r"сверка облигаций(?: [a-z0-9]{12}){1,4}", cmd):
+        from .investment_evidence import bond_period_evidence
+        return {"reply": "Котировки и операции по указанным выпускам.", "positions":
+                bond_period_evidence(balances()["items"], set(cmd.upper().split()[2:]))}
     if cmd == "сверка доходности":
         from .investment_evidence import report
         return {"reply": "Данные последнего брокерского снимка для проверки годовой доходности.",

@@ -13,13 +13,6 @@ const portfolioMetrics: Metric[] = ["total","income","annual","change"];
 const dateLabel = (day: string) => day.slice(0,10).split("-").reverse().join(".");
 const periodNames = {ytd:"с 1 января", month:"за месяц", all:"за всё время"};
 
-function rangeLabel(dates: string[]) {
-  const sorted = dates.filter(Boolean).sort();
-  if (!sorted.length) return "нет данных";
-  const first = sorted[0].slice(0,10), last = sorted[sorted.length-1].slice(0,10);
-  return first===last ? dateLabel(first) : dateLabel(first)+" – "+dateLabel(last);
-}
-
 export function PerformanceSummary({ portfolios, reports, period, returns }: {
   portfolios: BookPortfolio[];
   reports: PortfolioPeriodResult[];
@@ -74,20 +67,6 @@ export function PerformanceSummary({ portfolios, reports, period, returns }: {
       (returns.pricedCoverage==null ? "" : " · "+annualPercent(returns.pricedCoverage)+(returns.pricedCount<returns.eligible?" известной стоимости":" стоимости"))+" · XIRR в ₽" : "",
     weighted: annualFact.annualRate==null ? "Недостаточно данных для ставки за выбранный период" : (scoped?"Все брокерские счета · ":"")+dateLabel(annualFact.periodStart)+" — "+dateLabel(annualFact.asOf)
   };
-  const positionsByType = portfolios.flatMap(p=>p.source?.positions ?? []);
-  const quotes = positionsByType.filter(p=>!["available_cash","currency"].includes(p.kind));
-  const cash = portfolios.flatMap(p=>p.items).filter(i=>i.assetKind==="Деньги" || i.assetKind==="Задолженность по счёту");
-  const securities = positionsByType.filter(p=>["bond","share","etf","sp","structured","structured_product"].includes(p.kind));
-  const securitiesValue = securities.every(p=>p.valueRub!=null && Number.isFinite(Number(p.valueRub)))
-    ? fx.convert(securities.reduce((sum,p)=>sum+Number(p.valueRub),0),"RUB") : null;
-  const cashValue = cash.some(i=>i.unpriced) ? null : fx.convert(cash.reduce((sum,i)=>sum+i.valueRub,0),"RUB");
-  const knownDeductions = (key:"fees"|"taxes") => fact[key]!=null && positions.every(p=>p[key]!=null)
-    ? fact[key]! - positions.reduce((sum,p)=>sum+p[key]!,0) : null;
-  const cashRows = positions.filter(p=>p.item.cashUnit);
-  const cashFX = cashRows.length && cashRows.every(p=>p.fxEffect!=null)
-    ? cashRows.reduce((sum,p)=>sum+p.fxEffect!,0) : null;
-  const quoteDays = quotes.flatMap(p=>p.quoteAt ? [p.quoteAt] : []);
-  const lastOperation = portfolios.flatMap(p=>p.source?.last_operation_at ? [p.source.last_operation_at] : []).sort().at(-1);
   return <div className="wealth-performance-wrap">
     <dl className="wealth-performance">
       {(returns ? overviewMetrics : portfolioMetrics).map(key=>{
@@ -110,25 +89,5 @@ export function PerformanceSummary({ portfolios, reports, period, returns }: {
       })}
     </dl>
     {coverageOpen && returns && <ReturnCoverageDialog rows={returns.rows} reports={monthReports} accountSummary={monthSummary} lifetimeSummary={lifetimeText} close={()=>setCoverageOpen(false)}/>}
-    {!returns && <section aria-label="Сверка стоимости" className="mt-3 border-t border-slate-700/70 pt-2 text-xs text-slate-300">
-      <div className="flex flex-wrap gap-x-2 gap-y-1" data-reconciliation>
-        <span>Было <b>{show(fact.opening)}</b></span><span>+ внесено <b>{show(fact.deposits)}</b></span>
-        <span>− выведено <b>{show(fact.withdrawals)}</b></span><span>+ заработано <b>{show(fact.amount)}</b></span>
-        <span>= стало <b>{show(fact.closing)}</b></span>
-      </div>
-      <details className="mt-1.5"><summary className="cursor-pointer text-cyan-200">Состав и даты · весь портфель</summary>
-        <div className="mt-2 space-y-1">
-          <p>Сейчас на счетах деньгами {show(cashValue)} · оценка бумаг {show(securitiesValue)}.</p>
-          <p>За период по позициям {show(available.length ? known : null,true)} · учтено {available.length} из {positions.length}.</p>
-          {fact.amount!=null && available.length===positions.length && <p>Разница с результатом позиций {show(fact.amount-known,true)}. На уровне счёта также учитываются движение и переоценка денежных остатков и нераспределённые удержания.</p>}
-          <p>Курсовой результат денег {show(cashFX,true)} · комиссии уровня счёта {show(knownDeductions("fees"))} · налоги уровня счёта {show(knownDeductions("taxes"))}.</p>
-          <p>Налоги учтены по исполненным удержаниям. Окончательный налог за год может измениться.</p>
-          {fact.reason && <p>{fact.reason}</p>}
-          <p>Уже получено выплатами за {annual.year} г. {show(annual.received)} · ещё ожидается {show(annual.expected)}. База процента {show(annual.basis)}.</p>
-          <p>Котировки бумаг {rangeLabel(quoteDays)} · известна дата у {quoteDays.length} из {quotes.length}. {quotes.some(p=>p.quoteStatus==="stale") && "Есть устаревшие котировки."}</p>
-          <p>Последняя учтённая операция {lastOperation ? dateLabel(lastOperation) : "нет данных"} · снимок остатков {rangeLabel(portfolios.flatMap(p=>p.source ? [p.source.observed_at] : []))}.</p>
-        </div>
-      </details>
-    </section>}
   </div>;
 }

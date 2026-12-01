@@ -137,3 +137,40 @@ def report(accounts, rates):
                 "first_payout": min((f["at"].astimezone(MOSCOW).date().isoformat() for f in flows if f["kind"] == "payout"), default=None),
             })
     return rows
+
+
+def bond_period_evidence(accounts, symbols):
+    """Return the observed marks and dated journal entries for the requested bonds."""
+    rows = []
+    for account in accounts:
+        if account["origin"] != "broker" or account.get("asset_id") == "@skip":
+            continue
+        observed = account["observed_at"].astimezone(MOSCOW)
+        year = observed.year
+        for position in account.get("positions") or []:
+            label = position.get("ticker") or position.get("instrument")
+            if position["kind"] != "bond" or label not in symbols:
+                continue
+            keys = {position[k] for k in ("uid", "figi", "instrument") if position.get(k)}
+            entries = []
+            for flow in account.get("roi_flows", []):
+                at = flow["at"].astimezone(MOSCOW)
+                if at > observed or not (flow.get("instrument_key") in keys or
+                                         not flow.get("instrument_key") and flow.get("ticker") == label):
+                    continue
+                entries.append({k:flow.get(k) for k in ("kind", "operation_type", "amount_rub", "currency", "amount", "quantity")} |
+                               {"day":at.date().isoformat()})
+            def mark(raw):
+                return {k:raw.get(k) for k in ("price", "accrued", "quantity", "currency")}
+            opening = (account.get("month_ends") or {}).get(f"{year-1}-12", {})
+            old = next((p for p in opening.get("positions") or [] if keys.intersection(
+                p.get(k) for k in ("uid", "figi", "instrument"))), None)
+            projection = position.get("bondProjection") or {}
+            rows.append({"account":account["name"], "ticker":label, "date":observed.date().isoformat(),
+                         "history_complete":account.get("roi_complete"), "opening_at":opening.get("observed_at"),
+                         "opening":mark(old) if old else None, "closing":mark(position),
+                         "nominal":projection.get("nominal"), "maturity":projection.get("maturity"),
+                         "offer":projection.get("offer"), "yield_reason":projection.get("reason"),
+                         "next_payments":(position.get("annualPayouts") or {}).get("calendarYear",{}).get("payments",[]),
+                         "entries":entries})
+    return rows
