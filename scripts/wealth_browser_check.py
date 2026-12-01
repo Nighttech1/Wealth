@@ -839,8 +839,13 @@ def verify_legacy_budget_assignment(page, width, event_id):
         expect(field).to_have_value(canonical)
         tab.reload()
         expect(field.locator("option:checked")).to_have_text(label)
-        res = tab.request.get(SITE+"/api/v1/director/sms/sources?limit=100")
-        assert res.ok and any(x["id"]==event_id and x["line_id"]==canonical for x in res.json()["items"])
+        # Chromium resolves the fixture domain to loopback. Its separate APIRequestContext does not.
+        stored = tab.evaluate("""async id => {
+          const res = await fetch('/api/v1/director/sms/sources?limit=100', {cache:'no-store'});
+          if (!res.ok) throw Error('Cannot read confirmed fixture assignment');
+          return (await res.json()).items.find(x => x.id === id)?.line_id;
+        }""", event_id)
+        assert stored == canonical, "Reloaded choice differs from the independent server read"
     print("Legacy budget category retained after refresh, navigation and full reload",width)
 
 
