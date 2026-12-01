@@ -1926,9 +1926,12 @@ def verify(context, width):
         assert autosave.value.ok
         month = autosave.value.json()["month"]
         def confirmed_plan():
-            result = page.request.get(SITE+"/api/v1/director/period-values")
-            assert result.ok
-            return next(item for item in result.json()["items"] if item["scope"]=="budget"
+            items = page.evaluate("""async () => {
+                const response = await fetch('/api/v1/director/period-values', {cache:'no-store'});
+                if (!response.ok) throw Error('Cannot read the confirmed budget plan');
+                return (await response.json()).items;
+            }""")
+            return next(item for item in items if item["scope"]=="budget"
                         and item["metric"]=="plan" and item["target"]=="food" and item["month"]==month)
         assert confirmed_plan()["amount"] == 1678.39
         with page.expect_response(lambda r:r.url.endswith("/period-values")):
