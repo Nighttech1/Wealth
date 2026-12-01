@@ -29,7 +29,6 @@ export function DashboardHeader({ netWorthRub, categories = [], sources = [],ref
   const {money:formatRub, rates}=useValuation();
   const manualValues = useDirectorValues();
   const annual = useMemo(() => annualInvestmentReturn(performance ?? [], rates), [performance,rates,manualValues]);
-  const displayDay = (s: string) => s.split("-").reverse().join(".");
   const [purchasePlanOpen, setPurchasePlanOpen] = useState(false);
 
   return (
@@ -54,18 +53,6 @@ export function DashboardHeader({ netWorthRub, categories = [], sources = [],ref
             </div>
             {performance && <>{periodControl}<PerformanceSummary portfolios={performance} reports={reports} period={period} returns={annual}/></>}
           </div>
-          <details className="mt-3 max-w-prose text-sm text-slate-400">
-            <summary className="cursor-pointer text-cyan-200">Как считается доходность</summary>
-            <p className="mt-2">Учтено позиций {annual.covered} из {annual.eligible}.
-              {annual.incomplete > 0 && <> Неполный прогноз выплат у {annual.incomplete}.</>}</p>
-            {annual.firstValuation && annual.lastValuation ? <>
-              <p className="mt-2">Оценки позиций на {displayDay(annual.firstValuation)}{annual.lastValuation!==annual.firstValuation && " — "+displayDay(annual.lastValuation)}.</p>
-              <p>Выплаты учтённых позиций за текущий год · получено {formatRub(annual.received)}, ожидается {formatRub(annual.expected)} по известному календарю и ручным планам.</p>
-            </> : <p className="mt-2">Нужны датированные покупки и текущая оценка. Для ручной позиции укажи вложения в истории её стоимости.</p>}
-            <p className="mt-2">Прогнозная XIRR открытой позиции рассчитана в рублях с покупки по 31 декабря. Включены все подтверждённые покупки, продажи, расходы и выплаты за историю позиции, затем ожидаемые платежи до конца года. Стоимость оставшихся бумаг учитывается один раз на 31 декабря.</p>
-            <p className="mt-2">Для прогноза цена после каждой выплаты и курс валюты остаются на уровне текущей оценки. Если до конца года наступает известное погашение, в расчёт входит возврат номинала, а конечная стоимость равна нулю. Неполный календарь исключает позицию из медианы.</p>
-            <p className="mt-2">Личная фактическая годовая ставка счёта привязана к выбранному периоду и включает только денежные потоки между владельцем и счётом. Медиана показывает типичную прогнозную ставку отдельной открытой позиции.</p>
-          </details>
           {breakdown}
             <div className="mt-4">
               <PurchasePlanWidget

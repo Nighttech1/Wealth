@@ -18,6 +18,22 @@ SITE = "https://wealth.nighttech.ru"
 LIVE = sys.argv[1] == "live"
 
 
+def check_compact_overview(page):
+    header = page.locator("header").filter(has=page.get_by_test_id("portfolio-total"))
+    metrics = header.locator(".wealth-performance")
+    plan = header.get_by_role("button", name=re.compile("Финансовый план"))
+    expect(metrics).to_be_visible()
+    expect(plan).to_be_visible()
+    expect(header.locator("[data-reconciliation]")).to_have_count(0)
+    expect(header.locator("summary").filter(has_text=re.compile("Состав и даты|Как считается доходность"))).to_have_count(0)
+    grid, button = metrics.bounding_box(), plan.bounding_box()
+    assert 0 <= button["y"] - (grid["y"] + grid["height"]) <= 32
+    toggle = metrics.get_by_role("button", name=re.compile("Годовая ставка счёта"))
+    toggle.click()
+    expect(metrics.get_by_text("XIRR показывает", exact=False)).to_be_visible()
+    toggle.press("Escape")
+
+
 def verify_sticky_ledger(page, scroller, toolbar):
     # A short dataset still needs to exercise vertical as well as horizontal scroll.
     original_height = scroller.evaluate("el => el.style.maxHeight")
@@ -148,7 +164,7 @@ def verify_asset_tables(page, width):
         holdings.get_by_role("button", name=re.compile("Облигации")).click()
         overview_header = tab.locator("header").filter(has=tab.get_by_test_id("portfolio-total"))
         account_header = tab.get_by_role("article").filter(has=holdings).locator("header")
-        expect(overview_header.get_by_test_id("portfolio-total")).to_be_visible()
+        check_compact_overview(tab)
         donut = account_header.get_by_role("img", name="Распределение портфеля На машину").bounding_box()
         chart = account_header.locator(".wealth-portfolio-donut")
         chart.scroll_into_view_if_needed()
@@ -181,7 +197,7 @@ def verify_asset_tables(page, width):
             expect(toggle).to_have_attribute("aria-expanded","true")
             toggle.press("Escape")
             expect(toggle).to_have_attribute("aria-expanded","false")
-            expect(section.get_by_role("region",name="Сверка стоимости")).to_be_visible()
+        expect(account_header.get_by_role("region",name="Сверка стоимости")).to_be_visible()
         # The fixture account was worth 35,000 at the year's start and received 200 externally.
         equation = account_header.locator("[data-reconciliation]")
         expect(equation.locator("b").nth(3)).to_have_text(re.compile(r"2\s*250"))
@@ -1248,6 +1264,7 @@ def verify(context, width):
     expect(plan).to_be_visible()
     page.get_by_role("button",name="Закрыть финансовый план").click()
     if LIVE:
+        check_compact_overview(page)
         median = page.get_by_test_id("annual-median")
         expect(median).to_be_visible()
         covered = int(median.get_attribute("data-covered"))

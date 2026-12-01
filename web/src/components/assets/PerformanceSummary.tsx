@@ -88,13 +88,13 @@ export function PerformanceSummary({ portfolios, reports, period, returns }: {
         </div>;
       })}
     </dl>
-    <section aria-label="Сверка стоимости" className="mt-3 border-t border-slate-700/70 pt-2 text-xs text-slate-300">
+    {!returns && <section aria-label="Сверка стоимости" className="mt-3 border-t border-slate-700/70 pt-2 text-xs text-slate-300">
       <div className="flex flex-wrap gap-x-2 gap-y-1" data-reconciliation>
         <span>Было <b>{show(fact.opening)}</b></span><span>+ внесено <b>{show(fact.deposits)}</b></span>
         <span>− выведено <b>{show(fact.withdrawals)}</b></span><span>+ заработано <b>{show(fact.amount)}</b></span>
         <span>= стало <b>{show(fact.closing)}</b></span>
       </div>
-      <details className="mt-1.5"><summary className="cursor-pointer text-cyan-200">Состав и даты · {returns ? "все активы" : "весь портфель"}</summary>
+      <details className="mt-1.5"><summary className="cursor-pointer text-cyan-200">Состав и даты · весь портфель</summary>
         <div className="mt-2 space-y-1">
           <p>Сейчас на счетах деньгами {show(cashValue)} · оценка бумаг {show(securitiesValue)}.</p>
           <p>За период по позициям {show(available.length ? known : null,true)} · учтено {available.length} из {positions.length}.</p>
@@ -107,6 +107,6 @@ export function PerformanceSummary({ portfolios, reports, period, returns }: {
           <p>Последняя учтённая операция {lastOperation ? dateLabel(lastOperation) : "нет данных"} · снимок остатков {rangeLabel(portfolios.flatMap(p=>p.source ? [p.source.observed_at] : []))}.</p>
         </div>
       </details>
-    </section>
+    </section>}
   </div>;
 }
