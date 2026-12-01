@@ -270,6 +270,14 @@ def verify_asset_tables(page, width):
             tab.clock.fast_forward(61000)
         expect(holdings.get_by_role("row").filter(has_text="QA-A")).to_contain_text(re.compile(r"1\s*100"))
         dynamics = tab.get_by_role("table",name="Динамика по периодам")
+        assert dynamics.locator('tr[data-kind="total"]').evaluate("""row=>{
+            const scroller=row.closest('.drag-scroll-area'), left=scroller.scrollLeft;
+            scroller.scrollLeft=left>20?0:80;
+            const opaque=node=>getComputedStyle(node).backgroundColor.startsWith('rgb(');
+            const result=opaque(row) && opaque(row.cells[0]);
+            scroller.scrollLeft=left;
+            return result;
+        }"""), "Total row and pinned label must remain opaque when scrolled"
         account = dynamics.get_by_role("row").filter(has_text="На машину")
         account.get_by_role("button").click()
         def roi(selector, period, expected, *, annual=False):
@@ -365,7 +373,7 @@ def verify_asset_tables(page, width):
         expect(eur.locator('[data-column="valueRub"]')).to_have_text("220")
         expect(eur.locator('[data-column="priceGain"]')).to_have_text("—")
 
-        # A retained 8,000 RUB gain and a 20,000 RUB contribution are distinct budget flows.
+        # Portfolio performance and funding remain visible as references outside bank totals.
         broker.update(amount=128000, budget_cash={"2026-11":{"deposit":20000}}, roi_flows=[{
             "at":"2026-11-20T10:00:00Z","kind":"deposit","amount":20000,"currency":"rub","ticker":"","instrument_key":None}])
         broker["month_ends"]={"2026-10":{"amount":100000,"positions":[],"observed_at":"2026-10-31T20:00:00Z"}}
@@ -1332,12 +1340,6 @@ def verify(context, width):
         }""", paid.value.url)
         balance = page.locator('tr[data-budget-row="budget:balance"] td').nth(1)
         net = sum(item["kopecks"] * (1 if item["incoming"] else -1) for item in response["items"])
-        # The cash-flow balance also includes the measured portfolio lines.
-        extra = page.locator('tr[data-budget-row^="portfolio:"]').evaluate_all(r"""rows => rows.reduce((sum,r) => {
-          const raw=r.cells[1].textContent.replace(/\s/g,'').replace(',','.');
-          return sum+(r.dataset.budgetRow.startsWith('portfolio:in:') ? 1 : -1)*(Math.round(Number(raw)*100)||0);
-        },0)""")
-        net += extra
         expect(balance).to_have_text(page.evaluate("n => new Intl.NumberFormat('ru-RU', {maximumFractionDigits:2}).format(n/100)",net))
         observed, observed_counts = Counter(), Counter()
         for row in response["items"]:
@@ -1352,6 +1354,43 @@ def verify(context, width):
     for line, kopecks in operations.items():
         row = page.locator(f'tr[data-budget-row="{line}"]')
         expect(row.locator("td").nth(1)).to_have_text(page.evaluate("(v)=>(v/100).toLocaleString('ru-RU')", kopecks))
+    # Independently reconcile every loaded month/category with the raw paginated ledger.
+    # Return only counters, so live financial values never enter the release log.
+    def audit_history():
+        return page.evaluate("""async () => {
+            const read = async path => {const res=await fetch('/api/v1/director/sms/'+path,{cache:'no-store'});
+                if(!res.ok) throw Error('Cannot reconcile budget history'); return res.json();};
+            const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit'});
+            const ledger=new Map();
+            let offset=0;
+            for(;;){
+                const batch=await read('recent?offset='+offset);
+                for(const op of batch.items){
+                    if(op.line_id==='own-transfer')continue;
+                    const month=today.format(new Date(op.received_at));
+                    const key=JSON.stringify([month,op.line_id||(op.kopecks>0?'inc-unmapped':'exp-unmapped'),op.kopecks>0]);
+                    ledger.set(key,(ledger.get(key)||0)+Math.abs(op.kopecks));
+                }
+                if(!batch.has_more)break;
+                offset+=batch.items.length;
+            }
+            const {months}=await read('budget-fact?history=true&month='+today.format(new Date()));
+            let errors=0, cells=0;
+            for(const [month,rows] of Object.entries(months)) for(const r of rows){
+                const key=JSON.stringify([month,r.category,r.incoming]);
+                if(ledger.get(key)!==r.kopecks)errors++;
+                ledger.delete(key); cells++;
+            }
+            return [Object.keys(months).length,cells,errors+ledger.size];
+        }""")
+    audit=audit_history()
+    if audit[2]: audit=audit_history()
+    assert audit[2]==0, "A monthly budget category differs from the operations ledger"
+    print("Whole ledger reconciliation: months, category totals, mismatches",audit)
+    for key in ("income","expenses","budget:balance"):
+        record = page.locator(f'tr[data-budget-row="{key}"]')
+        index = (month_number-2)%12
+        expect(record.locator("td").nth(2+index)).to_have_text(record.locator("td").nth(1).inner_text())
     print("Monthly SMS history and displayed budget categories reconciled", width)
     if not LIVE:
         # Keep the summary space and viewport while the next month's data is in flight.
@@ -1736,10 +1775,14 @@ def verify(context, width):
         select_budget_month(page, "Ноябрь")
         table = page.get_by_role("table",name="Бюджет по статьям")
         target = table.locator('[data-budget-row="food"]')
+        confirmation = page.locator("details").filter(has=page.get_by_text("Ручная сверка · Ноябрь",exact=True))
+        confirmation.locator("summary").click()
+        expect(confirmation).to_contain_text("789,12")
+        assert "789,12" not in target.locator("td").nth(1).inner_text()
+        page.get_by_role("button",name="План по месяцам",exact=True).click()
         expect(target).to_contain_text(re.compile(r"1\s?234,56"))
-        expect(target).to_contain_text("789,12")
         expect(target.get_by_role("spinbutton")).to_have_count(0)
-        expect(page.get_by_text("Факт · сверено директором",exact=False).first).to_be_visible()
+        page.get_by_role("button",name="Факт по операциям",exact=True).click()
         print("Director budget monthly plan, fact and retry verified")
     print(("Live" if LIVE else "Preview"),width,"dashboard, SMS history and pairing controls passed")
 

@@ -18,23 +18,7 @@ const MONTH_SHORT = [
 
 /** Календарный месяц для фискальной колонки бюджета */
 export function fiscalMonthToDate(fiscalYear: number, monthIndex: number): Date {
-  const name = BUDGET_MONTHS[monthIndex];
-  const calMonthMap: Record<string, number> = {
-    Март: 2,
-    Апрель: 3,
-    Май: 4,
-    Июнь: 5,
-    Июль: 6,
-    Август: 7,
-    Сентябрь: 8,
-    Октябрь: 9,
-    Ноябрь: 10,
-    Декабрь: 11,
-    Январь: 0,
-  };
-  const m = calMonthMap[name] ?? 0;
-  const y = name === "Январь" ? fiscalYear + 1 : fiscalYear;
-  return new Date(y, m, 1);
+  return new Date(fiscalYear, monthIndex + 1, 1);
 }
 
 function monthLabel(d: Date): string {

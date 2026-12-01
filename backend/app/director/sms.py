@@ -358,7 +358,7 @@ def recent(offset: Offset = 0, q: Search = "", bank: Literal["vtb", "tbank", ""]
             "categories": catalog, "has_more": len(batch) > 50}
 
 @router.get("/budget-fact")
-def budget_fact(month: str = Query(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")):
+def budget_fact(month: str = Query(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$"), history: bool = False):
     from datetime import datetime
     try:
         start = datetime.strptime(month, "%Y-%m").date()
@@ -367,6 +367,17 @@ def budget_fact(month: str = Query(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")):
     owner = get_or_create_default_user_id()
     with db_connection() as conn:
         catalog = owner_budget_categories(conn, owner)
+        if history:
+            grouped = conn.execute("""SELECT to_char(received_at AT TIME ZONE 'Europe/Moscow','YYYY-MM') AS period,
+                coalesce(budget_line_id, CASE WHEN kopecks>0 THEN 'inc-unmapped' ELSE 'exp-unmapped' END),
+                kopecks>0,count(*),sum(abs(kopecks))
+                FROM sms_events WHERE user_id=%s AND budget_line_id IS DISTINCT FROM 'own-transfer'
+                GROUP BY 1,2,3 ORDER BY 1,3 DESC,5 DESC""", (owner,)).fetchall()
+            months = {}
+            for period,line,incoming,count,kopecks in grouped:
+                months.setdefault(period,[]).append({"category":line,"incoming":incoming,"count":count,
+                    "kopecks":int(kopecks),"name":catalog.get(line,{}).get("title","Без категории")})
+            return {"month":month, "items":months.get(month,[]), "months":months}
         rows = conn.execute("""SELECT budget_line_id,kopecks>0 AS incoming,count(*),sum(abs(kopecks))
             FROM sms_events WHERE user_id=%s AND received_at >= (%s::date::timestamp AT TIME ZONE 'Europe/Moscow')
             AND received_at < ((%s::date + interval '1 month') AT TIME ZONE 'Europe/Moscow')

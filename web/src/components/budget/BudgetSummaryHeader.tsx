@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { ArrowDownRight, ArrowUpRight, PiggyBank, TrendingUp, Wallet } from "lucide-react";
 import type { CashFlowBudget, CashFlowMonth } from "../../types/budget";
 import { usePointChange, useSumChange } from "../../hooks/useMetricChange";
-import { formatRub } from "../../utils/format";
+import { formatBudgetRub } from "../../utils/format";
 import { PercentChange } from "../PercentChange";
 
 interface BudgetSummaryHeaderProps {
@@ -51,7 +51,7 @@ export function BudgetSummaryHeader({ data, history = [], currentMonthLabel, rea
         <div className="mt-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <KpiCard
             label="Общий доход"
-            value={ready ? formatRub(data.totalIncome) : "—"}
+            value={ready ? formatBudgetRub(data.totalIncome) : "—"}
             change={incomeChange}
             icon={<ArrowUpRight className="h-4 w-4 text-emerald-400" />}
             accent="border-emerald-500/25 bg-emerald-500/5"
@@ -59,7 +59,7 @@ export function BudgetSummaryHeader({ data, history = [], currentMonthLabel, rea
           />
           <KpiCard
             label="Общие расходы"
-            value={ready ? formatRub(data.totalExpense) : "—"}
+            value={ready ? formatBudgetRub(data.totalExpense) : "—"}
             change={expenseChange}
             invertColors
             icon={<ArrowDownRight className="h-4 w-4 text-rose-400" />}
@@ -68,7 +68,7 @@ export function BudgetSummaryHeader({ data, history = [], currentMonthLabel, rea
           />
           <KpiCard
             label="Чистый поток (дельта)"
-            value={ready ? formatRub(data.netCashFlow) : "—"}
+            value={ready ? formatBudgetRub(data.netCashFlow) : "—"}
             change={netChange}
             icon={
               positive ? (

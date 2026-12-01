@@ -2,8 +2,9 @@ import { usePortfolio } from "../context/PortfolioContext";
 import { useDirectorValues } from "../services/directorValues";
 import { resolveBalances, useBalances } from "./assets/BankBalances";
 import { portfolioBook } from "./assets/portfolioBook";
-import { portfolioBudgetLines, portfolioFacts, withPortfolioLines } from "./budget/portfolioBudget";
+import { portfolioBudgetLines, withPortfolioLines } from "./budget/portfolioBudget";
 import { orderedBudgetRows } from "../utils/budgetRowOrder";
+import { budgetActualRows } from "./budget/bankFactLines";
 import { useMemo } from "react";
 import { BUDGET_MONTHS } from "../data/budget2025";
 import { buildCashFlowFromBudget } from "../data/cashFlowExtended";
@@ -58,16 +59,17 @@ export function BudgetDashboard() {
     return [year, orderedBudgetRows(withPortfolioLines(rowsByYear[String(year)] ?? [], lines), orderByYear?.[year])];
   })), [years,rowsByYear,orderByYear,book,currentMonth,assetDetailsRevision,director]);
   const rows = yearsWithPortfolios[selectedYear] ?? [];
-  const lines = rows.filter(row => row.id.startsWith("portfolio:"));
-  const additions=portfolioFacts(lines,selectedMonthIndex);
-  const extra=(incoming:boolean) => additions.filter(a => a.incoming === incoming).reduce((sum,a) => sum+a.kopecks,0)/100;
-  const fact = {...bankFact, rows:bankFact.rows ? [...bankFact.rows,...additions] : null,
-    income:bankFact.income+extra(true), expense:bankFact.expense+extra(false)};
-
-  const cashFlowHistory = useMemo(
-    () => buildCashFlowFromBudget(yearsWithPortfolios, years),
-    [yearsWithPortfolios, years],
-  );
+  const actualYears = useMemo(() => Object.fromEntries(years.map(year => [year,
+    budgetActualRows(yearsWithPortfolios[year], BUDGET_MONTHS.map((_,i)=>budgetMonthKey(year,i)), bankFact.months,currentMonth)
+  ])), [years,yearsWithPortfolios,bankFact.months,currentMonth]);
+  const fact = bankFact;
+  const cashFlowHistory = useMemo(() => {
+    const historyYears = Object.fromEntries(years.filter(year=>year<=selectedYear).map(year=>{
+      const rows = actualYears[year];
+      return [year,year===selectedYear ? rows.map(row=>({...row,months:row.months.map((v,i)=>i<=selectedMonthIndex?v:null)})) : rows];
+    }));
+    return buildCashFlowFromBudget(historyYears, years);
+  }, [actualYears,years,selectedYear,selectedMonthIndex]);
 
   const summaryData = useMemo(() => {
     const totals = {income:fact.income,expense:fact.expense,net:fact.income-fact.expense};
@@ -94,11 +96,11 @@ export function BudgetDashboard() {
         currentMonthLabel={label}
       />
       {balances.status && <p role="status" className="text-sm text-slate-400">{balances.status}</p>}
-      <Budget2025Table rows={rows} fact={fact} />
+      <Budget2025Table rows={rows} actualRows={actualYears[selectedYear]} fact={fact} />
 
       <div className="grid items-stretch gap-6 lg:grid-cols-12">
         <div className="lg:col-span-8">
-          <CashFlowChart rowsByYear={yearsWithPortfolios} />
+          <CashFlowChart rowsByYear={actualYears} />
         </div>
         <div className="lg:col-span-4">
           <UpcomingTransactions

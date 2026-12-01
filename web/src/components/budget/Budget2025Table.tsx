@@ -10,7 +10,7 @@ import {
   buildBudgetMonthDonutDataForContext,
   toDonutSlices,
 } from "../../utils/budgetMonthDonuts";
-import { ensurePlanSnapshot, shouldShowFactDonut } from "../../utils/budgetPlanSnapshots";
+import { ensurePlanSnapshot } from "../../utils/budgetPlanSnapshots";
 import { findLastDescendantIndex, rowCanHaveSubLines } from "../../utils/budgetRowOps";
 import { BALANCE_ROW_ID } from "../../utils/budgetRollups";
 import { DragScrollArea } from "../ui/DragScrollArea";
@@ -30,7 +30,7 @@ import { BudgetRowGrip } from "./BudgetRowGrip";
 import { budgetHierarchy } from "../../utils/budgetRowOrder";
 import { useBudgetColumns } from "./BudgetColumns";
 
-export function Budget2025Table({rows, fact}:{rows:BudgetTableRow[]; fact:ReturnType<typeof useOperationFact>}) {
+export function Budget2025Table({rows, actualRows, fact}:{rows:BudgetTableRow[]; actualRows:BudgetTableRow[]; fact:ReturnType<typeof useOperationFact>}) {
   const {
     catalog, years, orderSiblings,
     selectedYear,
@@ -73,14 +73,16 @@ export function Budget2025Table({rows, fact}:{rows:BudgetTableRow[]; fact:Return
     () => buildBudgetMonthDonutDataForContext(selectedYear, selectedMonthIndex, planRows, hasDirectorPlan),
     [selectedYear, selectedMonthIndex, planRows, hasDirectorPlan],
   );
-  const adjusted = fact.rows?.some(r=>r.director);
-  const factTitle = adjusted ? "Факт со сверкой" : "Факт за месяц";
-  const useBank=monthKey>="2026-11" || !!adjusted || !!fact.rows?.some(row => row.portfolio);
-  const hasFactColumn = useBank || Boolean(fact.rows?.length);
+  const [view,setView] = useState<"fact"|"plan">("fact");
+  const plan = useMemo(()=>new Map(planRows.map(row=>[row.id,row])),[planRows]);
+  const actual = useMemo(()=> new Map(actualRows.map(row=>[row.id,row])),[actualRows]);
+  const confirmations = useDirectorValues().filter(v=>v.scope==="budget" && v.metric==="fact" && v.month===monthKey);
+  const factTitle = "Факт за месяц";
+
   const categoryFact = bankFactLines(rows, fact.rows ?? []);
   const bankSlices=(incoming:boolean)=>(fact.rows??[]).filter(r=>r.incoming===incoming).map((r,i)=>({name:r.name,value:r.kopecks/100,color:["#22d3ee","#4ade80","#a78bfa","#fbbf24","#fb7185"][i%5]!}));
   const factByCategory = new Map((fact.rows ?? []).map(r => [r.category, r]));
-  const showFactDonut = shouldShowFactDonut(monthDonuts.phase);
+
 
   const toggleCollapse = (id: string) => {
     setCollapsed((prev) => {
@@ -112,10 +114,21 @@ export function Budget2025Table({rows, fact}:{rows:BudgetTableRow[]; fact:Return
     }
   };
 
-  const keys = ["Статья", ...(hasFactColumn ? ["Факт"] : []), ...BUDGET_MONTHS];
+  const keys = ["Статья", "Факт", ...BUDGET_MONTHS];
 
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <div role="group" aria-label="Значения по месяцам" className="inline-flex gap-1 rounded-lg border border-slate-700 p-1">
+          {(["fact","plan"] as const).map(value=><button type="button" key={value} aria-pressed={view===value}
+            className="rounded px-3 py-1.5 text-sm aria-pressed:bg-slate-700" onClick={()=>setView(value)}>
+            {value==="fact"?"Факт по операциям":"План по месяцам"}</button>)}
+        </div>
+        <span className="text-xs text-slate-400">Портфели показаны справочно. Итоги факта включают только операции бюджета.</span>
+      </div>
+      {confirmations.length>0 && <details className="text-sm text-slate-400"><summary>Ручная сверка · {BUDGET_MONTHS[selectedMonthIndex]}</summary>
+        {confirmations.map(v=><div key={v.target}>{catalog.find(c=>c.id===v.target)?.title ?? v.target} · {formatCell(v.amount)} ₽</div>)}
+      </details>}
       <div className="budget-toolbar flex flex-wrap items-end justify-between gap-3">
         <p className="hidden text-xs text-slate-500 lg:block">
           Выбери строку для добавления или удаления. Двойной клик по названию — переименовать. Суммы в рублях.
@@ -155,7 +168,7 @@ export function Budget2025Table({rows, fact}:{rows:BudgetTableRow[]; fact:Return
                 <th className="relative lg:sticky lg:left-0 z-10 bg-slate-950 px-3 py-2 text-center text-xs font-semibold uppercase tracking-wider text-slate-500">
                   Статья{columns.handle("Статья")}
                 </th>
-                {hasFactColumn && <th scope="col" aria-label={`${factTitle} · ${BUDGET_MONTHS[selectedMonthIndex]}`} className="relative px-2 text-center text-xs text-cyan-200">
+                {<th scope="col" aria-label={`${factTitle} · ${BUDGET_MONTHS[selectedMonthIndex]}`} className="relative px-2 text-center text-xs text-cyan-200">
                   {factTitle} · {BUDGET_MONTHS[selectedMonthIndex]}{columns.handle("Факт")}
                 </th>}
                 {BUDGET_MONTHS.map((month, index) => {
@@ -236,7 +249,7 @@ export function Budget2025Table({rows, fact}:{rows:BudgetTableRow[]; fact:Return
                           <span className="inline-block w-4" />
                         )}
 
-                        {row.id.startsWith("portfolio:") ? <span className={labelClassName} title={row.id.startsWith("portfolio:in:") ? "Прибыль за месяц с учётом изменения стоимости. Пополнения и выводы исключены." : "Пополнения портфеля за месяц, ₽"}>{row.label}</span> : <EditableBudgetLabel
+                        {row.id.startsWith("portfolio:") ? <span className={labelClassName} title={row.id.startsWith("portfolio:in:") ? "Прибыль за месяц с учётом изменения стоимости. Пополнения и выводы исключены." : "Пополнения портфеля за месяц, ₽"}>{row.label} <small>· справочно</small></span> : <EditableBudgetLabel
                           row={row}
                           className={labelClassName}
                           onRename={async (id, label) => {
@@ -247,13 +260,13 @@ export function Budget2025Table({rows, fact}:{rows:BudgetTableRow[]; fact:Return
                         />}
                       </span>
                     </td>
-                    {hasFactColumn && <td className="px-2 py-1 text-center tabular-nums text-cyan-200">
+                    {<td className="px-2 py-1 text-center tabular-nums text-cyan-200">
                       {isBalance ? (fact.rows ? formatCell(fact.income - fact.expense) : "—") : row.id.startsWith("portfolio:") ? formatCell(row.months[selectedMonthIndex] ?? null) : directFact && !directFact.director && categoryFact.totals.get(row.id) === directFact.kopecks ?
                         <a className="underline" href={operationHistoryUrl(monthKey, directFact.incoming, directFact.category)}>
                           {(directFact.kopecks / 100).toLocaleString("ru-RU")}</a> :
-                        categoryFact.totals.has(row.id) ? (categoryFact.totals.get(row.id)! / 100).toLocaleString("ru-RU") : "—"}
+                        formatCell(actual.get(row.id)?.months[selectedMonthIndex] ?? null)}
                     </td>}
-                    {row.months.map((value, monthIndex) => (
+                    {(row.id.startsWith("portfolio:") ? row.months : (view==="fact" ? actual : plan).get(row.id)?.months ?? row.months).map((value, monthIndex) => (
                       <td
                         key={monthIndex}
                         className="px-2 py-1 text-center font-mono tabular-nums text-slate-300"
@@ -262,7 +275,7 @@ export function Budget2025Table({rows, fact}:{rows:BudgetTableRow[]; fact:Return
                       </td>
                     ))}
                   </tr>
-                  {deleting === row.id && <tr><td colSpan={1 + BUDGET_MONTHS.length + Number(hasFactColumn)} className="bg-slate-950 p-3">
+                  {deleting === row.id && <tr><td colSpan={2 + BUDGET_MONTHS.length} className="bg-slate-950 p-3">
                     <div className="sticky left-0 max-w-xs whitespace-normal space-y-2 text-sm">
                       <p>Удалить «{row.label}»{rows[rowIndex+1] && rows[rowIndex+1]!.indent > row.indent ? " с подкатегориями" : ""}?
                         {" "}Операции и суммы перейдут в «{fallbackTitle}».</p>
@@ -302,12 +315,12 @@ export function Budget2025Table({rows, fact}:{rows:BudgetTableRow[]; fact:Return
                       </form>
                       {error && <p role="alert" className="mt-1 text-xs text-rose-300">{error}</p>}
                     </td>
-                    <td colSpan={BUDGET_MONTHS.length + (hasFactColumn ? 1 : 0)} />
+                    <td colSpan={BUDGET_MONTHS.length + 1} />
                   </tr>}
                   </Fragment>
                 );
               })}
-              {hasFactColumn && categoryFact.unmatched.map(entry => <tr key={(entry.category ?? "unknown") + entry.incoming}>
+              {categoryFact.unmatched.map(entry => <tr key={(entry.category ?? "unknown") + entry.incoming}>
                 <td className="lg:sticky lg:left-0 bg-slate-950 px-3 py-1">
                   <a className="text-cyan-300 underline" href={operationHistoryUrl(monthKey, entry.incoming, entry.category)}>
                     {entry.name} · {entry.incoming ? "доход" : "расход"}
@@ -325,26 +338,26 @@ export function Budget2025Table({rows, fact}:{rows:BudgetTableRow[]; fact:Return
           <PlanFactDonut
             title={`Доходы · ${BUDGET_MONTHS[selectedMonthIndex]}`}
             planLabel="План"
-            factLabel={adjusted?"Факт · сверено директором":useBank?"Факт":"Факт"}
+            factLabel="Факт"
             planTotal={monthDonuts.income.planTotal}
-            factTotal={useBank?fact.income:monthDonuts.income.factTotal}
+            factTotal={fact.income}
             planSlices={toDonutSlices(monthDonuts.income.slices, "plan")}
             factSlices={
-              useBank ? bankSlices(true) : showFactDonut ? toDonutSlices(monthDonuts.income.slices, "fact") : []
+              bankSlices(true)
             }
-            showFact={useBank ? !!fact.rows && monthDonuts.phase!=="future" : showFactDonut}
+            showFact={!!fact.rows && monthDonuts.phase!=="future"}
           />
           <PlanFactDonut
             title={`Расходы · ${BUDGET_MONTHS[selectedMonthIndex]}`}
             planLabel="План"
-            factLabel={adjusted?"Факт · сверено директором":useBank?"Факт":"Факт"}
+            factLabel="Факт"
             planTotal={monthDonuts.expense.planTotal}
-            factTotal={useBank?fact.expense:monthDonuts.expense.factTotal}
+            factTotal={fact.expense}
             planSlices={toDonutSlices(monthDonuts.expense.slices, "plan")}
             factSlices={
-              useBank ? bankSlices(false) : showFactDonut ? toDonutSlices(monthDonuts.expense.slices, "fact") : []
+              bankSlices(false)
             }
-            showFact={useBank ? !!fact.rows && monthDonuts.phase!=="future" : showFactDonut}
+            showFact={!!fact.rows && monthDonuts.phase!=="future"}
           />
         </div>
       </div>

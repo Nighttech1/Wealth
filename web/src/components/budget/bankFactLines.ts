@@ -38,3 +38,21 @@ export function bankFactLines(rows: BudgetTableRow[], facts: FactRow[]) {
   }
   return { totals, unmatched };
 }
+
+
+/** Values are stored in kopecks until the final display projection. */
+export function budgetActualRows(rows:BudgetTableRow[], keys:string[], months:Record<string,FactRow[]> | undefined, through:string) {
+  const columns = keys.map(month => {
+    if (!months || month > through) return null;
+    const {totals} = bankFactLines(rows, months[month] ?? []);
+    const income = totals.get("income") ?? 0, expenses = totals.get("expenses") ?? 0;
+    totals.set("income",income);
+    totals.set("expenses",expenses);
+    totals.set("budget:balance",income-expenses);
+    return totals;
+  });
+  return rows.map(row => ({...row, months:columns.map(col => {
+    const value = col?.get(row.id);
+    return value == null ? null : value/100;
+  })}));
+}

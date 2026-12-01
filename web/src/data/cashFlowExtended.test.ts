@@ -29,3 +29,11 @@ describe("cashFlowExtended", () => {
     expect(history).toEqual([]);
   });
 });
+
+it("относит февраль к первому месяцу фискального года, январь к следующему календарному году", () => {
+  const income = getBudgetRowsForYear(2026).find(row => row.id === "income")!;
+  const expense = getBudgetRowsForYear(2026).find(row => row.id === "expenses")!;
+  income.months[0] = 10;
+  expense.months[11] = 2;
+  expect(buildCashFlowFromBudget({2026:[income,expense]},[2026]).map(c=>c.month)).toEqual(["Фев 26","Янв 27"]);
+});

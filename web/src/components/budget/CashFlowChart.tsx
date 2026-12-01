@@ -4,7 +4,7 @@ import {
   sliceCashFlowHistory,
 } from "../../data/cashFlowExtended";
 import { useBudget } from "../../context/BudgetContext";
-import { formatCompact, formatRub } from "../../utils/format";
+import { formatCompact, formatBudgetRub } from "../../utils/format";
 import { YearStepper } from "../ui/YearStepper";
 import {
   Bar,
@@ -55,7 +55,7 @@ export function CashFlowChart({rowsByYear}:{rowsByYear:Record<string,BudgetTable
             Cash Flow
           </h2>
           <p className="mt-1 text-xs text-slate-500">
-            Данные из таблицы бюджета · линия — чистый поток (просадки видны заранее)
+            Поступления и списания по операциям · линия — разница за месяц
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -123,7 +123,7 @@ export function CashFlowChart({rowsByYear}:{rowsByYear:Record<string,BudgetTable
                   expense: "Расход",
                   netFlow: "Чистый поток",
                 };
-                return [formatRub(value), labels[name] ?? name];
+                return [formatBudgetRub(value), labels[name] ?? name];
               }}
             />
             <Legend

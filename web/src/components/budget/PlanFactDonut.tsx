@@ -1,5 +1,5 @@
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
-import { formatRub } from "../../utils/format";
+import { formatBudgetRub } from "../../utils/format";
 import { DonutTooltip } from "../charts/DonutTooltip";
 import { PercentChange } from "../PercentChange";
 
@@ -87,7 +87,7 @@ function DonutHalf({
         {label}
       </p>
       <div className="mt-1 flex items-center justify-center gap-2">
-        <p className={`font-mono text-lg ${totalClass}`}>{formatRub(total)}</p>
+        <p className={`font-mono text-lg ${totalClass}`}>{formatBudgetRub(total)}</p>
         {totalChange !== undefined && <PercentChange value={totalChange} />}
       </div>
       <div className="mt-2 h-[180px]">
@@ -108,7 +108,7 @@ function DonutHalf({
                 <Cell key={s.name} fill={s.color} />
               ))}
             </Pie>
-            <Tooltip content={<DonutTooltip />} />
+            <Tooltip content={<DonutTooltip formatValue={formatBudgetRub} />} />
           </PieChart>
         </ResponsiveContainer>
       </div>
@@ -122,7 +122,7 @@ function DonutHalf({
               />
               <span className="break-words leading-snug">{s.name}</span>
             </span>
-            <span className="shrink-0 font-mono text-slate-500">{formatRub(s.value)}</span>
+            <span className="shrink-0 font-mono text-slate-500">{formatBudgetRub(s.value)}</span>
           </li>
         ))}
       </ul>

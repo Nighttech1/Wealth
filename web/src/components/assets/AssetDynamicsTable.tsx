@@ -56,7 +56,7 @@ function ReturnCell({metric}: {metric?: BrokerMetrics}) {
 }
 
 function rowClass(row: BuiltDynamicsRow): string {
-  if (row.kind === "total") return "bg-amber-500/10 font-semibold text-amber-200/95";
+  if (row.kind === "total") return "bg-[#282319] font-semibold text-amber-200";
   if (row.kind === "invest_income") return "bg-cyan-500/5 text-cyan-300/90 italic";
   if (row.kind === "category") return "bg-slate-900/60 font-semibold text-slate-100";
   return "text-slate-300 hover:bg-white/5";
@@ -472,13 +472,13 @@ export function AssetDynamicsTable({
 
                 return (
                   <tr
-                    key={row.id} data-dynamics-row={row.id}
+                    key={row.id} data-dynamics-row={row.id} data-kind={row.kind}
                     className={`border-b border-slate-800/50 transition ${rowClass(row)}`}
                   >
                     <td
                       className={`relative md:sticky md:left-0 z-10 break-words py-2.5 text-left backdrop-blur-md ${
                         row.kind === "total"
-                          ? "bg-amber-500/15 px-4 font-semibold text-amber-100"
+                          ? "bg-[#282319] px-4 font-semibold text-amber-100"
                           : isCategory
                             ? "bg-slate-900/95 px-2"
                             : "bg-slate-950/95 px-4 pl-10"
