@@ -6,6 +6,7 @@ export { annualMoneyWeightedRate };
 import { manualBasis } from "./portfolioPerformance";
 
 type CashFlow = { day: string; amount: number; valuation?: boolean };
+export type CoverageRow = {id:string; account:string; name:string; rate:number|null; reason:string; value:number|null};
 type PositionFlows = { flows: CashFlow[]; incompleteForecast: boolean; received: number; expected: number; asOf: string };
 const dayFormat = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Moscow" });
 const dayMs = 86400000;
@@ -89,10 +90,10 @@ function observedFlows(source: Balance): DatedFlow[] | null {
   return result;
 }
 
-function brokerFlows(source: Balance, history: DatedFlow[], item: Holding, p: Position, today: string, rates:Record<string,number>): PositionFlows | null {
-  if (item.unpriced || item.valueRub<=0) return null;
+function brokerFlows(source: Balance, history: DatedFlow[], item: Holding, p: Position, today: string, rates:Record<string,number>): PositionFlows | string {
+  if (item.unpriced || item.valueRub<=0) return "Нет положительной оценки. Нужна котировка или подтверждение погашения.";
   const asOf=dayOf(source.observed_at);
-  if (!asOf || asOf>today || asOf.slice(0,4)!==today.slice(0,4)) return null;
+  if (!asOf || asOf>today || asOf.slice(0,4)!==today.slice(0,4)) return "Нет актуальной оценки в этом году.";
   const flows: CashFlow[]=[];
   const currency=p.kind==="available_cash" ? p.instrument?.toLowerCase() : undefined;
   const universe=source.positions ?? [];
@@ -106,7 +107,7 @@ function brokerFlows(source: Balance, history: DatedFlow[], item: Holding, p: Po
     if (currency) {
       const quantity=(row.currency?.toLowerCase()===currency ? Number(row.amount) : 0)
         +(row.fx_unit?.toLowerCase()===currency ? Number(row.fx_quantity) : 0);
-      if (!Number.isFinite(quantity)) return null;
+      if (!Number.isFinite(quantity)) return "В журнале пропущено количество валюты.";
       if (!quantity) continue;
       units+=quantity;
       acquired ||= quantity>0;
@@ -119,7 +120,7 @@ function brokerFlows(source: Balance, history: DatedFlow[], item: Holding, p: Po
       const conflictingKey=row.instrument_key && accountKeys.has(row.instrument_key) && !exact;
       const matches=exact || !conflictingKey && sameSymbol;
       const noKnownInstrument=!row.instrument_key || !accountKeys.has(row.instrument_key);
-      if (row.kind==="transfer" && (matches || noKnownInstrument && (!row.ticker || row.ticker===symbol))) return null;
+      if (row.kind==="transfer" && (matches || noKnownInstrument && (!row.ticker || row.ticker===symbol))) return "Перевод бумаг требует подтверждённой исходной стоимости.";
       if (!matches) continue;
       const value=amountRub(row);
       if (row.kind==="buy") { acquired=true; flows.push({day,amount:-Math.abs(value)}); }
@@ -130,18 +131,54 @@ function brokerFlows(source: Balance, history: DatedFlow[], item: Holding, p: Po
       }
     }
   }
-  if (!acquired || currency && Math.abs(units-Number(p.quantity))>1e-6) return null;
+  if (!acquired) return currency ? "Нет подтверждённого поступления этой валюты." : "Нет покупки по идентификатору бумаги. Нужна выписка о покупке, переводе или обмене.";
+  if (currency && Math.abs(units-Number(p.quantity))>1e-6) return "Количество валюты в журнале расходится с остатком брокера.";
+  if (flows.some(f=>!Number.isFinite(f.amount))) return "Для операции отсутствует сумма или исторический курс.";
   const horizon = today.slice(0,4)+"-12-31";
   const terms = p.bondProjection?.terms;
-  let incompleteForecast = p.kind==="bond" && (!terms || terms.horizon==="offer");
-  if (terms && terms.maturity<=horizon) {
-    // Fixed bonds list the face amount separately after the final coupon.
+  let incompleteForecast = false;
+  const schedule = p.bondProjection?.yearEnd;
+  if (p.kind==="bond" && schedule) {
+    const meta = p.bondProjection!;
+    const face = Number(meta.nominal), units = Number(p.quantity);
+    const fx = rates[(meta.currency??"").toUpperCase()];
+    if (schedule.through!==horizon || meta.asOf!==asOf || !schedule.principal || !(face>0 && fx>0))
+      return "Не подтверждены погашение, амортизация, условия оферты или курс до 31 декабря.";
+    if (!schedule.coupons) return "До 31 декабря не подтверждён купонный график, сумма или право на купон.";
+    let returned = 0;
+    for (const pay of schedule.principal) {
+      if (pay.day<=today || pay.day>horizon) return "Требуется свежая оценка после возврата номинала.";
+      const n=Number(pay.amount);
+      if (!(n>0)) return "Неизвестна сумма возврата номинала.";
+      returned += n;
+      flows.push({day:pay.day, amount:n*units*fx});
+    }
+    if (returned>face+1e-7) return "Сумма погашений превышает остаток номинала.";
+    const remaining = Math.max(0,1-returned/face);
+    let terminal = item.valueRub*remaining;
+    if (schedule.coupons.accruedAtEnd!=null && remaining>0) {
+      const clean = Number(p.price);
+      if (!p.price || !(clean>0) || !p.currency || p.currency.toUpperCase()!==meta.currency?.toUpperCase())
+        return "Не подтверждена чистая цена облигации в валюте номинала.";
+      terminal=(clean*remaining+Number(schedule.coupons.accruedAtEnd))*units*fx;
+    }
+    flows.push({day:horizon,amount:terminal,valuation:true});
+  } else if (p.kind==="bond" && (!terms || (terms.horizon==="offer" && terms.maturity<=horizon))) {
+    return "Нужен подтверждённый график до 31 декабря.";
+  } else if (terms && terms.maturity<=horizon) {
     const redemption = terms.payments.at(-1);
     const fx = rates[terms.currency.toUpperCase()];
-    if (!redemption || redemption.day!==terms.maturity || !(fx>0) || Number(redemption.amount)<=0) return null;
-    flows.push({day:terms.maturity, amount:Number(redemption.amount)*Number(p.quantity)*fx});
+    if (!redemption || redemption.day!==terms.maturity || !(fx>0) || Number(redemption.amount)<=0)
+      return "Нет подтверждённой суммы погашения или курса.";
+    const principal=terms.payments.filter(p=>p.kind==="principal");
+    for (const pay of principal.length ? principal : [redemption]) {
+      if(pay.day<=today) return "Нужен обновлённый график погашений.";
+      flows.push({day:pay.day, amount:Number(pay.amount)*Number(p.quantity)*fx});
+    }
     flows.push({day:horizon, amount:0, valuation:true});
   } else {
+    if (terms?.payments.some(p=>p.kind==="principal" && p.day<=horizon))
+      return "Нужна оценка остатка после частичной амортизации.";
     flows.push({day:horizon, amount:item.valueRub, valuation:true});
   }
   if (["share","bond","etf"].includes(p.kind)) {
@@ -173,20 +210,38 @@ export function annualInvestmentReturn(portfolios: BookPortfolio[], rates:Record
   let eligible=0, incomplete=0, received=0, expected=0;
   let coveredValue=0, totalValue=0, allPriced=true;
   const valuationDays: string[]=[];
+  const rows:CoverageRow[]=[];
   for (const portfolio of portfolios) {
     const source=portfolio.source;
     const history = source && observedFlows(source);
     for (const item of portfolio.items) {
       if (item.cashUnit==="RUB" || item.assetKind==="Задолженность по счёту") continue;
       eligible++;
-      if (item.unpriced || !Number.isFinite(item.valueRub)) allPriced=false;
+      const priced=!item.unpriced && Number.isFinite(item.valueRub) && !(source?.origin==="broker" && item.valueRub<=0);
+      if (!priced) allPriced=false;
       else totalValue+=item.valueRub;
       const p=source?.positions?.find(q=>source.id+"/"+(q.uid||q.figi||q.instrument)===item.id);
       const result=source ? p && history && brokerFlows(source,history,item,p,today,rates) : manualFlows(item,today);
-      if (!result) continue;
-      if (result.incompleteForecast) { incomplete++; continue; }
+      const row:CoverageRow={id:item.id,account:portfolio.title,name:item.name,rate:null,reason:"",value:priced?item.valueRub:null};
+      rows.push(row);
+      if (!result || typeof result==="string") {
+        row.reason=typeof result==="string"?result:source?"Нет полного журнала операций или связанной позиции.":"Нет датированных вложений или текущей оценки.";
+        continue;
+      }
+      if (result.incompleteForecast) {
+        incomplete++;
+        row.reason=p?.kind==="etf"?"Не подтверждены порядок и календарь выплат фонда.":"Неполный календарь выплат или нет курса ожидаемой выплаты.";
+        continue;
+      }
       const rate=annualMoneyWeightedRate(result.flows);
-      if (rate==null) continue;
+      if (rate==null) {
+        const firstBuy=result.flows.filter(f=>f.amount<0).map(f=>f.day).sort()[0];
+        row.reason=result.flows.some(f=>f.amount>0 && firstBuy && f.day<firstBuy)
+          ?"Поступление предшествует первой известной покупке. Нужна история приобретения или обмена."
+          :"Датированные потоки не дают однозначной годовой ставки.";
+        continue;
+      }
+      row.rate=rate;
       percentages.push(rate);
       valuationDays.push(result.asOf);
       received+=result.received;
@@ -200,6 +255,6 @@ export function annualInvestmentReturn(portfolios: BookPortfolio[], rates:Record
   const median=covered ? (percentages[Math.floor((covered-1)/2)]+percentages[Math.floor(covered/2)])/2 : null;
   valuationDays.sort();
   const valueCoverage = allPriced && totalValue>0 ? 100*coveredValue/totalValue : null;
-  return {median, valueCoverage, weighted:annualMoneyWeightedRate(combined), covered, eligible, incomplete, received, expected,
+  return {median, rows, pricedCount:rows.filter(r=>r.value!=null).length, pricedCoverage:totalValue>0?100*coveredValue/totalValue:null, valueCoverage, weighted:annualMoneyWeightedRate(combined), covered, eligible, incomplete, received, expected,
     firstValuation:valuationDays[0], lastValuation:valuationDays.at(-1)};
 }

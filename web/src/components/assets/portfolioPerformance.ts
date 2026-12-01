@@ -144,7 +144,7 @@ function projectedPayments(items: Holding[], convert: Convert, today: Date) {
   for (const item of items) {
     const calendar = item.annualPayouts;
     const units = Number(item.quantity);
-    if (!calendar || !Number.isFinite(units) || units <= 0) return null;
+    if (!calendar || calendar.trailingComplete===false || !calendar.amounts || !Number.isFinite(units) || units <= 0) return null;
     const ageDays = (valuationDay - Date.parse(calendar.asOf)) / 86_400_000;
     if (!Number.isFinite(ageDays) || ageDays < 0 || ageDays > 7) return null;
     if (!oldestDate || calendar.asOf < oldestDate) oldestDate = calendar.asOf;

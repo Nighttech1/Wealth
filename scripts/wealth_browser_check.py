@@ -28,6 +28,22 @@ def check_compact_overview(page):
     expect(header.locator("summary").filter(has_text=re.compile("Состав и даты|Как считается доходность"))).to_have_count(0)
     grid, button = metrics.bounding_box(), plan.bounding_box()
     assert 0 <= button["y"] - (grid["y"] + grid["height"]) <= 32
+    coverage = metrics.get_by_role("button", name=re.compile("медиана открытых позиций"))
+    coverage.focus()
+    coverage.press("Enter")
+    dialog = page.get_by_role("dialog", name="Охват доходности")
+    expect(dialog).to_be_visible()
+    median = metrics.get_by_test_id("annual-median")
+    eligible = int(median.get_attribute("data-eligible"))
+    covered = int(median.get_attribute("data-covered"))
+    expect(dialog.locator("[data-coverage-row]")).to_have_count(eligible)
+    expect(dialog.locator('[data-included="true"]')).to_have_count(covered)
+    if LIVE:
+        print("Portfolio coverage · covered / eligible / priced / % of known value / monthly broker accounts",
+              covered, eligible, median.get_attribute("data-priced"), median.get_attribute("data-priced-share"),
+              median.get_attribute("data-month-accounts"), flush=True)
+    dialog.get_by_role("button", name="Закрыть охват доходности").click()
+    expect(dialog).to_have_count(0)
     toggle = metrics.get_by_role("button", name=re.compile("Годовая ставка счёта"))
     toggle.click()
     expect(metrics.get_by_text("XIRR показывает", exact=False)).to_be_visible()

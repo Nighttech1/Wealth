@@ -115,3 +115,20 @@ it("replaces the terminal bond value with its redemption when it matures before 
   expect(estimate.expected).toBe(2);
   expect(estimate.median).toBeCloseTo(100*Math.expm1(Math.log(1.02)*365/380),8);
 });
+
+it("uses the year's amortization and coupon without requiring later unknown coupons",()=>{
+  const account=brokers(100,95,365,"B");
+  const p=account.positions![0];
+  p.kind="bond";p.price="94";p.accrued="1";
+  p.bondProjection={asOf:"2026-11-30",nominal:"100",currency:"rub",terms:null,
+    yearEnd:{through:"2026-12-31",principal:[{day:"2026-12-15",amount:"20"}],
+      coupons:{accruedAtEnd:"0.5",payments:[{day:"2026-12-15",amount:"3"}]}}};
+  p.annualPayouts!.calendarYear!.payments=[{day:"2026-12-15",amounts:{rub:"3"}}];
+  const calc=()=>annualInvestmentReturn(portfolioBook([],new Map(),[account]),{RUB:1},today);
+  const r=calc();
+  expect(r.covered).toBe(1);
+  const growth=1+r.median!/100;
+  expect(23/growth**(380/365)+(94*.8+.5)/growth**(396/365)).toBeCloseTo(100,7);
+  p.bondProjection.yearEnd!.principal=null;
+  expect(calc().rows[0].reason).toContain("амортизация");
+});

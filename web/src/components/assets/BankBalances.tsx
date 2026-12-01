@@ -6,9 +6,11 @@ import { usePortfolio } from "../../context/PortfolioContext";
 import type { AssetCategory } from "../../types/asset";
 import { useAssetList } from "./AssetListTools";
 
-export type AnnualPayouts = { asOf: string; amounts: Record<string, string>; calendarYear?: { complete: boolean; payments: { day: string; amounts: Record<string, string> }[] } };
+export type AnnualPayouts = { policy?:string; trailingComplete?:boolean; asOf: string; amounts: Record<string, string>; calendarYear?: { complete: boolean; payments: { day: string; amounts: Record<string, string> }[] } };
 export type BondProjection = {
   asOf: string;
+  yearEnd?: {through:string; principal:{day:string;amount:string}[]|null;
+    coupons:{payments:{day:string;amount:string}[];accruedAtEnd:string|null}|null};
   nominal?: string | null;
   currency?: string | null;
   maturity?: string;

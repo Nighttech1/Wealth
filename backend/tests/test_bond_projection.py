@@ -31,3 +31,19 @@ def test_amortization_and_offer_use_only_confirmed_principal(monkeypatch):
     assert "амортизации" in project()["reason"]
     info["floatingCouponFlag"]=True
     assert "сценарий" in project()["reason"]
+
+
+def test_year_end_float_uses_published_coupon_and_stops_at_december(monkeypatch):
+    info = {"maturityDate":"2028-06-01","nominal":{"units":"1000","currency":"rub"},
+            "floatingCouponFlag":True,"couponQuantityPerYear":4}
+    coupons = [{"couponStartDate":"2026-09-15","couponEndDate":"2026-12-15","couponDate":"2026-12-15",
+                "payOneBond":{"currency":"rub","units":"18"}},
+               {"couponStartDate":"2026-12-15","couponEndDate":"2027-03-15","couponDate":"2027-03-15"}]
+    monkeypatch.setattr(bank,"call",lambda _, method, req: {"instrument":info} if method.endswith("BondBy") else {"events":coupons})
+    def calc():
+        return bank.bond_projection(None,{"uid":"test"},date(2026,12,1))
+    assert calc()["terms"] is None
+    assert calc()["yearEnd"]=={"through":"2026-12-31","principal":[],
+                               "coupons":{"payments":[{"day":"2026-12-15","amount":"18"}],"accruedAtEnd":None}}
+    del coupons[0]["payOneBond"]
+    assert calc()["yearEnd"]["coupons"] is None

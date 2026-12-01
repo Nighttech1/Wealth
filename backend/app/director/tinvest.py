@@ -186,7 +186,7 @@ def read_holdings(api, portfolio, limits, catalog):
         key = uid or figi
         kind = security.get("instrumentType", "").lower()
         details = catalog.get(key, {})
-        if key and "exchange" not in details:
+        if key and ("exchange" not in details or kind == "etf" and not details.get("assetUid")):
             method = "CurrencyBy" if kind == "currency" else "GetInstrumentBy"
             try:
                 info = call(api, "InstrumentsService/" + method, {
@@ -195,7 +195,8 @@ def read_holdings(api, portfolio, limits, catalog):
                 }).get("instrument", {})
             except BrokerError:
                 info = {}
-            details = {"name": info.get("name") or details.get("name"), "ticker": info.get("ticker") or details.get("ticker"),
+            details = {"assetUid": info.get("assetUid") or details.get("assetUid"), "isin": info.get("isin") or details.get("isin"),
+                       "name": info.get("name") or details.get("name"), "ticker": info.get("ticker") or details.get("ticker"),
                        "exchange": info.get("exchange"), "denomination": (info.get("nominal") or {}).get("currency") or details.get("denomination")}
             catalog[key] = details
         price = security.get("currentPrice") or {}
@@ -255,7 +256,7 @@ def annual_payouts(api, instrument, kind, end):
         anniversary = date(day.year - 1, 2, 28)
     start = datetime.combine(anniversary + timedelta(days=1), datetime.min.time(),
                              tzinfo=ZoneInfo("Europe/Moscow")).astimezone(timezone.utc)
-    if kind == "share":
+    if kind in {"etf", "share"}:
         method, rows_key, date_key, amount_key = "GetDividends", "dividends", "recordDate", "dividendNet"
     else:
         method, rows_key, date_key, amount_key = "GetBondCoupons", "events", "couponDate", "payOneBond"
@@ -282,7 +283,7 @@ def annual_payouts(api, instrument, kind, end):
             raise ValueError("Invalid per-security payout")
         if stamp <= end:
             totals[currency] = totals.get(currency, Decimal(0)) + amount
-        if kind == "share":
+        if kind in {"share", "etf"}:
             payment_date = row.get("paymentDate")
             if not payment_date:
                 incomplete |= stamp > end
@@ -293,9 +294,13 @@ def annual_payouts(api, instrument, kind, end):
         if not day < pay_day or pay_day.year != day.year:
             continue
         # Today's holdings cannot establish entitlement to a past record date.
-        if kind == "share" and stamp <= end:
+        if kind in {"share", "etf"} and stamp <= end:
             incomplete = True
             continue
+        if kind == "bond":
+            if amount <= 0 or row.get("fixDate") and row["fixDate"][:10] <= day.isoformat():
+                incomplete = True
+                continue
         daily = scheduled.setdefault(pay_day.isoformat(), {})
         daily[currency] = daily.get(currency, Decimal(0)) + amount
     return {
@@ -309,25 +314,86 @@ def annual_payouts(api, instrument, kind, end):
     }
 
 
+def fund_calendar(api, position, instrument, end):
+    day = end.astimezone(ZoneInfo("Europe/Moscow")).date().isoformat()
+    policy = ""
+    if position.get("assetUid"):
+        try:
+            asset = call(api, "InstrumentsService/GetAssetBy", {"id": position["assetUid"]}).get("asset") or {}
+            policy = ((asset.get("security") or {}).get("etf") or {}).get("paymentType", "").strip().casefold()
+        except BrokerError:
+            pass
+    accumulating = {"accumulation", "accumulating", "reinvestment", "реинвестирование", "накопление", "капитализация"}
+    # Public fund terms and ISIN, not a ticker alias or an inference from a blank calendar.
+    # https://cfpro.ru/fund/TMON.html
+    if policy in accumulating or (not policy and position.get("isin") == "RU000A106DL2"):
+        return {"asOf": day, "amounts": {}, "policy": "accumulating",
+                "calendarYear": {"complete": True, "payments": []}}
+    calendar = annual_payouts(api, instrument, "etf", end)
+    if policy not in {"distribution", "distributing", "выплата", "выплата дохода", "распределение"}:
+        calendar["calendarYear"]["complete"] = False
+    calendar["policy"] = policy or "unknown"
+    return calendar
+
+
 def add_annual_payouts(api, positions, cache, attempted, end):
     day = end.astimezone(ZoneInfo("Europe/Moscow")).date()
     earliest = (day - timedelta(days=7)).isoformat()
     for position in positions:
         instrument = position.get("uid") or position.get("figi")
         kind = position["kind"]
-        if not instrument or kind not in {"share", "bond"}:
+        if not instrument or kind not in {"share", "bond", "etf"}:
             continue
         snapshot = cache.get(instrument)
         if instrument not in attempted and (not snapshot or snapshot["asOf"] != day.isoformat() or "calendarYear" not in snapshot):
             attempted.add(instrument)
             try:
-                snapshot = annual_payouts(api, instrument, kind, end)
+                snapshot = fund_calendar(api, position, instrument, end) if kind == "etf" else annual_payouts(api, instrument, kind, end)
                 cache[instrument] = snapshot
             except (BrokerError, ValueError, KeyError, TypeError, InvalidOperation):
                 # Pricing and account balances still sync if the calendar is temporarily unavailable.
                 pass
         if snapshot and earliest <= snapshot["asOf"] <= day.isoformat():
             position["annualPayouts"] = snapshot
+
+
+def horizon_coupons(api, key, day, maturity, frequency, currency):
+    """Confirm coupon periods through year-end, including the next period spanning Dec 31."""
+    start = day.isoformat()
+    end = min(f"{day.year}-12-31", maturity) if maturity else f"{day.year}-12-31"
+    try:
+        response = call(api, "InstrumentsService/GetBondCoupons", {
+            "instrumentId": key, "from": start+"T00:00:00Z", "to": f"{day.year+2}-01-01T00:00:00Z"})
+        events = sorted(response.get("events", []), key=lambda e:e["couponDate"])
+        if not events and frequency == 0:
+            return {"payments": [], "accruedAtEnd": "0"}
+        payments = []
+        covered = start
+        accrued = None
+        for e in events:
+            begin, stop, payday = e["couponStartDate"][:10], e["couponEndDate"][:10], e["couponDate"][:10]
+            if payday <= start:
+                continue
+            if begin > covered or stop < begin:
+                return None
+            pay = e.get("payOneBond") or {}
+            amount = money(pay) if pay.get("currency") == currency else None
+            if payday <= end:
+                if amount is None or amount <= 0 or (e.get("fixDate") or "9999")[:10] <= start:
+                    return None
+                payments.append({"day": payday, "amount": str(amount)})
+            if stop >= end and payday >= end:
+                if payday == end or begin == end:
+                    accrued = "0"
+                elif amount is not None and amount > 0 and begin < end <= stop and stop > begin:
+                    elapsed = (date.fromisoformat(end)-date.fromisoformat(begin)).days
+                    length = (date.fromisoformat(stop)-date.fromisoformat(begin)).days
+                    accrued = str(amount * elapsed / length)
+                return {"payments": payments, "accruedAtEnd": accrued}
+            covered = max(covered, stop)
+        return None
+    except (BrokerError, KeyError, ValueError, TypeError, InvalidOperation):
+        return None
 
 
 def bond_projection(api, position, day):
@@ -347,6 +413,38 @@ def bond_projection(api, position, day):
     def unknown(message):
         return {**report, "reason": message}
 
+    # This horizon concerns principal only. The coupon calendar is checked separately.
+    horizon_end = f"{day.year}-12-31"
+    offer_day = (info.get("callDate") or "")[:10]
+    principal = None
+    if (report["nominal"] and maturity > start and not info.get("indexedNominalFlag")
+            and info.get("bondType") != "BOND_TYPE_REPLACED" and not (start < offer_day <= horizon_end)):
+        if not info.get("amortizationFlag"):
+            principal = [{"day": maturity, "amount": str(face)}] if maturity <= horizon_end else []
+        else:
+            request = {"instrumentId": key, "from": start+"T00:00:00Z",
+                       "to": (date.fromisoformat(maturity)+timedelta(days=1)).isoformat()+"T00:00:00Z", "type": "EVENT_TYPE_MTY"}
+            try:
+                events_data = call(api, "InstrumentsService/GetBondEvents", request)["events"]
+                schedule = []
+                for event in events_data:
+                    if event.get("eventType") != "EVENT_TYPE_MTY":
+                        continue
+                    pay_day = (event.get("payDate") or event["eventDate"])[:10]
+                    if not start < pay_day <= maturity:
+                        continue
+                    payment = event["payOneBond"]
+                    if payment.get("currency") != currency or money(payment) <= 0 or (event.get("fixDate") or "9999")[:10] <= start:
+                        break
+                    schedule.append({"day": pay_day, "amount": str(money(payment))})
+                else:
+                    if sum(Decimal(e["amount"]) for e in schedule) == face:
+                        principal = [e for e in schedule if e["day"] <= horizon_end]
+            except (BrokerError, KeyError, TypeError, ValueError, InvalidOperation):
+                pass
+    report["yearEnd"] = {"through": horizon_end, "principal": principal,
+                         "coupons": horizon_coupons(api, key, day, maturity, info.get("couponQuantityPerYear"), currency)
+                         if report["nominal"] else None}
     if info.get("perpetualFlag"):
         return unknown("У бессрочного выпуска нет даты погашения.")
     if not report["nominal"] or maturity <= start:
@@ -451,13 +549,13 @@ def sync(conn, owner, api, previous):
         for row in saved:
             key = row.get("uid") or row.get("figi")
             saved_terms = row.get("bondProjection")
-            if key and saved_terms and "nominal" in saved_terms and saved_terms.get("asOf") == valuation_day.isoformat():
+            if key and saved_terms and "yearEnd" in saved_terms and saved_terms.get("asOf") == valuation_day.isoformat():
                 bond_cache[key] = saved_terms
             snapshot = row.get("annualPayouts")
             if key and snapshot and snapshot["asOf"] > payout_cache.get(key, {}).get("asOf", ""):
                 payout_cache[key] = snapshot
             if row.get("name") and row.get("ticker"):
-                catalog[row.get("uid") or row.get("figi")] = {k: row[k] for k in ("name", "ticker", "exchange", "denomination") if k in row}
+                catalog[row.get("uid") or row.get("figi")] = {k: row[k] for k in ("name", "ticker", "exchange", "denomination", "isin", "assetUid") if k in row}
     for account in available:
         aid = account["id"]
         portfolio = call(api, "OperationsService/GetPortfolio", {"accountId": aid, "currency": "RUB"})
@@ -478,6 +576,15 @@ def sync(conn, owner, api, previous):
                 except (BrokerError, KeyError, TypeError, ValueError, InvalidOperation):
                     continue
             position["bondProjection"] = bond_cache[key]
+            projection = bond_cache[key]
+            coupons = (projection.get("yearEnd") or {}).get("coupons")
+            if coupons is not None:
+                prior = position.get("annualPayouts")
+                scheduled = [{"day": e["day"], "amounts": {projection["currency"].upper(): e["amount"]}}
+                             for e in coupons["payments"]]
+                position["annualPayouts"] = {**(prior or {}), "asOf": valuation_day.isoformat(),
+                    "trailingComplete": bool(prior and prior.get("trailingComplete", True) and prior["asOf"] == valuation_day.isoformat()),
+                    "calendarYear": {"payments": scheduled, "complete": True}}
         try:
             attach_quote_dates(positions, end, quote_cache, session_cache, lambda method, payload: call(api, method, payload), money)
         except (BrokerError, TypeError, ValueError, KeyError):

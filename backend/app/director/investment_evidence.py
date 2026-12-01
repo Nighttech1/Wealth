@@ -45,7 +45,26 @@ def relative_series(p, qty, flows, currency_flows, rates, calendar, terms, obser
                 if today < payment["day"] <= horizon:
                     for ccy, amount in payment["amounts"].items():
                         days[payment["day"]] += qty * Decimal(amount) * fx(ccy)
-            if terms and terms["maturity"] <= horizon:
+            meta = p.get("bondProjection") or {}
+            schedule = meta.get("yearEnd")
+            if schedule is not None:
+                if not schedule.get("coupons") or schedule.get("principal") is None or schedule["through"] != horizon:
+                    return None
+                returned = Decimal(0)
+                rate = fx(meta["currency"])
+                for payment in schedule["principal"]:
+                    if not today < payment["day"] <= horizon:
+                        return None
+                    n = Decimal(payment["amount"])
+                    returned += n
+                    days[payment["day"]] += qty * n * rate
+                remaining = 1 - returned / Decimal(meta["nominal"])
+                if remaining < 0:
+                    return None
+                accrued = schedule["coupons"]["accruedAtEnd"]
+                days[horizon] += (qty * rate * (Decimal(p["price"]) * remaining + Decimal(accrued))
+                                  if remaining and accrued is not None else value * remaining)
+            elif terms and terms["maturity"] <= horizon:
                 final = terms["payments"][-1]
                 if final["day"] != terms["maturity"] or Decimal(final["amount"]) <= 0:
                     return None
@@ -110,7 +129,9 @@ def report(accounts, rates):
                 "calendar_as_of": calendar.get("asOf"), "calendar_complete": year.get("complete"),
                 "remaining_payments": [(e["day"], all(Decimal(v)>0 for v in e["amounts"].values())) for e in year.get("payments", [])],
                 "bond_reason": bond.get("reason"), "maturity": bond.get("maturity"), "bond_horizon": terms.get("horizon"),
-                "offer": bond.get("offer"), "terms": bool(terms),
+                "year_end_principal": (bond.get("yearEnd") or {}).get("principal") is not None,
+                "year_end_coupons": (bond.get("yearEnd") or {}).get("coupons") is not None,
+                "fund_policy": calendar.get("policy"), "offer": bond.get("offer"), "terms": bool(terms),
                 "relative_flows": relative_series(p, qty, [] if cash else flows, relevant, rates, year, terms, snapshot.astimezone(MOSCOW)),
                 "first_buy": min((f["at"].astimezone(MOSCOW).date().isoformat() for f in flows if f["kind"] == "buy"), default=None),
                 "first_payout": min((f["at"].astimezone(MOSCOW).date().isoformat() for f in flows if f["kind"] == "payout"), default=None),
