@@ -21,40 +21,6 @@ docker logs --since 24h "$api" 2>&1 | awk '
   /"PUT \/api\/v1\/director\/sms\/sources HTTP/ {counts["source",$(NF-1)]++}
   /"POST \/api\/v1\/director\/sms\/categories HTTP/ {counts["category",$(NF-1)]++}
   END {for (key in counts) {split(key,k,SUBSEP); if (k[2] ~ /^[0-9][0-9][0-9]$/) print "Category write HTTP",k[1],k[2],counts[key]}}'
-docker exec -i "$api" python - <<'PYDIAG'
-from collections import Counter
-from app.db import db_connection
-from app.director import sms_sources as sources
-from app.budget_categories_catalog import owner_budget_categories
-from app.user_context import get_or_create_default_user_id
-from pydantic import ValidationError
-from fastapi import HTTPException
-owner = get_or_create_default_user_id()
-with db_connection() as conn:
-    catalog = owner_budget_categories(conn,owner)
-    counts = Counter()
-    offset = 0
-    while True:
-        batch = sources.list_sources(conn, owner, None, None, "", offset, 100)
-        for row in batch["items"]:
-            named = row["type"] == "counterparty"
-            args = {k:row[k] for k in (("type","bank","direction","counterparty_kind","counterparty") if named else ("type","id"))}
-            flow = "income" if row["direction"] == "incoming" else "expense"
-            args["line_id"] = next(k for k,v in catalog.items() if v["flow"] == flow and k != row["line_id"])
-            try:
-                with conn.transaction(force_rollback=True):
-                    if named:
-                        rule = sources.CounterpartyRule(**args)
-                        sources.save_rule(conn,owner,catalog,rule)
-                    else:
-                        sources.assign_event(conn,owner,catalog,row["id"],args["line_id"])
-                counts["valid"] += 1
-            except Exception as error:
-                counts[type(error).__name__] += 1
-        if not batch["has_more"]: break
-        offset += len(batch["items"])
-    print("Category assignment rollback check",dict(counts))
-PYDIAG
 tg=$(docker ps --filter label=com.docker.compose.project=wealth --filter label=com.docker.compose.service=telegram -q)
 curl -fsS http://127.0.0.1:81/health
 echo "Nginx TLS listeners:"

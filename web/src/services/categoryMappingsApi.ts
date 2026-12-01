@@ -56,4 +56,6 @@ export async function saveSourceChanges(changes: SourceChange[]) {
     const json = await response.json().catch(() => null);
     throw Error(typeof json?.detail === "string" ? json.detail : "Не удалось сохранить изменения. Попробуй ещё раз.");
   }
+  const receipt = await response.json();
+  if (receipt.saved !== changes.length) throw Error("Сервер не подтвердил запись категории.");
 }

@@ -768,9 +768,30 @@ def verify_live_sms_sources(page):
             editor.get_by_label("Направление",exact=True).select_option(flow)
             options = editor.get_by_label("Категория",exact=True).locator("option").evaluate_all("options => options.map(o => o.value)")
             choices[flow] = {"own-transfer", *options}
+        catalog = page.request.get(SITE+"/api/v1/director/sms/categories")
+        assert catalog.ok
+        records = catalog.json()["categories"]
+        ids = {c["id"] for c in records}
+        labels = {(c["flow"],c["title"].strip().casefold()) for c in records}
+        for flow in ("income","expense"):
+            editor.get_by_label("Направление",exact=True).select_option(flow)
+            options = editor.get_by_label("Категория",exact=True).locator("option").evaluate_all(
+                "nodes => nodes.map(o => [o.value,o.textContent])")
+            assert all(not key or key in ids or (flow,title.strip().casefold()) not in labels
+                       for key,title in options), "An existing budget category would be created twice"
         # Return only option ids; an assertion failure must not print an owner's row.
         visible = table.locator("tbody tr[data-source-type]").evaluate_all(
             """rows => rows.map(row => [row.dataset.direction, Array.from(row.querySelector('select').options, i=>i.value)])""")
+        # Compare each actual server assignment with the rendered selected option by stable source identity.
+        selected = table.locator("tbody tr[data-source-type]").evaluate_all("""rows => rows.map(row=>{
+          const href=row.querySelector('a')?.href, params=href && new URL(href).searchParams;
+          const key=params ? [params.get('bank'),row.dataset.direction,params.get('counterparty_kind'),params.get('counterparty')] : [row.dataset.operationId];
+          return [key,row.querySelector('select').value];
+        })""")
+        assigned = {(tuple([s["id"]]) if s["type"]=="operation" else
+                     (s["bank"],s["direction"],s["counterparty_kind"],s["counterparty"])):
+                    (s["line_id"] or "") if s["type"]=="counterparty" or s["category_locked"] else "" for s in sources}
+        assert all(assigned.get(tuple(identity)) == value for identity,value in selected), "Saved category differs from the visible selection"
         assert len(visible) == min(len(sources),50), "Unexpected SMS settings row count"
         assert all(choices["income" if direction == "incoming" else "expense"] == set(options)
                    for direction, options in visible), "Some available budget categories are missing from the sources"
@@ -778,6 +799,49 @@ def verify_live_sms_sources(page):
         expect(page.get_by_text("Источники появятся после получения банковских SMS.")).to_be_visible()
     print("Owner SMS source coverage:", len(history), "events,", named, "named groups,",
           unnamed, "individual unnamed operations,", bank_count, "banks")
+
+
+def verify_legacy_budget_assignment(page, width, event_id):
+    # Restore the old budget format, while all SMS reads and writes go to the real preview API.
+    assert not LIVE
+    label, canonical = ("Зал", "gym") if width < 768 else ("Бассейн", "pool")
+    with page.context.browser.new_context(storage_state={"cookies":page.context.cookies(), "origins":[]},
+            ignore_https_errors=True, viewport={"width":width,"height":900}) as isolated:
+        tab = isolated.new_page()
+        tab.route("**/api/v1/sync/state", lambda route: route.fulfill(json={"keys":{}, "updated_at":None})
+                  if route.request.method=="GET" else route.abort())
+        tab.goto(SITE+"/settings#category-rules")
+        field = tab.locator(f'tr[data-operation-id="{event_id}"] select')
+        expect(field).to_be_enabled()
+        tab.evaluate("""label => {
+          const key="finance-budget-store", state=JSON.parse(localStorage.getItem(key));
+          for (const year of state.years) {
+            const rows=state.rowsByYear[year];
+            rows.splice(rows.findIndex(r=>r.id==="expenses")+1,0,{
+              id:"line-old-device", kind:"line", indent:1, label, months:Array(12).fill(100)
+            });
+          }
+          localStorage.setItem(key,JSON.stringify(state));
+        }""", label)
+        tab.reload()
+        expect(field.locator("option:checked")).to_have_text("Без категории")
+        with tab.expect_response(lambda r:r.request.method=="PUT" and r.url.endswith("/sms/sources")) as write:
+            field.select_option(label=label)
+        assert write.value.ok
+        with tab.expect_response(lambda r:"/sms/sources?" in r.url):
+            tab.locator("#category-rules").get_by_role("button",name="Обновить",exact=True).click()
+        expect(field.locator("option:checked")).to_have_text(label)
+        expect(field).to_have_value(canonical)
+        nav = tab.get_by_role("navigation", name="Мобильная навигация" if width<768 else "Основные разделы", exact=True)
+        nav.get_by_role("link",name="Операции",exact=True).click()
+        expect(tab.locator(f'tr[data-event-id="{event_id}"] select')).to_have_value(canonical)
+        nav.get_by_role("link",name="Настройки",exact=True).click()
+        expect(field).to_have_value(canonical)
+        tab.reload()
+        expect(field.locator("option:checked")).to_have_text(label)
+        res = tab.request.get(SITE+"/api/v1/director/sms/sources?limit=100")
+        assert res.ok and any(x["id"]==event_id and x["line_id"]==canonical for x in res.json()["items"])
+    print("Legacy budget category retained after refresh, navigation and full reload",width)
 
 
 def verify_preview_sms_sources(page, width, device_token):
@@ -841,6 +905,8 @@ def verify_preview_sms_sources(page, width, device_token):
     expect(receive.locator(f'option[value="{custom}"]')).to_have_count(0)
     for row in (shop, send, receive, unnamed):
         expect(row.locator('option[value="own-transfer"]')).to_have_count(1)
+
+    verify_legacy_budget_assignment(page, width, single["event_id"])
 
     def choose(row, value):
         with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/sms/sources")) as saved:

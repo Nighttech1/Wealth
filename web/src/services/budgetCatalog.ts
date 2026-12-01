@@ -23,6 +23,10 @@ export function watchFinanceChanges(refresh: () => void) {
   };
 }
 
+class CategoryWriteError extends Error {
+  constructor(message:string, readonly status:number) { super(message); }
+}
+
 export async function saveBudgetCategory(title: string, flow: BudgetCategory["flow"], id?: string, existing = false, parent_id?:string) {
   const response = await fetch(catalogEndpoint + (existing ? "/" + encodeURIComponent(id!) : ""), {
     method: existing ? "PUT" : "POST", headers: { "Content-Type": "application/json" },
@@ -30,7 +34,7 @@ export async function saveBudgetCategory(title: string, flow: BudgetCategory["fl
   });
   if (!response.ok) {
     const detail = await response.json().catch(() => null);
-    throw new Error(typeof detail?.detail === "string" ? detail.detail : "Не удалось сохранить категорию.");
+    throw new CategoryWriteError(typeof detail?.detail === "string" ? detail.detail : "Не удалось сохранить категорию.", response.status);
   }
   const saved: BudgetCategory = await response.json();
   announceFinanceChange();
@@ -50,10 +54,41 @@ export async function deleteBudgetCategory(id: string, flow: BudgetCategory["flo
   announceFinanceChange();
 }
 
+const titleKey = (title:string) => title.normalize("NFC").trim().replace(/\s+/g," ").toLocaleLowerCase("ru");
+
+function matchingBudgetCategory(choice:BudgetCategory, catalog:BudgetCategory[]) {
+  const exact = catalog.find(c => c.id === choice.id && c.flow === choice.flow);
+  if (exact) return exact;
+  const title = titleKey(choice.title);
+  const matches = catalog.filter(c => c.flow === choice.flow && titleKey(c.title) === title);
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+export async function resolveBudgetChoice(choice:BudgetCategory, catalog:BudgetCategory[]) {
+  const known = matchingBudgetCategory(choice, catalog);
+  if (known) return known.id;
+  try {
+    return (await saveBudgetCategory(choice.title, choice.flow, choice.id)).id;
+  } catch (error) {
+    if (!(error instanceof CategoryWriteError) || error.status !== 409) throw error;
+    // Another tab may already have registered this category under its legacy or server id.
+    const result = await fetch(catalogEndpoint, {cache:"no-store"});
+    if (result.ok) {
+      const fresh = await result.json();
+      if (!Object.hasOwn(fresh.deleted ?? {},choice.id)) {
+        const registered = matchingBudgetCategory(choice, fresh.categories);
+        if (registered) return registered.id;
+      }
+    }
+    throw error;
+  }
+}
+
 /** The rendered budget supplies labels, direction and order for both settings selects. */
 export function budgetChoices(rows: BudgetTableRow[], catalog: BudgetCategory[]) {
   const known = new Map(catalog.map(c => [c.id, c]));
   const choices: BudgetCategory[] = [];
+  const used = new Set<string>();
   let flow: BudgetCategory["flow"] | undefined;
   for (const row of rows) {
     if (row.kind === "section") {
@@ -63,7 +98,10 @@ export function budgetChoices(rows: BudgetTableRow[], catalog: BudgetCategory[])
     const entry = known.get(row.id);
     if (!flow || row.id.startsWith("plan-") || row.id.startsWith("portfolio:") ||
         (row.kind !== "line" && !(row.kind === "group" && entry))) continue;
-    choices.push({id:row.id, title:row.label, flow});
+    const choice = {id:row.id, title:row.label, flow};
+    const id = matchingBudgetCategory(choice, catalog)?.id ?? row.id;
+    if (!used.has(id)) choices.push({...choice, id});
+    used.add(id);
   }
   return choices;
 }

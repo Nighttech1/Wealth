@@ -46,3 +46,14 @@ it("keeps owner choices and real operations, omitting empty historical examples 
   unused.months[3] = 500;
   expect(budgetLayout([root, unused], entries, {}).map(r => r.id)).toContain("restaurants");
 });
+
+it("uses the server category id for a saved budget row with the same title and direction", () => {
+  const expense = row("expenses","Расходы",0,"section");
+  const local = row("old-local-gym"," ЗАЛ ",1,"line");
+  local.months[1] = 300;
+  const entries: BudgetCategory[] = [
+    {id:"gym",title:"Зал",flow:"expense",inactive:true},
+    {id:"incoming-gym",title:"ЗАЛ",flow:"income",inactive:true},
+  ];
+  expect(budgetChoices(budgetLayout([expense,local],entries,{}),entries).map(c=>c.id)).toEqual(["gym"]);
+});

@@ -189,6 +189,7 @@ class CategoryCreate(CategoryTitle):
 def evidenced_categories(conn, owner):
     rows = conn.execute("""
         SELECT DISTINCT budget_line_id FROM sms_events WHERE user_id=%(owner)s
+        UNION SELECT line_id FROM sms_counterparty_rules WHERE user_id=%(owner)s
         UNION SELECT line_id FROM owner_budget_categories WHERE user_id=%(owner)s
         UNION SELECT parent_id FROM owner_budget_categories WHERE user_id=%(owner)s
         UNION SELECT target FROM director_period_values WHERE user_id=%(owner)s AND scope='budget'

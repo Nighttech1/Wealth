@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { useBudget } from "../../context/BudgetContext";
-import { announceFinanceChange, budgetChoices, saveBudgetCategory, watchFinanceChanges } from "../../services/budgetCatalog";
+import { announceFinanceChange, budgetChoices, resolveBudgetChoice, watchFinanceChanges } from "../../services/budgetCatalog";
 import {
   counterpartyRole, loadSmsSources, saveSourceChanges, smsAmount, smsBankNames, smsDate, sourceKey,
   type SmsSource, type SourceChange,
@@ -37,6 +37,7 @@ export function BankCategoryMappingsPanel() {
   const [page, setPage] = useState<{items: SmsSource[]; has_more:boolean} | null>(null);
   const [error, setError] = useState("");
   const [pending, setPending] = useState<Record<string,string>>({});
+  const [failed, setFailed] = useState<Record<string,{lineId:string; message:string}>>({});
   const [status, setStatus] = useState("");
   useEffect(() => watchFinanceChanges(() => setRevision(v => v+1)), []);
 
@@ -64,11 +65,10 @@ export function BankCategoryMappingsPanel() {
          counterparty_kind:item.counterparty_kind, line_id:lineId || null};
     setPending(previous => ({...previous, [key]:lineId}));
     setStatus("");
+    setFailed(previous => {const next = {...previous}; delete next[key]; return next;});
     try {
       const category = choices.find(c => c.id === lineId);
-      if (category && !catalog.some(c => c.id === lineId)) {
-        await saveBudgetCategory(category.title, category.flow, category.id);
-      }
+      if (category) change.line_id = await resolveBudgetChoice(category, catalog);
       await saveSourceChanges([change]);
       setPage(previous => previous && ({...previous, items:previous.items.map(source => sourceKey(source) === key
         ? {...source, line_id:change.line_id, ...(source.type === "operation" ? {category_locked:!!lineId} : {})}
@@ -76,7 +76,8 @@ export function BankCategoryMappingsPanel() {
       setStatus("Сохранено");
       announceFinanceChange();
     } catch (err) {
-      setStatus(err instanceof Error ? err.message : "Не удалось сохранить категорию. Выбери её ещё раз.");
+      const message = err instanceof Error ? err.message : "Не удалось связаться с Wealth.";
+      setFailed(previous => ({...previous, [key]:{lineId,message}}));
     } finally {
       setPending(previous => {
         const next = {...previous};
@@ -147,6 +148,10 @@ export function BankCategoryMappingsPanel() {
                   {choices.filter(c => c.flow === flow).map(c => <option key={c.id} value={c.id}>{c.title}</option>)}
                   <option value="own-transfer">Между своими счетами</option>
                 </select>
+                {failed[key] && <div role="alert" className="mt-1 text-xs text-amber-300">
+                  Категория не сохранена. {failed[key].message}{" "}
+                  <button type="button" className="underline" onClick={()=>choose(item,failed[key].lineId)}>Повторить</button>
+                </div>}
               </td>
             </tr>;
           })}</tbody>
