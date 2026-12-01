@@ -5,7 +5,7 @@ import { performanceLabels } from "./performanceLabels";
 import { calendarYearPayoutReturn } from "./portfolioPerformance";
 import type { BookPortfolio } from "./portfolioBook";
 import { ReturnCoverageDialog } from "./ReturnCoverageDialog";
-import { calculatePortfolioPeriod, consolidateAccounts, type PortfolioPeriodResult, type ResultPeriod } from "./periodResult";
+import { brokerLifetimeResult, calculatePortfolioPeriod, consolidateAccounts, type PortfolioPeriodResult, type ResultPeriod } from "./periodResult";
 
 type Metric = keyof typeof performanceLabels;
 const overviewMetrics: Metric[] = ["total","income","median","annual","change","weighted"];
@@ -53,9 +53,16 @@ export function PerformanceSummary({ portfolios, reports, period, returns }: {
   const monthSummary=monthAccount.amount!=null
     ? "Все брокерские счета ("+monthReports.length+") за "+monthName+" · "+show(monthAccount.amount,true)
     : "Полный результат брокерских счетов за "+monthName+" пока недоступен.";
+  const lifetime=useMemo(()=>returns?brokerLifetimeResult(portfolios,fx.currency):null,[portfolios,fx.currency,returns]);
+  const lifetimeText=lifetime ? "С открытия брокерских счетов ("+monthReports.length+"), "+dateLabel(lifetime.periodStart)+
+    " — "+dateLabel(lifetime.asOf)+" · "+show(lifetime.amount,true)+
+    (lifetime.annualRate==null?"":" · "+annualPercent(lifetime.annualRate)+" годовых") : null;
+  const selectedBrokers=period==="all"?lifetime:consolidateAccounts(reports.filter((_,i)=>portfolios[i]?.source?.origin==="broker"));
+  const scoped=!!returns && fact.annualRate==null && selectedBrokers?.annualRate!=null;
+  const annualFact=scoped?selectedBrokers!:fact;
   const values: Record<Metric,string> = {
     total: show(factsTotal,true), annual: show(annual.amount), income:show(paidTotal), change:show(annual.expected),
-    median:annualPercent(returns?.median ?? null), weighted:annualPercent(fact.annualRate)
+    median:annualPercent(returns?.median ?? null), weighted:annualPercent(annualFact.annualRate)
   };
   const incomplete = !annual.complete ? " · неполные данные" : "";
   const details: Record<Metric,string> = {
@@ -65,7 +72,7 @@ export function PerformanceSummary({ portfolios, reports, period, returns }: {
     change: annual.year+" г."+incomplete,
     median: returns ? `${returns.covered}/${returns.eligible} позиций`+
       (returns.pricedCoverage==null ? "" : " · "+annualPercent(returns.pricedCoverage)+(returns.pricedCount<returns.eligible?" известной стоимости":" стоимости"))+" · XIRR в ₽" : "",
-    weighted: fact.annualRate==null ? "Недостаточно данных для ставки" : `${fact.days} дн. · годовых`
+    weighted: annualFact.annualRate==null ? "Недостаточно данных для ставки за выбранный период" : (scoped?"Все брокерские счета · ":"")+dateLabel(annualFact.periodStart)+" — "+dateLabel(annualFact.asOf)
   };
   const positionsByType = portfolios.flatMap(p=>p.source?.positions ?? []);
   const quotes = positionsByType.filter(p=>!["available_cash","currency"].includes(p.kind));
@@ -102,7 +109,7 @@ export function PerformanceSummary({ portfolios, reports, period, returns }: {
         </div>;
       })}
     </dl>
-    {coverageOpen && returns && <ReturnCoverageDialog rows={returns.rows} reports={monthReports} accountSummary={monthSummary} close={()=>setCoverageOpen(false)}/>}
+    {coverageOpen && returns && <ReturnCoverageDialog rows={returns.rows} reports={monthReports} accountSummary={monthSummary} lifetimeSummary={lifetimeText} close={()=>setCoverageOpen(false)}/>}
     {!returns && <section aria-label="Сверка стоимости" className="mt-3 border-t border-slate-700/70 pt-2 text-xs text-slate-300">
       <div className="flex flex-wrap gap-x-2 gap-y-1" data-reconciliation>
         <span>Было <b>{show(fact.opening)}</b></span><span>+ внесено <b>{show(fact.deposits)}</b></span>

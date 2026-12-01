@@ -2,7 +2,7 @@ import { Wallet } from "lucide-react";
 import { describe, expect, it } from "vitest";
 import type { Balance, Position, RoiFlow } from "./BankBalances";
 import { portfolioBook, type BookPortfolio } from "./portfolioBook";
-import { calculatePortfolioPeriod, consolidateAccounts } from "./periodResult";
+import { brokerLifetimeResult, calculatePortfolioPeriod, consolidateAccounts } from "./periodResult";
 import { uniqueAnnualRate } from "./periodResultRates";
 import { saveAssetDetail } from "../../utils/assetDetailStore";
 
@@ -98,4 +98,15 @@ describe("факт позиций из датированных операций
     expect(uniqueAnnualRate([{day:"2025-01-01",amount:-100},{day:"2026-01-01",amount:-5}])).toBeNull();
     expect(uniqueAnnualRate([{day:"2025-01-01",amount:-100},{day:"2026-01-01",amount:110}])).toBeCloseTo(10);
   });
+});
+
+it("consolidates different broker inception dates only with complete external cash flows",()=>{
+  const a=source([],[],[flow("deposit",1000,{at:"2025-12-01T12:00:00Z"})]);
+  const b=source([],[],[flow("deposit",500,{at:"2026-06-01T12:00:00Z"})]);
+  a.roi_since="2025-12-01";b.roi_since="2026-06-01";a.amount=1100;b.amount=550;b.id="second";
+  const calc=()=>brokerLifetimeResult(portfolioBook([],new Map(),[a,b]),"RUB",today);
+  expect(calc()).toMatchObject({amount:150,opening:0,closing:1650,deposits:1500});
+  expect(calc()?.annualRate).toBeGreaterThan(10);
+  b.roi_complete=false;
+  expect(calc()).toBeNull();
 });

@@ -493,6 +493,26 @@ export function consolidateAccounts(reports:PortfolioPeriodResult[]):PeriodFact 
   }
   return combined;
 }
+// Before an account opened it contributed zero to the investor's combined portfolio.
+// Only extend that boundary when the broker confirms an inception-complete journal.
+export function brokerLifetimeResult(portfolios:BookPortfolio[], currency:string, date=new Date()):PeriodFact|null {
+  const sources=portfolios.flatMap(p=>p.source?.origin==="broker"?[p.source]:[]);
+  if(!sources.length || sources.some(s=>!s.roi_complete || !s.roi_since || !s.roi_flows)) return null;
+  const start=sources.map(s=>day(s.roi_since!)).sort()[0];
+  const ccy=currency.toUpperCase();
+  const reports:PortfolioPeriodResult[]=[];
+  for(const source of sources){
+    const w=boundary(source,"all",day(date));
+    if(!w.fromZero || !w.close || !w.complete || w.open && Number(w.open.amount)!==0) return null;
+    const endValue=fx(source,w.end,num(w.close.amount),"RUB",ccy);
+    const account=tally(source,{...w,start},ccy,w.flows,0,endValue,true);
+    if(account.amount==null) return null;
+    reports.push({account,start,end:w.end,currency:ccy,positions:[]});
+  }
+  const combined=consolidateAccounts(reports);
+  return combined.amount==null?null:combined;
+}
+
 export function calculatePortfolioPeriod(portfolio:BookPortfolio,period:ResultPeriod="ytd",currency="RUB",asOf=new Date()):PortfolioPeriodResult {
   const requested=day(asOf), ccy=currency.toUpperCase();
   return portfolio.source?.origin==="broker"?brokerResult(portfolio,period,ccy,requested):manualResult(portfolio,period,ccy,requested);

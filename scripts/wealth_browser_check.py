@@ -41,7 +41,7 @@ def check_compact_overview(page):
     if LIVE:
         print("Portfolio coverage · covered / eligible / priced / % of known value / monthly broker accounts",
               covered, eligible, median.get_attribute("data-priced"), median.get_attribute("data-priced-share"),
-              median.get_attribute("data-month-accounts"), flush=True)
+              median.get_attribute("data-month-accounts"), "lifetime", dialog.locator("[data-whole-lifetime]").count(), flush=True)
     dialog.get_by_role("button", name="Закрыть охват доходности").click()
     expect(dialog).to_have_count(0)
     toggle = metrics.get_by_role("button", name=re.compile("Годовая ставка счёта"))

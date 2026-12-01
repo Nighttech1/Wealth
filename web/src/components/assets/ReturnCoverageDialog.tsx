@@ -4,8 +4,8 @@ import { annualPercent, type CoverageRow } from "./annualInvestmentReturn";
 import { showMoney } from "./positionResultView";
 import type { PortfolioPeriodResult } from "./periodResult";
 
-export function ReturnCoverageDialog({rows, reports, accountSummary, close}:{
-  rows:CoverageRow[]; reports:PortfolioPeriodResult[]; accountSummary:string; close:()=>void;
+export function ReturnCoverageDialog({rows, reports, accountSummary, lifetimeSummary, close}:{
+  rows:CoverageRow[]; reports:PortfolioPeriodResult[]; accountSummary:string; lifetimeSummary:string|null; close:()=>void;
 }) {
   const ref=useRef<HTMLDialogElement>(null);
   useEffect(()=>{
@@ -20,6 +20,7 @@ export function ReturnCoverageDialog({rows, reports, accountSummary, close}:{
       <button type="button" onClick={close} autoFocus aria-label="Закрыть охват доходности"><X size={20}/></button>
     </div>
     <p className="mt-2 text-sm">{accountSummary}</p>
+    {lifetimeSummary && <p className="mt-1 text-sm" data-whole-lifetime>{lifetimeSummary}</p>}
     <p className="my-3 text-sm text-slate-400">Медиана использует прогнозные годовые ставки с покупки до 31 декабря. Будущая цена и курс зафиксированы на уровне оценки. Для облигаций учтены возврат номинала и расчётный НКД. Если будущий НКД неизвестен, предполагается та же полная цена на единицу остаточного номинала.</p>
     {[false,true].map(known=>{
       const list=rows.filter(r=>(r.rate!=null)===known);
