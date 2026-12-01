@@ -28,6 +28,7 @@ adb shell am start -W -n "$pkg/.Home" | grep 'Status: ok'
 python3 - <<'PY'
 import re
 import subprocess
+import time
 import xml.etree.ElementTree as ET
 
 def adb(*args):
@@ -53,7 +54,19 @@ nodes = screen()
 assert first_clock(nodes) != first, "Report rows did not scroll"
 assert {t:bounds(by_text(nodes,t)) for t in dock} == dock, "SMS actions moved with the report"
 tap(by_text(nodes,"Период"))
-by_text(screen(),"Первый день периода")
+# Material's calendar-mode DatePickerDialog uses its own date header on Android 13.
+# Verify the calendar control plus its confirmation button after the window transition.
+for attempt in range(4):
+    picker = screen()
+    calendar = any("DatePicker" in n.get("class","") or
+                   "date_picker" in n.get("resource-id","") or
+                   n.get("resource-id","").endswith(":id/datePicker") for n in picker)
+    if calendar and any(n.get("resource-id") == "android:id/button1" for n in picker):
+        break
+    time.sleep(.2)
+else:
+    raise AssertionError("No date picker after tapping the pinned period action: " +
+                         str([n.get("resource-id") for n in picker if n.get("resource-id")]))
 adb("shell","input","keyevent","KEYCODE_BACK")
 tap(by_text(screen(),"Ещё"))
 tap(by_text(screen(),"Какие данные передаются"))
