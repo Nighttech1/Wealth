@@ -286,7 +286,7 @@ def test_maturity_cashflows_require_complete_fixed_schedule(monkeypatch):
         return {"instrument":info} if method.endswith("/BondBy") else {"events":coupons}
     monkeypatch.setattr(bank, "call", broker)
     def project():
-        return bank.maturity_cashflows(None, {"uid":"qa"}, date(2026,11,27))
+        return bank.bond_projection(None, {"uid":"qa"}, date(2026,11,27))["terms"]
     assert [p["amount"] for p in project()["payments"]] == ["25","25","1000"]
     info["floatingCouponFlag"] = True
     assert project() is None
@@ -297,3 +297,74 @@ def test_maturity_cashflows_require_complete_fixed_schedule(monkeypatch):
     assert project() is None
     coupons.pop()
     assert project() is None
+
+
+def test_execution_metadata_and_exchange_calendar():
+    from app.director.broker_evidence import attach_quote_dates, execution_details
+    sample = {"type":"OPERATION_TYPE_INPUT_SECURITIES", "instrumentUid":"s1", "instrumentType":"share",
+              "quantityDone":"0", "quantity":"4", "price":{"units":"12", "nano":500000000, "currency":"usd"}}
+    evidence = execution_details(sample, {"s1":{"name":"Бумага А"}}, bank.money)
+    assert evidence == {"instrument_kind":"share", "instrument_name":"Бумага А", "quantity":"4",
+                        "transfer_value":"50.0", "transfer_currency":"usd"}
+    assert "transfer_value" not in execution_details({**sample,"price":{}}, {}, bank.money)
+    assert "transfer_value" not in execution_details({**sample,"instrumentType":"bond"}, {}, bank.money)
+    assert execution_details({"type":"OPERATION_TYPE_SELL","quantity":"10","quantityRest":"4"}, {}, bank.money)["quantity"] == "6"
+
+    trade = {**sample, "type":"OPERATION_TYPE_BUY", "quantityDone":"4"}
+    assert "execution_price" not in execution_details(trade, {}, bank.money)
+    trade["tradesInfo"] = {"trades":[{"quantity":"4", "price":{"units":12,"nano":500000000}}]}
+    assert execution_details(trade, {}, bank.money)["execution_price"] == "12.5"
+    trade["tradesInfo"]["trades"].append({"quantity":"1","price":{"units":13}})
+    assert "execution_price" not in execution_details(trade, {}, bank.money)
+
+    quote_time = "2026-12-04T15:32:00Z"
+    snapshot = datetime.fromisoformat("2026-12-06T13:00:00Z")  # Sunday.
+    def upstream(method, params):
+        if method.endswith("/GetLastPrices"):
+            return {"lastPrices":[{"instrumentUid":x, "time":quote_time,"price":{"units":100}} for x in params["instrumentId"]]}
+        return {"exchanges":[{"exchange":"EXCHANGE","days":[{"isTradingDay":True,
+            "startTime":"2026-12-04T07:00:00Z","endTime":"2026-12-04T16:00:00Z"}]}]}
+    matched = {"kind":"share","uid":"s1","price":"100","exchange":"EXCHANGE","currency":"rub"}
+    older = {**matched,"uid":"s2","price":"90"}
+    bond = {**matched,"uid":"b","kind":"bond","price":"502", "bondProjection":{"nominal":"502","currency":"rub"}}
+    attach_quote_dates([matched,older,bond], snapshot, {}, {}, upstream, bank.money)
+    assert matched["quoteStatus"] == bond["quoteStatus"] == "current"
+    assert "quoteAt" not in older
+
+
+def test_period_journal_keeps_closed_positions_and_fx_boundaries(monkeypatch,db_user_id):
+    from psycopg.types.json import Jsonb
+    aid = "closed-qa"
+    start = datetime.fromisoformat("2025-12-31T16:00:00Z")
+    end = datetime.fromisoformat("2026-01-31T16:00:00Z")
+    sold = datetime.fromisoformat("2025-12-31T21:05:00Z")  # Already January 1 in Moscow.
+    security = {"uid":"qa1","ticker":"QA","kind":"share","quantity":"10","price":"100","currency":"rub"}
+    with db_connection() as conn:
+        monkeypatch.setattr(bank, "db_connection", lambda: nullcontext(conn))
+        try:
+            conn.execute("""INSERT INTO tinvest_accounts(user_id,account_id,name,total,currency,synced_at,
+                positions,cash_history_complete,cash_history_before) VALUES (%s,%s,'QA',1020,'rub',%s,'[]',true,%s)""",
+                (db_user_id,aid,end,start))
+            for stamp, positions, total, rate in ((start,[security],1000,90),(end,[],1020,92)):
+                conn.execute("""INSERT INTO wealth_broker_daily(user_id,account_id,day,observed_at,positions,amount,currency)
+                    VALUES (%s,%s,%s,%s,%s,%s,'rub')""", (db_user_id,aid,stamp.date(),stamp,Jsonb(positions),total))
+                conn.execute("""INSERT INTO wealth_historical_fx VALUES (%s,%s,%s) ON CONFLICT(requested_day)
+                    DO UPDATE SET rates=EXCLUDED.rates""", (stamp.date(),stamp.date(),Jsonb({"RUB":1,"USD":rate})))
+            conn.execute("""INSERT INTO wealth_historical_fx VALUES ('2026-01-01','2025-12-31','{"RUB":1,"USD":91}')
+                ON CONFLICT(requested_day) DO UPDATE SET rates=EXCLUDED.rates""")
+            conn.execute("""INSERT INTO tinvest_movements(user_id,account_id,operation_id,occurred_at,operation_type,
+                name,ticker,amount,currency,instrument_key,execution) VALUES (%s,%s,'sale',%s,'OPERATION_TYPE_SELL',
+                'Продажа','QA',12,'usd','qa1','{"instrument_kind":"share","quantity":"10"}')""", (db_user_id,aid,sold))
+            conn.execute("""INSERT INTO tinvest_movements(user_id,account_id,operation_id,occurred_at,operation_type,
+                name,ticker,amount,currency,execution) VALUES (%s,%s,'fee',%s,'OPERATION_TYPE_BROKER_FEE',
+                'Комиссия','',-3,'rub','{"parent_operation_id":"sale"}')""", (db_user_id,aid,sold))
+            source = next(row for row in bank.balances(owner=db_user_id)["items"] if row["id"] == "broker:"+aid)
+            assert source["month_ends"]["2025-12"]["positions"] == [security] and source["month_ends"]["2026-01"]["positions"] == []
+            fee, flow = source["roi_flows"]
+            assert fee["instrument_key"] == "qa1" and fee["ticker"] == "QA" and fee["amount_rub"] == -3
+            assert flow["operation_id"] == "sale" and flow["quantity"] == "10" and flow["instrument_kind"] == "share"
+            assert flow["amount_rub"] == 1092 and flow["operation_type"] == "OPERATION_TYPE_SELL"
+            assert source["fx_by_day"]["2026-01-31"]["USD"] == 92
+            assert source["last_operation_at"] == sold
+        finally:
+            conn.rollback()

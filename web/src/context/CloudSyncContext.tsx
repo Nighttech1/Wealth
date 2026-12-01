@@ -7,6 +7,8 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { useBalances, useDashboardAccessDenied, useOperationHistory } from "./DashboardDataContext";
+import { OpeningBalances } from "../components/OpeningBalances";
 import { useAppRestore } from "./AppRestoreContext";
 import {
   installCloudSyncHooks,
@@ -45,6 +47,9 @@ function formatSyncTime(iso: string | null): string | null {
 export function CloudSyncProvider({ children }: { children: ReactNode }) {
   const { reloadFromLocalStorage } = useAppRestore();
   const [ready, setReady] = useState(false);
+  const denied = useDashboardAccessDenied();
+  const accounts = useBalances();
+  const history = useOperationHistory();
   const [status, setStatus] = useState<CloudSyncStatus>("syncing");
   const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -93,20 +98,13 @@ export function CloudSyncProvider({ children }: { children: ReactNode }) {
     [ready, status, lastSyncAt, statusMessage, pushToServer, pullFromServer],
   );
 
-  if (!ready) {
-    return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-canvas px-4 text-center">
-        <div
-          className="h-10 w-10 animate-spin rounded-full border-2 border-cyan-500/30 border-t-cyan-400"
-          aria-hidden
-        />
-        <p className="text-sm text-slate-300">Загрузка данных с сервера…</p>
-        <p className="max-w-sm text-xs text-slate-500">
-          Синхронизация между браузерами и устройствами
-        </p>
-      </div>
-    );
+  if (denied) {
+    return <main className="grid min-h-screen place-content-center gap-4 bg-canvas px-4 text-center">
+      <p className="text-slate-300">Для доступа к финансам требуется вход владельца.</p>
+      <a className="text-cyan-300 underline" href="/api/v1/session/login">Войти в Wealth</a>
+    </main>;
   }
+  if (!ready || (!accounts.loaded && !history.months)) return <OpeningBalances />;
 
   return <CloudSyncContext.Provider value={value}>{children}</CloudSyncContext.Provider>;
 }

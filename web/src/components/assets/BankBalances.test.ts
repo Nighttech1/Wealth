@@ -263,7 +263,7 @@ it("combines only current-year receipts and upcoming payments over total portfol
   const second = {...first, totalRub:3000, source:{...source, payouts:[], positions:[]}};
   expect(calendarYearPayoutReturn([first], rubles, today)).toMatchObject({amount:100, percent:10, complete:true});
   expect(calendarYearPayoutReturn([first, second], rubles, today))
-    .toEqual({year:"2026", amount:100, percent:2.5, complete:true});
+    .toMatchObject({year:"2026", amount:100, received:40, expected:60, percent:2.5, complete:true});
   expect(calendarYearPayoutReturn([first], rubles, new Date("2026-12-15T12:00:00Z")))
     .toMatchObject({amount:40, percent:4, complete:false});
 });

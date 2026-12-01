@@ -22,10 +22,12 @@ def get_or_create_default_user_id() -> UUID:
                     """
                     INSERT INTO public.users (id, email, display_name)
                     VALUES (%s, %s, %s)
-                    RETURNING id
+                    ON CONFLICT (email) DO NOTHING RETURNING id
                     """,
                     (uid, email, "Владелец"),
                 )
                 row = cur.fetchone()
+                if row is None:
+                    row = cur.execute("SELECT id FROM public.users WHERE email=%s",(email,)).fetchone()
             conn.commit()
     return row["id"]

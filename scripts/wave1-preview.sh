@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 python scripts/apply_migrations.py
-WEALTH_QA_DATABASE=fixture PYTHONPATH=backend python -m pytest -q backend/tests/test_tinvest.py backend/tests/test_owner_budget_categories.py
+WEALTH_QA_DATABASE=fixture PYTHONPATH=backend python -m pytest -q backend/tests/test_tinvest.py backend/tests/test_owner_budget_categories.py backend/tests/test_balance_snapshot.py
 PYTHONPATH=backend python scripts/wave1-fixture.py
 python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8081 >/tmp/wealth-qa-api.log 2>&1 &
 api=$!
@@ -27,4 +27,5 @@ v = v.replace('listen [::]:443 ssl;', '').replace('listen 443 ssl;', 'listen 127
 (d/'qa.conf').write_text('events {} http { include /etc/nginx/mime.types; '+v+'\n}')
 PY
 sudo nginx -c "$tmp/qa.conf" -p "$tmp"
+python scripts/wealth_startup_check.py
 python scripts/wealth_browser_check.py preview

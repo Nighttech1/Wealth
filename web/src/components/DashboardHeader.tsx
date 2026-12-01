@@ -8,20 +8,24 @@ import { PurchasePlanModal, PurchasePlanWidget } from "./assets/PurchasePlanModa
 import type { AssetCategory } from "../types/asset";
 
 import { PerformanceSummary } from "./assets/PerformanceSummary";
+import type { ResultPeriod, PortfolioPeriodResult } from "./assets/periodResult";
 import type { BookPortfolio } from "./assets/portfolioBook";
 import type { Balance } from "./assets/BankBalances";
 
 interface DashboardHeaderProps {
   performance?:BookPortfolio[];
+  reports:PortfolioPeriodResult[];
+  period:ResultPeriod;
+  periodControl:React.ReactNode;
   breakdown?: React.ReactNode;
   sources?: Balance[];
   refreshGoals?:()=>void;
-  netWorthRub: number;
+  netWorthRub: number | null;
   currency: string;
   categories?: AssetCategory[];
 }
 
-export function DashboardHeader({ netWorthRub, categories = [], sources = [],refreshGoals, breakdown, performance }: DashboardHeaderProps) {
+export function DashboardHeader({ netWorthRub, categories = [], sources = [],refreshGoals, breakdown, performance, reports, period, periodControl }: DashboardHeaderProps) {
   const {money:formatRub, rates}=useValuation();
   const manualValues = useDirectorValues();
   const annual = useMemo(() => annualInvestmentReturn(performance ?? [], rates), [performance,rates,manualValues]);
@@ -46,9 +50,9 @@ export function DashboardHeader({ netWorthRub, categories = [], sources = [],ref
           <div className="wealth-assets-overview mt-5 space-y-4">
             <div>
               <h2 className="text-sm text-slate-300">Общая стоимость активов</h2>
-              <p data-testid="portfolio-total" className="mt-1 break-words font-mono text-4xl font-semibold text-cyan-400 md:text-5xl">{formatRub(netWorthRub)}</p>
+              <p data-testid="portfolio-total" className="mt-1 break-words font-mono text-4xl font-semibold text-cyan-400 md:text-5xl">{netWorthRub === null ? "—" : formatRub(netWorthRub)}</p>
             </div>
-            {performance && <PerformanceSummary portfolios={performance} returns={annual}/>}
+            {performance && <>{periodControl}<PerformanceSummary portfolios={performance} reports={reports} period={period} returns={annual}/></>}
           </div>
           <details className="mt-3 max-w-prose text-sm text-slate-400">
             <summary className="cursor-pointer text-cyan-200">Как считается доходность</summary>
@@ -58,9 +62,9 @@ export function DashboardHeader({ netWorthRub, categories = [], sources = [],ref
               <p className="mt-2">Оценки позиций на {displayDay(annual.firstValuation)}{annual.lastValuation!==annual.firstValuation && " — "+displayDay(annual.lastValuation)}.</p>
               <p>Выплаты учтённых позиций за текущий год · получено {formatRub(annual.received)}, ожидается {formatRub(annual.expected)} по известному календарю и ручным планам.</p>
             </> : <p className="mt-2">Нужны датированные покупки и текущая оценка. Для ручной позиции укажи вложения в истории её стоимости.</p>}
-            <p className="mt-2">Валюта расчёта — рубли. Для каждой открытой позиции годовая ставка XIRR уравнивает стоимость покупок и комиссий со стоимостью продаж, текущей оценкой и выплатами за текущий календарный год. Каждый поток приводится к одной дате по фактическому числу дней в базе 365. Цена в прогнозе фиксируется на дату последней оценки.</p>
-            <p className="mt-2">Медиана — середина отсортированного ряда ставок. Для доходности по сумме вложений в один расчёт входят все потоки учтённых позиций. Пополнения брокерского счёта и свободные рубли исключаются.</p>
-            <p className="mt-2">Выплаты до даты оценки берутся из истории, будущие до 31 декабря — из известного календаря по текущему количеству бумаг. Для ручных активов учитываются фактические выплаты и планы до конца года. В текущем месяце в прогноз входит только ещё не полученная часть плана. Доходность с ожидаемыми выплатами является прогнозной. При нехватке данных о вложениях позиция пропускается.</p>
+            <p className="mt-2">Прогнозная XIRR открытой позиции рассчитана в рублях с покупки по 31 декабря. Включены все подтверждённые покупки, продажи, расходы и выплаты за историю позиции, затем ожидаемые платежи до конца года. Стоимость оставшихся бумаг учитывается один раз на 31 декабря.</p>
+            <p className="mt-2">Для прогноза цена после каждой выплаты и курс валюты остаются на уровне текущей оценки. Если до конца года наступает известное погашение, в расчёт входит возврат номинала, а конечная стоимость равна нулю. Неполный календарь исключает позицию из медианы.</p>
+            <p className="mt-2">Личная фактическая годовая ставка счёта привязана к выбранному периоду и включает только денежные потоки между владельцем и счётом. Медиана показывает типичную прогнозную ставку отдельной открытой позиции.</p>
           </details>
           {breakdown}
             <div className="mt-4">

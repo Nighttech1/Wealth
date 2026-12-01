@@ -256,3 +256,14 @@
   .budget-grid td:first-child > span > :is(button[aria-expanded],.budget-row-grip) {flex:none}
   .budget-grid tbody tr[data-selected=true] > td:first-child {background-color:#11323d}
 }
+
+.wealth-performance button.wealth-labelled-metric {display:flex;align-items:center;gap:.35rem;text-align:left;min-height:2.3rem}
+.wealth-labelled-metric svg {flex-shrink:0}
+.wealth-labelled-metric span {font-size:.72rem;font-weight:500;line-height:1.15;color:#c5d4df;overflow-wrap:anywhere}
+@media(max-width:639px) {
+  .wealth-performance button.wealth-labelled-metric {display:flex;align-items:flex-start;flex-direction:column;gap:.25rem}
+}
+@supports (grid-template-rows:subgrid) {
+  .wealth-performance > div {display:grid;grid-row:span 3;grid-template-rows:subgrid;row-gap:.18rem;align-items:start}
+  .wealth-performance dt {align-self:start}
+}

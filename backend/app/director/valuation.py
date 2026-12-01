@@ -33,8 +33,8 @@ def get_rates(owner, *, refresh=False):
     with db_connection() as conn:
         pref = conn.execute("SELECT currency FROM wealth_valuation_preferences WHERE user_id=%s", (owner,)).fetchone()
         cached = conn.execute("SELECT effective_date,rates,checked_at FROM wealth_exchange_rates").fetchone()
-    stale = False
-    if refresh or not cached or now - cached[2] >= timedelta(hours=1):
+    stale = not cached or now - cached[2] >= timedelta(hours=1)
+    if refresh:
         try:
             day = now.astimezone(ZoneInfo("Europe/Moscow")).strftime("%d/%m/%Y")
             with urlopen(SOURCE + "?date_req=" + day, timeout=5) as response:
@@ -45,6 +45,7 @@ def get_rates(owner, *, refresh=False):
                     rates=excluded.rates,checked_at=excluded.checked_at
                     WHERE excluded.effective_date>=wealth_exchange_rates.effective_date""", (effective, Jsonb(rates), now))
                 cached = conn.execute("SELECT effective_date,rates,checked_at FROM wealth_exchange_rates").fetchone()
+                stale = now - cached[2] >= timedelta(hours=1)
         except (OSError, ValueError, KeyError, InvalidOperation, ET.ParseError):
             stale = True
     return {"currency": pref[0] if pref else "RUB", "rates": cached[1] if cached else {"RUB": 1},

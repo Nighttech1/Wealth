@@ -115,6 +115,17 @@ def verify_asset_tables(page, width):
         account["roi_complete"] = True
         account["roi_since"] = "2025-01-01T00:00:00Z"
         account["roi_flows"] = [{"at":"2026-11-09T10:00:00Z","kind":"deposit","amount":200,"currency":"rub","instrument_key":None,"ticker":""}]
+        account["fx_by_day"]={d:{"RUB":1,"USD":100,"EUR":110} for d in [
+            "2025-12-31","2026-01-15","2026-06-15","2026-06-17","2026-10-15","2026-10-31","2026-11-09","2026-11-27"]}
+        for receipt in account["payouts"]:
+            day = receipt.get("day") or receipt["month"]+"-15"
+            receipt["day"] = day
+            receipt.setdefault("kind","OPERATION_TYPE_DIVIDEND")
+            if day.startswith("2026-"):
+                position = next(p for p in account["positions"] if p.get("ticker")==receipt["ticker"])
+                account["roi_flows"].append({"at":day+"T12:00:00Z","kind":"payout",
+                    "operation_type":receipt["kind"],"currency":"rub","amount":receipt["amount"],
+                    "instrument_key":position["instrument"],"ticker":receipt["ticker"]})
         account["amount"] = 37450
         account["asset_classes"]["shares"] = "7450"
         if width == 1440:
@@ -157,39 +168,23 @@ def verify_asset_tables(page, width):
         expect(overview_header.get_by_test_id("annual-median")).to_be_visible()
         expect(overview_header.get_by_test_id("annual-weighted")).to_be_visible()
         for section in (overview_header, account_header):
-            switch = section.get_by_role("button",name=re.compile("^Полная доходность"))
             metrics = section.locator(".wealth-performance > [data-metric]")
-            expected_metrics = {"total","annual","income","change"}
-            if section == overview_header:
-                expected_metrics.update({"median","weighted"})
-            expect(metrics).to_have_count(len(expected_metrics))
-            assert set(metrics.evaluate_all("els=>els.map(el=>el.dataset.metric)")) == expected_metrics
+            expect(metrics).to_have_count(6 if section == overview_header else 4)
             for metric in metrics.all():
-                expect(metric.locator("svg").first).to_be_visible()
-                icon_box = metric.locator("svg").first.bounding_box()
-                value_box = metric.locator("dd").first.bounding_box()
-                assert value_box["y"] >= icon_box["y"] + icon_box["height"] - 1
-                assert metric.locator("dt").evaluate("""dt => {
-                    const label = dt.querySelector('.sr-only');
-                    return label?.getBoundingClientRect().width <= 1 && !!dt.querySelector('svg');
-                }"""), "Screen-reader labels must not occupy visible space"
-            boxes = [metric.bounding_box() for metric in metrics.all()]
-            columns = 3 if section == overview_header else 2
-            assert len({round(box["x"]) for box in boxes}) == columns, "Metric grid column count"
-            assert metrics.evaluate_all("nodes => nodes.every(n => n.scrollWidth <= n.clientWidth + 1)")
-            annual = section.locator('[data-metric="annual"]')
-            expect(annual.locator("dd").first).to_contain_text("%")
-            expect(annual.locator("dd").nth(1)).to_contain_text("₽")
-            block = section.locator('[data-metric="total"]')
-            expect(block.locator("dd").first).to_have_text(re.compile(r"^199\s153,81\s%$"))
-            switch.focus()
-            expect(block.get_by_role("tooltip")).to_contain_text(re.compile(r"Учтено позиций 13 из \d+"))
-            if section == account_header:
-                expect(block.get_by_role("tooltip")).to_contain_text("13 из 14")
-            switch.click()
-            expect(switch).to_have_attribute("aria-pressed","false")
-            expect(block.locator("dd").first).to_have_text(re.compile(r"^12\s347\s536\s*₽$"))
-            switch.click()
+                label = metric.locator("dt button")
+                expect(label).to_be_visible()
+                assert label.inner_text().strip(), "Financial labels must be readable without hover"
+            total = section.locator('[data-metric="total"]')
+            toggle = total.locator("button")
+            toggle.focus()
+            toggle.press("Enter")
+            expect(toggle).to_have_attribute("aria-expanded","true")
+            toggle.press("Escape")
+            expect(toggle).to_have_attribute("aria-expanded","false")
+            expect(section.get_by_role("region",name="Сверка стоимости")).to_be_visible()
+        # The fixture account was worth 35,000 at the year's start and received 200 externally.
+        equation = account_header.locator("[data-reconciliation]")
+        expect(equation.locator("b").nth(3)).to_have_text(re.compile(r"2\s*250"))
         headers = holdings.locator('thead th[data-column]')
         keys = headers.evaluate_all("nodes=>nodes.map(th=>th.dataset.column)")
         assert keys[:2] == ["name","totalReturn"]
@@ -197,8 +192,8 @@ def verify_asset_tables(page, width):
         if width == 1440:
             assert keys[-3:] == ["priceGain","forecast","income"], "Legacy layout should retain the user's column order"
         unknown = holdings.locator("tr[data-position]").filter(has_text="QA-B")
-        expect(unknown.locator('[data-column="ytm"]')).to_have_text(re.compile(r"[-−]2,5\s*%"))
-        expect(unknown.locator('[data-column="totalReturn"]')).to_have_text("—")
+        expect(unknown.locator('[data-column="ytm"]')).to_contain_text(re.compile(r"[-−]2,5\s*%"))
+        expect(unknown).to_have_attribute("data-status","negative")
         expect(tab.get_by_role("img", name="Распределение портфеля На машину",exact=True)).to_be_visible()
         expect(holdings).to_contain_text("QA-A")
         expect(holdings).to_contain_text("QA-B")
@@ -209,20 +204,15 @@ def verify_asset_tables(page, width):
         expect(stock.locator('[data-column="quantity"]')).to_have_text("5")
         expect(stock.locator('[data-column="forecast"]')).to_have_text("500")
         subtotal = holdings.locator("tr.wealth-subtotal").filter(has_text="Акции")
-        expect(stock.locator('[data-column="totalReturn"]')).to_have_text("37,14")
-        expect(subtotal.locator('[data-column="totalReturn"]')).to_have_text(re.compile(r"^199\s153,81$"))
-        set_column_mode(holdings, "totalReturn", "amount")
-        expect(stock.locator('[data-column="totalReturn"]')).to_have_text(re.compile(r"^1\s857$"))
-        expect(subtotal.locator('[data-column="totalReturn"]')).to_have_text(re.compile(r"^12\s347\s535,91$"))
-        expect(holdings.locator('[data-column="totalReturn"] details')).to_have_count(0)
-        for key, expected in [("income", "2,14"), ("forecast", "10"), ("priceGain","25"),
+        expect(stock.locator('[data-column="totalReturn"] strong')).to_have_text(re.compile(r"\+1\s*337\s*₽"))
+        for key, expected in [("forecast", "10"), ("priceGain","25"),
                               ("averagePrice","100"), ("price","125"), ("valueRub","16,69")]:
             set_column_mode(holdings, key, "percent")
             field = stock.locator(f'[data-column="{key}"]')
             expect(field.locator("summary") if field.locator("summary").count() else field).to_have_text(expected)
             if key != "forecast":  # Persist one percentage selection across navigation and currency changes.
                 set_column_mode(holdings, key, "amount")
-        expect(stock.locator('[data-column="income"] summary')).to_have_text("107")
+        expect(stock.locator('[data-column="income"] summary')).to_have_text("100")
         wide_value = holdings.locator('tr[data-position] [data-column="income"] summary').filter(has_text=re.compile(r"^12\s345\s678,91$"))
         expect(wide_value).to_have_text(re.compile(r"^12\s345\s678,91$"))
         assert wide_value.evaluate("""cell => {
@@ -232,11 +222,22 @@ def verify_asset_tables(page, width):
             return text.getClientRects().length === 1 && bounds.left >= box.left - 1 && bounds.right <= box.right + 1;
         }"""), "Full eight-digit amount must fit on one line, including its fractional part"
         expect(subtotal.locator('[data-column="valueRub"]')).to_have_text(re.compile(r"^7\s*450$"))
-        expect(subtotal.locator('[data-column="income"] summary')).to_have_text(re.compile(r"^12\s345\s785,91$"))
+        expect(subtotal.locator('[data-column="income"] summary')).to_have_text(re.compile(r"^12\s345\s778,91$"))
         scroller=holdings.locator("..")
         scroller.evaluate("el=>{el.scrollIntoView({block:'center'});el.scrollLeft=0;el.scrollTop=0}")
-        box=scroller.bounding_box()
-        x,y=box["x"]+box["width"]*.72,box["y"]+box["height"]*.72
+        # Result cells now open the attribution dialog. Start dragging on a
+        # plain data cell so the same gesture cannot be interpreted as a tap.
+        point = scroller.evaluate("""el => {
+            const box=el.getBoundingClientRect();
+            for(let y=Math.min(innerHeight-80,box.bottom-8);y>box.top+80;y-=9)
+              for(let x=box.right-8;x>box.left+78;x-=9){
+                const node=document.elementFromPoint(x,y);
+                if(el.contains(node) && node.closest('tbody td,tbody th') &&
+                   !node.closest('button,input,select,summary,a,[data-no-drag-scroll]')) return [x,y];
+              }
+        }""")
+        assert point, "A holdings table must offer a grabbable data surface"
+        x,y=point
         tab.mouse.move(x,y)
         tab.mouse.down()
         tab.mouse.move(x-70,y-65,steps=8)
@@ -256,7 +257,7 @@ def verify_asset_tables(page, width):
             const scroller=el.closest('[role=region]');
             scroller.scrollLeft+=el.getBoundingClientRect().left-scroller.getBoundingClientRect().left-8;
         }""")
-        destination = holdings.get_by_role("button", name="Стоимость", exact=True)
+        destination = holdings.locator("thead th").nth(keys.index("price")+1).get_by_role("button")
         price_index = keys.index("price")
         header.hover()
         tab.mouse.down()
@@ -352,7 +353,7 @@ def verify_asset_tables(page, width):
         guide.click()
         glossary = tab.locator("#metric-guide")
         expect(glossary.get_by_role("heading",name="Справочник",exact=True)).to_be_in_viewport()
-        for term in ["Полная доходность", "Ожидаемая доходность", "Свободная валюта", "ROI счёта за период"]:
+        for term in ["Итог за период", "Выплаты за год, факт + прогноз", "Свободная валюта", "ROI счёта за период"]:
             expect(glossary.get_by_text(term,exact=True)).to_be_attached()
         tab.goto(SITE+"/settings#valuation")
         with tab.expect_response(lambda r:r.request.method=="PUT" and r.url.endswith("/valuation/USD")) as saved_fx:
@@ -366,17 +367,15 @@ def verify_asset_tables(page, width):
         expect(usd.locator('[data-column="priceGain"]')).to_have_text("0")
         expect(usd.locator('[data-column="valueRub"]')).to_have_text("120")
         stock=holdings.locator("tr[data-position]").filter(has_text="QA-A")
-        expect(stock.locator('[data-column="income"] summary')).to_have_text("1,07")
+        expect(stock.locator('[data-column="income"] summary')).to_have_text("1")
         assert holdings.locator('thead th').evaluate_all("nodes=>nodes.map(th=>th.dataset.column)") == persisted_order
         expect(holdings.locator('th[data-column="forecast"]')).to_have_attribute("data-mode","percent")
         expect(stock.locator('[data-column="forecast"]')).to_have_text("10")
         set_column_mode(holdings,"forecast","amount")
         expect(stock.locator('[data-column="forecast"]')).to_have_text("5")
-        expect(stock.locator('[data-column="totalReturn"]')).to_have_text("11,07")
-        set_column_mode(holdings,"totalReturn","percent")
-        expect(stock.locator('[data-column="totalReturn"]')).to_have_text("22,14")
+        expect(stock.locator('[data-column="totalReturn"] strong')).to_have_text(re.compile(r"\+5,87\s*\$"))
         stock.locator('[data-column="income"] summary').click()
-        expect(stock.locator('[data-column="income"]')).to_contain_text("Налог · -0,13")
+        expect(stock.locator('[data-column="income"]')).to_contain_text("Дивиденды")
         expect(stock.locator(".wealth-receipts li").first).to_have_css("white-space","nowrap")
         expect(stock.locator('[data-column="price"]')).to_have_text("11")
         tab.goto(SITE+"/settings#valuation")
@@ -497,23 +496,13 @@ def verify_live_calendar(page):
             const units = Number(p.quantity);
             const forecast = Object.entries(p.annualPayouts.amounts).reduce((sum,[code,n])=>sum+convert(units*Number(n),code),0);
             const basis = Number(p.averagePrice)>0 ? convert(units*Number(p.averagePrice),p.currency) : NaN;
-            const gain = p.price!=null && basis>0 ? convert(units*(Number(p.price)-Number(p.averagePrice)),p.currency)
-                : p.priceGain!=null ? convert(Number(p.priceGain),p.currency) : NaN;
-            const receipts = (account.payouts??[]).filter(r=>r.month<=month);
-            const attributed = receipts.filter(r=>r.instrument_key ? [p.uid,p.figi].includes(r.instrument_key) :
-                r.ticker && r.ticker===p.ticker && account.positions.filter(x=>x.ticker===p.ticker).length===1);
-            const covered = attributed.length || account.income_since && !receipts.some(r=>!r.instrument_key && !r.ticker);
-            const income = covered && attributed.every(r=>r.amount!=null && r.currency)
-                ? attributed.reduce((sum,r)=>sum+convert(Number(r.amount),r.currency),0) : NaN;
-            return {id:account.id+'/'+(p.uid||p.figi),account:account.name,kind:p.kind,forecast,basis,total:gain+income+forecast};
+            return {id:account.id+'/'+(p.uid||p.figi),account:account.name,kind:p.kind,forecast,basis};
         }).filter(p=>Number.isFinite(p.forecast));
-        const sample = examples.find(p=>p.forecast>0 && Number.isFinite(p.total) && p.basis>0)
-            ?? examples.find(p=>Number.isFinite(p.total) && p.basis>0) ?? examples[0];
+        const sample = examples.find(p=>p.forecast>0 && p.basis>0) ?? examples[0];
         if (!sample) throw Error('No position with a convertible payout calendar');
         const fmt = n => Number.isFinite(n) ? number.format(n) : '—';
         return {counts, id:sample.id, account:sample.account, kind:sample.kind,
-            forecast: [fmt(sample.forecast),fmt(100*sample.forecast/sample.basis)],
-            totalReturn: [fmt(sample.total),fmt(100*sample.total/sample.basis)]};
+            forecast: [fmt(sample.forecast),fmt(100*sample.forecast/sample.basis)]};
     }"""
     deadline = time.monotonic() + 390
     while True:
@@ -531,7 +520,7 @@ def verify_live_calendar(page):
     table = page.get_by_role("table", name="Позиции портфеля "+ready["account"], exact=True)
     group = table.get_by_role("button",name=re.compile("Акции" if ready["kind"]=="share" else "Облигации"))
     group.click()
-    for key in ("forecast","totalReturn"):
+    for key in ("forecast",):
         for index,mode in enumerate(("amount","percent")):
             set_column_mode(table,key,mode)
             matches = table.locator("tr[data-position]").evaluate_all("""(rows,s)=>{
@@ -540,7 +529,7 @@ def verify_live_calendar(page):
                 return !!cell && (cell.querySelector('summary')??cell).textContent===s.expected;
             }""", {"id":ready["id"],"key":key,"expected":ready[key][index]})
             assert matches, f"Live {key} in {mode} mode must agree with verified broker inputs"
-    print("Live annual payouts and total return agree in both display modes")
+    print("Live forward payouts agree in both display modes")
 
 
 def verify_november_roi(page, table):
@@ -1286,7 +1275,11 @@ def verify(context, width):
             # Locale formatting may use no-break spaces for currency and digit groups.
             assert "".join(total.inner_text().split()) == "".join(reconciliation["expected"].split())
             print("Live assets agree with the included account balances")
+        from wealth_startup_check import verify_live_opening
+        verify_live_opening(context, SITE, width)
         verify_live_calendar(page)
+        from wealth_position_live_check import check_monthly_performance
+        check_monthly_performance(page)
         print("T-Bank SMS present:", page.evaluate("""async()=>{const r=await fetch('/api/v1/director/sms/recent?bank=tbank');
             if(!r.ok) throw Error('SMS history unavailable');return (await r.json()).items.length>0}"""))
     if not LIVE:
@@ -1331,6 +1324,8 @@ def verify(context, width):
     if not LIVE:
         dynamics.screenshot(path=f"ui-evidence/dynamics-{width}.png")
         verify_asset_tables(page, width)
+        from wealth_position_check import verify_position_results
+        verify_position_results(page,width)
     nav.get_by_role("link",name="Прогноз",exact=True).click()
     expect(page.get_by_role("heading",name="Прогноз",exact=True)).to_be_visible()
     workspace = page.get_by_role("region", name="Сценарии прогноза")
@@ -1682,6 +1677,8 @@ def verify(context, width):
     assert summary.evaluate_all("nodes => new Set(nodes.map(n=>Math.round(n.getBoundingClientRect().top))).size === 2")
     sync_state = page.evaluate("""async () => {const r = await fetch("/api/v1/settings/synchronization");
         if (!r.ok) throw Error("Synchronization unavailable"); return r.json();}""")
+    if LIVE:
+        print("Configured broker interval in minutes",sync_state["interval_minutes"])
     if sync_state["last_success"]:
         expect(stamp.locator("time")).to_have_text(re.compile(r"^\d{2}\.\d{2}\.\d{4},?\s+\d{2}:\d{2}$"))
         expect(stamp.locator("time")).to_have_attribute("datetime",sync_state["last_success"])

@@ -47,12 +47,12 @@ export default function App() {
 
   return (
     <AppRestoreProvider>
+    <DashboardDataProvider>
     <CloudSyncProvider>
     <SynchronizationProvider><SettingsProvider><ValuationProvider>
       <ScenarioProvider>
       <PortfolioProvider>
       <BudgetProvider>
-      <DashboardDataProvider>
       <BrowserRouter>
         <AutoBackupRunner />
         <Routes>
@@ -70,12 +70,12 @@ export default function App() {
           </Route>
         </Routes>
       </BrowserRouter>
-      </DashboardDataProvider>
       </BudgetProvider>
       </PortfolioProvider>
       </ScenarioProvider>
     </ValuationProvider></SettingsProvider></SynchronizationProvider>
     </CloudSyncProvider>
+    </DashboardDataProvider>
     </AppRestoreProvider>
   );
 }

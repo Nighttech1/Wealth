@@ -96,10 +96,13 @@ class SyncInterval(BaseModel):
 def synchronization():
     owner = get_or_create_default_user_id()
     with db_connection() as conn:
-        conn.execute("INSERT INTO wealth_sync_schedule(user_id) VALUES (%s) ON CONFLICT DO NOTHING", (owner,))
         with conn.cursor(row_factory=dict_row) as cur:
-            return cur.execute("""SELECT interval_minutes, last_success, last_attempt, error
-                FROM wealth_sync_schedule WHERE user_id=%s""", (owner,)).fetchone()
+            fields = "SELECT interval_minutes,last_success,last_attempt,error FROM wealth_sync_schedule WHERE user_id=%s"
+            schedule = cur.execute(fields,(owner,)).fetchone()
+            if schedule:
+                return schedule
+            cur.execute("INSERT INTO wealth_sync_schedule(user_id) VALUES (%s) ON CONFLICT DO NOTHING", (owner,))
+            return cur.execute(fields,(owner,)).fetchone()
 
 
 @router.put("/synchronization")

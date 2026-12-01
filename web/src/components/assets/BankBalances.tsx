@@ -7,16 +7,26 @@ import type { AssetCategory } from "../../types/asset";
 import { useAssetList } from "./AssetListTools";
 
 export type AnnualPayouts = { asOf: string; amounts: Record<string, string>; calendarYear?: { complete: boolean; payments: { day: string; amounts: Record<string, string> }[] } };
-export type BondProjection = {asOf:string; terms:{currency:string; maturity:string; payments:{day:string;amount:string}[]} | null};
-export type Position={bondProjection?:BondProjection;cashUnitCosts?:Record<string,string>;annualPayouts?:AnnualPayouts;averagePrice?:string;accrued?:string;priceGain?:string;gainPercent?:string;name?:string|null;ticker?:string|null;valueRub?:string;figi?:string;uid?:string;instrument:string|null;kind:string;quantity:string;price:string|null;currency:string|null};
+export type BondProjection = {
+  asOf: string;
+  nominal?: string | null;
+  currency?: string | null;
+  maturity?: string;
+  offer?: string;
+  reason?: string;
+  terms: {currency:string; maturity:string; horizon?:"maturity"|"offer";
+    payments:{day:string;amount:string;kind?:"coupon"|"principal"|"offer"}[]} | null;
+};
+export type Position={quoteAt?:string;quoteStatus?:"current"|"stale"|"unknown";bondProjection?:BondProjection;cashUnitCosts?:Record<string,string>;annualPayouts?:AnnualPayouts;averagePrice?:string;accrued?:string;priceGain?:string;gainPercent?:string;name?:string|null;ticker?:string|null;valueRub?:string;figi?:string;uid?:string;instrument:string|null;kind:string;quantity:string;price:string|null;currency:string|null};
 export type Payout = {day?:string; kind?:string; month:string; instrument_key:string|null; ticker:string; currency:string|null; amount:number|string|null};
 export type MonthEnd = {observed_at?:string; amount:number|string; positions:Position[]|null};
 export type Trade = Omit<Payout,"amount"> & {purchases:number|string; proceeds:number|string};
 export type RoiFlow = Pick<Payout,"ticker"|"instrument_key"|"amount"|"currency"> & {
-  at:string; amount_rub?:number|string|null; fx_unit?:string|null; fx_quantity?:string|number|null; kind:"payout"|"buy"|"sell"|"fee"|"deposit"|"withdrawal"|"transfer"|"cash_transfer"|"cash";
+  at:string; operation_type?:string; operation_id?:string; instrument_name?:string; instrument_kind?:string;
+  quantity?:string|number|null; execution_price?:string|number; execution_currency?:string; transfer_value?:string|number|null; transfer_currency?:string|null; amount_rub?:number|string|null; fx_unit?:string|null; fx_quantity?:string|number|null; kind:"payout"|"buy"|"sell"|"fee"|"deposit"|"withdrawal"|"transfer"|"cash_transfer"|"cash";
 };
 export type BudgetCash = {income?:number|string|null; expense?:number|string|null; deposit?:number|string|null; withdrawal?:number|string|null};
-export type Balance = { budget_cash?:Record<string,BudgetCash>; position_starts?:Record<string,(Position & {observed_at:string})[]>; roi_complete?:boolean; roi_since?:string; roi_flows?:RoiFlow[]; month_starts?:Record<string,MonthEnd>; trades?:Trade[]; income_since?:string|null; payouts?:Payout[]; month_ends?:Record<string,MonthEnd>; asset_classes?:Record<string,string>; purpose?:"mortgage"|"car"|null; positions?:Position[]; id:string; name:string; amount:number|string; origin:string; observed_at:string; asset_id:string|null; account_type:string|null };
+export type Balance = { fx_by_day?:Record<string,Record<string,number>>; last_operation_at?:string|null; budget_cash?:Record<string,BudgetCash>; position_starts?:Record<string,(Position & {observed_at:string})[]>; roi_complete?:boolean; roi_since?:string; roi_flows?:RoiFlow[]; month_starts?:Record<string,MonthEnd>; trades?:Trade[]; income_since?:string|null; payouts?:Payout[]; month_ends?:Record<string,MonthEnd>; asset_classes?:Record<string,string>; purpose?:"mortgage"|"car"|null; positions?:Position[]; id:string; name:string; amount:number|string; origin:string; observed_at:string; asset_id:string|null; account_type:string|null };
 const endpoint = "/api/v1/director/tinvest/";
 export const normalize=(s:string)=>s.toLocaleLowerCase("ru").replace(/ё/g,"е").replace(/[^а-яa-z0-9]/g,"");
 export function resolveBalances(items:Balance[], categories:AssetCategory[], confirmed:string[]=[]) {

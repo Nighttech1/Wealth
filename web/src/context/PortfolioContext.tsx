@@ -161,16 +161,15 @@ interface PortfolioContextValue {
 const PortfolioContext = createContext<PortfolioContextValue | null>(null);
 
 export function PortfolioProvider({ children }: { children: ReactNode }) {
-  const initial = loadPortfolio();
-  const [portfolio, setPortfolio] = useState<PortfolioSummary>(initial);
+  const [portfolio, setPortfolio] = useState<PortfolioSummary>(loadPortfolio);
   const [goals, setGoals] = useState<FinancialGoal[]>(loadGoals);
   const [widgetOrder, setWidgetOrder] = useState<WidgetId[]>(() =>
-    loadJson(WIDGET_ORDER_KEY, defaultWidgetOrder(initial.categories)),
+    loadJson(WIDGET_ORDER_KEY, defaultWidgetOrder(portfolio.categories)),
   );
   const [visibleCategoryIds, setVisibleCategoryIds] = useState<Set<string>>(() => {
     const arr = loadJson<string[] | null>(VISIBLE_CATS_KEY, null);
     if (arr) return new Set(arr);
-    return new Set(initial.categories.map((c) => c.id));
+    return new Set(portfolio.categories.map((c) => c.id));
   });
   const [layoutEditMode, setLayoutEditMode] = useState(false);
   const [widgetLayouts, setWidgetLayouts] = useState<Record<string, WidgetLayoutConfig>>(() =>

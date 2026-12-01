@@ -7,6 +7,7 @@ import secrets
 
 from app.director.sessions import COOKIE, valid
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 
 
 def session_signature(password, expiry):
@@ -44,8 +45,9 @@ async def owner_access(request, call_next):
     scoped = request.cookies.get(COOKIE, "")
     director_path = (path == "/api/v1/director" and request.method == "GET") or (path == "/api/v1/director/message" and request.method == "POST")
     bearer = supplied.removeprefix("Bearer ") if supplied.startswith("Bearer ") else ""
-    allowed = (basic or valid_cookie or valid(scoped,"browser")
-               or (director_path and (valid(scoped,"director") or valid(bearer,"director"))))
+    def database_session_allowed():
+        return valid(scoped, "browser") or (director_path and (valid(scoped, "director") or valid(bearer, "director")))
+    allowed = basic or valid_cookie or await run_in_threadpool(database_session_allowed)
     if not allowed:
         return JSONResponse({"detail": "Требуется вход владельца"}, status_code=401,
                             headers={"WWW-Authenticate": 'Basic realm="Wealth", charset="UTF-8"'})

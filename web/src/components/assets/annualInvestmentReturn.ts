@@ -1,6 +1,8 @@
 import { loadAssetDetail } from "../../utils/assetDetailStore";
 import type { Balance, Position, RoiFlow } from "./BankBalances";
 import type { BookPortfolio, Holding } from "./portfolioBook";
+import { uniqueAnnualRate as annualMoneyWeightedRate } from "./periodResultRates";
+export { annualMoneyWeightedRate };
 import { manualBasis } from "./portfolioPerformance";
 
 type CashFlow = { day: string; amount: number; valuation?: boolean };
@@ -14,44 +16,6 @@ export const annualPercent = (n: number | null) => n == null ? "—" : percent.f
 function dayOf(t: string) {
   const ms = Date.parse(t);
   return Number.isFinite(ms) ? dayFormat.format(ms) : "";
-}
-
-// ACT/365. Reject roots which require the investor to borrow from the asset:
-// capital outstanding must stay nonnegative after each intermediate cash flow.
-export function annualMoneyWeightedRate(flows: CashFlow[]): number | null {
-  const grouped = new Map<number,number>();
-  for (const {day,amount} of flows) {
-    const date = Date.parse(day);
-    if (!Number.isFinite(date) || !Number.isFinite(amount)) return null;
-    grouped.set(date,(grouped.get(date) ?? 0)+amount);
-  }
-  // A confirmed write-off with no proceeds is the -100% boundary. A missing quote
-  // or an unvalued list of purchases has no terminal observation and stays unknown.
-  const terminal = flows.filter(f=>f.valuation && f.amount===0).map(f=>f.day).sort().at(-1);
-  if (terminal && flows.every(f=>f.amount<=0 && f.day<=terminal)
-      && flows.some(f=>f.amount<0 && f.day<terminal)) return -100;
-  const days = [...grouped].filter(([,v])=>v!==0).sort(([a],[b])=>a-b);
-  if (days.length < 2 || days[0][1] >= 0 || days.at(-1)![1] <= 0) return null;
-  const scale = days.reduce((largest,[,v])=>Math.max(largest,Math.abs(v)),0);
-  const steps = days.slice(1).map(([date,cash],i)=>({ years:(date-days[i][0])/(365*dayMs), cash:cash/scale }));
-  function remaining(logRate: number) {
-    let balance = -days[0][1]/scale;
-    for (const step of steps) {
-      balance = balance*Math.exp(logRate*step.years)-step.cash;
-      if (balance < -1e-12) return balance;
-    }
-    return balance;
-  }
-  let lo = -32, hi = 32;
-  if (remaining(lo) >= 0 || remaining(hi) <= 0) return null;
-  for (let i=0; i<85; i++) {
-    const mid=(lo+hi)/2;
-    if (remaining(mid)<0) lo=mid; else hi=mid;
-  }
-  // An intermediate withdrawal can bound admissible rates without a final root.
-  let balance = -days[0][1]/scale;
-  for (const step of steps) balance=balance*Math.exp(hi*step.years)-step.cash;
-  return Math.abs(balance) < 1e-7 ? Math.expm1(hi)*100 : null;
 }
 
 function manualFlows(item: Holding, today: string): PositionFlows | null {
@@ -76,14 +40,14 @@ function manualFlows(item: Holding, today: string): PositionFlows | null {
     if (r.contributionFact) flows.push({day,amount:-r.contributionFact});
   }
   if (!asOf || asOf.slice(0,4)!==year) return null;
-  flows.push({day:asOf,amount:item.valueRub,valuation:true});
+  flows.push({day:year+"-12-31",amount:item.valueRub,valuation:true});
   let received = 0, expected = 0;
   let currentPlan = 0, currentFact = 0;
   for (const r of detail.profitRows) {
     const m = period(r.period);
-    if (r.granularity !== "month" || !m.startsWith(year+"-")) continue;
+    if (r.granularity !== "month" || m > year+"-12") continue;
     if (m <= month && r.fact) {
-      received += r.fact;
+      if (m.startsWith(year+"-")) received += r.fact;
       flows.push({day:m===month ? today : lastDay(m), amount:r.fact});
     }
     if (m === month) {
@@ -160,22 +124,33 @@ function brokerFlows(source: Balance, history: DatedFlow[], item: Holding, p: Po
       const value=amountRub(row);
       if (row.kind==="buy") { acquired=true; flows.push({day,amount:-Math.abs(value)}); }
       else if (row.kind==="sell") flows.push({day,amount:Math.abs(value)});
-      else if (row.kind==="fee" || row.kind==="payout" && day.slice(0,4)===today.slice(0,4)) {
-        if (row.kind==="payout") received+=value;
+      else if (row.kind==="fee" || row.kind==="payout") {
+        if (row.kind==="payout" && !/TAX|REPAYMENT|STAMP_DUTY/.test(row.operation_type ?? "") && day.slice(0,4)===today.slice(0,4)) received+=value;
         flows.push({day,amount:value});
       }
     }
   }
   if (!acquired || currency && Math.abs(units-Number(p.quantity))>1e-6) return null;
-  flows.push({day:asOf,amount:item.valueRub,valuation:true});
-  let incompleteForecast=false;
+  const horizon = today.slice(0,4)+"-12-31";
+  const terms = p.bondProjection?.terms;
+  let incompleteForecast = p.kind==="bond" && (!terms || terms.horizon==="offer");
+  if (terms && terms.maturity<=horizon) {
+    // Fixed bonds list the face amount separately after the final coupon.
+    const redemption = terms.payments.at(-1);
+    const fx = rates[terms.currency.toUpperCase()];
+    if (!redemption || redemption.day!==terms.maturity || !(fx>0) || Number(redemption.amount)<=0) return null;
+    flows.push({day:terms.maturity, amount:Number(redemption.amount)*Number(p.quantity)*fx});
+    flows.push({day:horizon, amount:0, valuation:true});
+  } else {
+    flows.push({day:horizon, amount:item.valueRub, valuation:true});
+  }
   if (["share","bond","etf"].includes(p.kind)) {
     const calendar=p.annualPayouts;
     const age=calendar ? (Date.parse(today)-Date.parse(calendar.asOf))/dayMs : Infinity;
     if (!calendar?.calendarYear || !(age>=0 && age<=7) || calendar.asOf.slice(0,4)!==today.slice(0,4)) {
       incompleteForecast=true;
     } else {
-      incompleteForecast=!calendar.calendarYear.complete;
+      incompleteForecast ||= !calendar.calendarYear.complete;
       for (const payment of calendar.calendarYear.payments) {
         if (payment.day<=today || payment.day.slice(0,4)!==today.slice(0,4)) continue;
         for (const [ccy,price] of Object.entries(payment.amounts)) {
@@ -196,6 +171,7 @@ export function annualInvestmentReturn(portfolios: BookPortfolio[], rates:Record
   const percentages: number[]=[];
   const combined: CashFlow[]=[];
   let eligible=0, incomplete=0, received=0, expected=0;
+  let coveredValue=0, totalValue=0, allPriced=true;
   const valuationDays: string[]=[];
   for (const portfolio of portfolios) {
     const source=portfolio.source;
@@ -203,9 +179,12 @@ export function annualInvestmentReturn(portfolios: BookPortfolio[], rates:Record
     for (const item of portfolio.items) {
       if (item.cashUnit==="RUB" || item.assetKind==="Задолженность по счёту") continue;
       eligible++;
+      if (item.unpriced || !Number.isFinite(item.valueRub)) allPriced=false;
+      else totalValue+=item.valueRub;
       const p=source?.positions?.find(q=>source.id+"/"+(q.uid||q.figi||q.instrument)===item.id);
       const result=source ? p && history && brokerFlows(source,history,item,p,today,rates) : manualFlows(item,today);
       if (!result) continue;
+      if (result.incompleteForecast) { incomplete++; continue; }
       const rate=annualMoneyWeightedRate(result.flows);
       if (rate==null) continue;
       percentages.push(rate);
@@ -213,13 +192,14 @@ export function annualInvestmentReturn(portfolios: BookPortfolio[], rates:Record
       received+=result.received;
       expected+=result.expected;
       for (const flow of result.flows) combined.push(flow);
-      if (result.incompleteForecast) incomplete++;
+      coveredValue += item.valueRub;
     }
   }
   percentages.sort((a,b)=>a-b);
   const covered=percentages.length;
   const median=covered ? (percentages[Math.floor((covered-1)/2)]+percentages[Math.floor(covered/2)])/2 : null;
   valuationDays.sort();
-  return {median, weighted:annualMoneyWeightedRate(combined), covered, eligible, incomplete, received, expected,
+  const valueCoverage = allPriced && totalValue>0 ? 100*coveredValue/totalValue : null;
+  return {median, valueCoverage, weighted:annualMoneyWeightedRate(combined), covered, eligible, incomplete, received, expected,
     firstValuation:valuationDays[0], lastValuation:valuationDays.at(-1)};
 }

@@ -1,6 +1,3 @@
-import * as mammoth from "mammoth";
-import * as XLSX from "xlsx";
-
 const MAX_TEXT_CHARS = 48_000;
 const MAX_PDF_PAGES = 12;
 
@@ -39,7 +36,7 @@ async function extractPdfText(file: File): Promise<string> {
 }
 
 async function extractExcelText(file: File): Promise<string> {
-  const buf = await file.arrayBuffer();
+  const [XLSX, buf] = await Promise.all([import("xlsx"), file.arrayBuffer()]);
   const wb = XLSX.read(buf, { type: "array" });
   const parts: string[] = [];
   for (const sheetName of wb.SheetNames) {
@@ -54,7 +51,7 @@ async function extractExcelText(file: File): Promise<string> {
 }
 
 async function extractWordText(file: File): Promise<string> {
-  const buf = await file.arrayBuffer();
+  const [mammoth, buf] = await Promise.all([import("mammoth"), file.arrayBuffer()]);
   const result = await mammoth.extractRawText({ arrayBuffer: buf });
   return clipText(result.value, file.name);
 }

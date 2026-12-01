@@ -14,15 +14,15 @@ const brokers = (cost: number, price: number, days: number, key: string):Balance
     roi_flows:[{at:new Date(+today-days*86400000).toISOString(),kind:"buy",ticker:key,instrument_key:key,currency:"rub",amount:-cost}]};
 };
 
-describe("annual XIRR of held investments",()=>{
+describe("forecast XIRR through December 31",()=>{
   it("reports a median of individual annual rates and a separate pooled rate",()=>{
     const a=brokers(100,130,1095,"A"), b=brokers(1000,1500,365,"B");
     const r=annualInvestmentReturn(portfolioBook([],new Map(),[a,b]),{RUB:1},today);
-    expect(r.median).toBeCloseTo((100*Math.expm1(Math.log(1.3)/3)+50)/2,8);
+    expect(r.median).toBeCloseTo((100*Math.expm1(Math.log(1.3)*365/1126)+100*Math.expm1(Math.log(1.5)*365/396))/2,8);
     const growth=1+r.weighted!/100;
-    expect(100*growth**3+1000*growth).toBeCloseTo(1630,7);
+    expect(100*growth**(1126/365)+1000*growth**(396/365)).toBeCloseTo(1630,7);
   });
-  it("includes year's paid and future distributions once and excludes flows before the year",()=>{
+  it("includes the full investment history, reports calendar-year receipts and dates the terminal value in December",()=>{
     const a=brokers(100,100,365,"A");
     const payout={...a.roi_flows![0],kind:"payout" as const,amount:10};
     a.roi_flows!.push({...payout,at:"2025-12-31T04:00:00Z"},{...payout,at:"2026-11-30T09:00:00Z"});
@@ -32,13 +32,13 @@ describe("annual XIRR of held investments",()=>{
     const r=annualInvestmentReturn(portfolioBook([],new Map(),[a]),{RUB:1},today);
     const growth=1+r.weighted!/100;
     expect([r.received,r.expected,r.lastValuation]).toEqual([10,5,"2026-11-30"]);
-    expect(110/growth+5/growth**(395/365)).toBeCloseTo(100,8);
+    expect(10/growth**(31/365)+10/growth+5/growth**(395/365)+100/growth**(396/365)).toBeCloseTo(100,8);
   });
   it("reports a loss in percent and missing history as missing",()=>{
     const a=brokers(1000,900,365,"A");
     const b=brokers(100,100,365,"B"); b.roi_complete=false;
     const r=annualInvestmentReturn(portfolioBook([],new Map(),[a,b]),{RUB:1},today);
-    expect(r.weighted).toBeCloseTo(-10,8);expect(r.covered).toBe(1);expect(r.eligible).toBe(2);
+    expect(r.weighted).toBeCloseTo(100*Math.expm1(Math.log(.9)*365/396),8);expect(r.covered).toBe(1);expect(r.eligible).toBe(2);
     expect(annualMoneyWeightedRate([{day:"2026-11-30",amount:200}])).toBeNull();
     expect(annualInvestmentReturn([{id:"manual",title:"Стол",items:[{id:"unknown",valueRub:100,name:"Стол",metric:"",icon:Wallet}],totalRub:100,color:"red"}],{},today).median).toBeNull();
   });
@@ -58,7 +58,7 @@ describe("annual XIRR of held investments",()=>{
     const result = annualInvestmentReturn([portfolio], {RUB:1}, today);
     expect([result.covered, result.received, result.expected]).toEqual([1, fact, outstanding + 15]);
     const growth = 1 + result.median! / 100;
-    expect((1000 + fact + outstanding) / growth**(30/365) + 15 / growth**(61/365)).toBeCloseTo(1000, 7);
+    expect((fact + outstanding) / growth**(30/365) + 1015 / growth**(61/365)).toBeCloseTo(1000, 7);
   });
   it("reconciles a manual position and distinguishes confirmed total loss from a missing quote",()=>{
     const memory = new Map<string,string>();
@@ -79,9 +79,9 @@ describe("annual XIRR of held investments",()=>{
     const p=a.positions![0]; p.uid="current-uid"; p.instrument="old-figi";
     a.roi_flows![0].instrument_key="old-figi"; a.roi_flows![0].ticker="";
     const calc=()=>annualInvestmentReturn(portfolioBook([],new Map(),[a]),{RUB:1},today);
-    expect(calc().median).toBeCloseTo(10,8);
+    expect(calc().median).toBeCloseTo(100*Math.expm1(Math.log(1.1)*365/396),8);
     a.roi_flows![0].instrument_key=null;a.roi_flows![0].ticker="A";
-    expect(calc().median).toBeCloseTo(10,8);
+    expect(calc().median).toBeCloseTo(100*Math.expm1(Math.log(1.1)*365/396),8);
     a.roi_flows!.push({...a.roi_flows![0],kind:"transfer",instrument_key:null,ticker:"A"});
     expect(calc().median).toBeNull();
     a.roi_flows![1].ticker="";a.roi_flows![1].instrument_key="unresolved-transfer";
@@ -93,4 +93,25 @@ describe("annual XIRR of held investments",()=>{
     const a=brokers(100,110,365,"A"); delete a.positions![0].annualPayouts;
     expect(annualInvestmentReturn(portfolioBook([],new Map(),[a]),{RUB:1},today).incomplete).toBe(1);
   });
+});
+
+it("uses one common year-end horizon and discloses value and count coverage",()=>{
+  const [a,b,c,d] = [102,110,130,58].map((value,i)=>brokers(100,value,334,String(i)));
+  delete d.positions![0].annualPayouts;
+  for (const account of [a,b,c,d]) account.roi_flows![0].at="2025-12-31T12:00:00Z";
+  const estimate=annualInvestmentReturn(portfolioBook([],new Map(),[a,b,c,d]),{RUB:1},today);
+  expect(estimate.median).toBeCloseTo(10,8);
+  expect([estimate.covered,estimate.eligible,estimate.incomplete,estimate.valueCoverage]).toEqual([3,4,1,85.5]);
+});
+
+it("replaces the terminal bond value with its redemption when it matures before year-end",()=>{
+  const account=brokers(100,95,365,"Bond");
+  const bond=account.positions![0];
+  bond.kind="bond";
+  bond.bondProjection={asOf:"2026-11-30",terms:{currency:"rub",maturity:"2026-12-15",
+    payments:[{day:"2026-12-15",amount:"2"},{day:"2026-12-15",amount:"100"}]}};
+  bond.annualPayouts!.calendarYear!.payments=[{day:"2026-12-15",amounts:{rub:"2"}}];
+  const estimate=annualInvestmentReturn(portfolioBook([],new Map(),[account]),{RUB:1},today);
+  expect(estimate.expected).toBe(2);
+  expect(estimate.median).toBeCloseTo(100*Math.expm1(Math.log(1.02)*365/380),8);
 });

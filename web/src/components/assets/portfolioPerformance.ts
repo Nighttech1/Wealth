@@ -337,22 +337,32 @@ export function brokerMetrics(source:Balance, items:Holding[], col:DynamicsColum
 
 }
 
-export function calendarYearPayoutReturn(portfolios: BookPortfolio[], convert: Convert, today = new Date()) {
+export function calendarYearPayoutReturn(portfolios: BookPortfolio[], convert: Convert, today = new Date(), reportingCurrency="RUB") {
   const day = moscowDay.format(today);
   const year = day.slice(0, 4);
   const month = day.slice(0, 7);
-  let amount = 0;
+  let received = 0, expected = 0;
+  let hasForecast = false, hasReceipts = false;
   let basis = 0;
   let hasData = false;
   let complete = true;
-  function add(value: number | string | null, currency: string | null) {
-    const converted = value == null || !currency ? null : convert(Number(value), currency);
+  function add(side: "received"|"expected", value: number | string | null, currency: string | null,
+    source?: Balance, paymentDay?: string) {
+    const unit = currency?.toUpperCase();
+    let converted = value == null || !unit ? null : convert(Number(value), unit);
+    if (side==="received" && unit && unit!==reportingCurrency && value!=null) {
+      const rates = paymentDay && source?.fx_by_day?.[paymentDay];
+      const from = unit==="RUB" ? 1 : rates && Number(rates[unit]);
+      const to = reportingCurrency==="RUB" ? 1 : rates && Number(rates[reportingCurrency]);
+      converted = from && to && from>0 && to>0 ? Number(value)*from/to : null;
+    }
     if (converted == null || !Number.isFinite(converted)) {
       complete = false;
       return;
     }
     hasData = true;
-    amount += converted;
+    if (side==="received") {received+=converted; hasReceipts=true;}
+    else {expected+=converted; hasForecast=true;}
   }
   for (const portfolio of portfolios) {
     if (!Number.isFinite(portfolio.totalRub)) {
@@ -370,22 +380,31 @@ export function calendarYearPayoutReturn(portfolios: BookPortfolio[], convert: C
         if (item.assetKind === "Деньги" || item.assetKind === "Задолженность по счёту") continue;
         complete = false;
         for (const receipt of manualReceipts(item.id, month)) {
-          if (receipt.month.startsWith(year)) add(receipt.amount, receipt.currency);
+          if (receipt.month.startsWith(year)) add("received",receipt.amount,receipt.currency);
         }
+        const paidThisMonth = manualReceipts(item.id,month).filter(r=>r.month===month).reduce((sum,r)=>sum+r.amount,0);
         for (const row of loadAssetDetail(item.id, "plan")?.profitRows ?? []) {
           const [label, rowYear] = row.period.split(" ");
           const index = months.indexOf(label);
-          if (rowYear === year && index >= Number(month.slice(5))) add(row.plan, "rub");
+          if (rowYear !== year || row.granularity!=="month" || index < Number(month.slice(5))-1) continue;
+          const sign = Math.sign(row.plan);
+          const remaining = index === Number(month.slice(5))-1
+            ? sign*Math.max(0,Math.abs(row.plan)-Math.max(0,sign*paidThisMonth)) : row.plan;
+          add("expected",remaining,"rub");
         }
       }
       continue;
     }
 
-    if (source.income_since && observedMonth(source.observed_at) === month) hasData = true;
+    if (source.income_since && observedMonth(source.observed_at) === month) {
+      hasData = hasReceipts = true;
+      if (source.income_since.slice(0,10)>year+"-01-01" && !source.roi_complete) complete=false;
+    }
     else complete = false;
     for (const receipt of source.payouts ?? []) {
+      if (/TAX|REPAYMENT|STAMP_DUTY/.test(receipt.kind ?? "")) continue;
       if (receipt.month.startsWith(year) && receipt.month <= month && (!receipt.day || receipt.day <= day)) {
-        add(receipt.amount, receipt.currency);
+        add("received",receipt.amount,receipt.currency,source,receipt.day);
       }
     }
     for (const position of source.positions ?? []) {
@@ -398,11 +417,13 @@ export function calendarYearPayoutReturn(portfolios: BookPortfolio[], convert: C
         continue;
       }
       if (!calendar.calendarYear.complete) complete = false;
+      else hasForecast=true;
       for (const payment of calendar.calendarYear.payments) {
         if (!payment.day.startsWith(year) || payment.day <= day) continue;
-        for (const [currency, perUnit] of Object.entries(payment.amounts)) add(units * Number(perUnit), currency);
+        for (const [currency, perUnit] of Object.entries(payment.amounts)) add("expected",units * Number(perUnit), currency);
       }
     }
   }
-  return { ...amountAndPercent(hasData ? amount : null, basis), year, complete };
+  return { ...amountAndPercent(hasData ? received+expected : null, basis), year, complete, basis,
+    received: hasReceipts ? received : null, expected: hasForecast || complete ? expected : null };
 }

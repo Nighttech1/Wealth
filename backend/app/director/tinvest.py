@@ -10,11 +10,13 @@ from typing import Literal
 from zoneinfo import ZoneInfo
 
 import httpx
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, SecretStr, Field
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from app.director import balance_snapshot
+from app.director.broker_evidence import attach_quote_dates, execution_details
 from app.director.currency_basis import HistoricalRates, enrich_cash
 from app.director.history import Direction, Offset, Search, Sort, history_window, order_by, where
 from app.db import db_connection
@@ -184,7 +186,7 @@ def read_holdings(api, portfolio, limits, catalog):
         key = uid or figi
         kind = security.get("instrumentType", "").lower()
         details = catalog.get(key, {})
-        if key and not details:
+        if key and "exchange" not in details:
             method = "CurrencyBy" if kind == "currency" else "GetInstrumentBy"
             try:
                 info = call(api, "InstrumentsService/" + method, {
@@ -193,8 +195,8 @@ def read_holdings(api, portfolio, limits, catalog):
                 }).get("instrument", {})
             except BrokerError:
                 info = {}
-            details = {"name": info.get("name"), "ticker": info.get("ticker"),
-                       "denomination": (info.get("nominal") or {}).get("currency")}
+            details = {"name": info.get("name") or details.get("name"), "ticker": info.get("ticker") or details.get("ticker"),
+                       "exchange": info.get("exchange"), "denomination": (info.get("nominal") or {}).get("currency") or details.get("denomination")}
             catalog[key] = details
         price = security.get("currentPrice") or {}
         currency = price.get("currency", "").lower()
@@ -328,8 +330,8 @@ def add_annual_payouts(api, positions, cache, attempted, end):
             position["annualPayouts"] = snapshot
 
 
-def maturity_cashflows(api, position, day):
-    """Future amounts per bond, for plain fixed-coupon bullet issues only."""
+def bond_projection(api, position, day):
+    """Forward cash flows per bond, all in the currency of its current principal."""
     key = position.get("uid") or position["figi"]
     info = call(api, "InstrumentsService/BondBy", {
         "id": key, "idType": "INSTRUMENT_ID_TYPE_UID" if position.get("uid") else "INSTRUMENT_ID_TYPE_FIGI",
@@ -338,40 +340,100 @@ def maturity_cashflows(api, position, day):
     face = money(nominal)
     currency = nominal.get("currency")
     maturity = (info.get("maturityDate") or "")[:10]
-    if not currency or not face.is_finite() or face <= 0 or maturity <= day.isoformat():
-        return None
-    if any(info.get(flag) for flag in ("perpetualFlag", "amortizationFlag", "floatingCouponFlag", "indexedNominalFlag")):
-        return None
-    initial = info.get("initialNominal")
-    if initial and money(initial) > 0 and money(initial) != face:
-        return None
-    call_day = (info.get("callDate") or "")[:10]
-    if day.isoformat() < call_day < maturity or info.get("bondType") == "BOND_TYPE_REPLACED":
-        return None
-    stop = date.fromisoformat(maturity) + timedelta(days=1)
-    result = call(api, "InstrumentsService/GetBondCoupons", {
-        "instrumentId": key, "from": day.isoformat()+"T00:00:00Z", "to": stop.isoformat()+"T00:00:00Z",
-    })
-    coupons = sorted((row for row in result.get("events", []) if row["couponDate"][:10] > day.isoformat()),
-                     key=lambda row: row["couponDate"])
-    if not coupons or coupons[-1]["couponDate"][:10] != maturity or coupons[0]["couponStartDate"][:10] > day.isoformat():
-        return None
-    payments = []
-    previous = None
-    for row in coupons:
+    start = day.isoformat()
+    report = {"asOf": start, "terms": None, "maturity": maturity, "currency": currency,
+              "nominal": str(face) if currency and face.is_finite() and face > 0 else None}
+
+    def unknown(message):
+        return {**report, "reason": message}
+
+    if info.get("perpetualFlag"):
+        return unknown("У бессрочного выпуска нет даты погашения.")
+    if not report["nominal"] or maturity <= start:
+        return unknown("Нет остаточного номинала или будущей даты погашения.")
+    if info.get("indexedNominalFlag") or info.get("bondType") == "BOND_TYPE_REPLACED":
+        return unknown("Будущие платежи в валюте расчёта зависят от индексации или условий замещения.")
+
+    offer_date = (info.get("callDate") or "")[:10]
+    offer = start < offer_date < maturity
+    horizon = offer_date if offer else maturity
+    if offer:
+        report["offer"] = offer_date
+    if info.get("floatingCouponFlag"):
+        return unknown("Плавающий купон: для будущих платежей требуется сценарий ставки.")
+
+    request = {"instrumentId": key, "from": start + "T00:00:00Z",
+               "to": (date.fromisoformat(maturity) + timedelta(days=1)).isoformat()+"T00:00:00Z"}
+    def events(kind):
+        return call(api, "InstrumentsService/GetBondEvents", {**request, "type": kind}).get("events", [])
+
+    def event_cash(row):
         pay = row.get("payOneBond") or {}
-        number = int(row["couponNumber"])
-        amount = money(pay)
-        if (row.get("couponType") not in {"COUPON_TYPE_FIX", "COUPON_TYPE_CONSTANT"}
-                or pay.get("currency") != currency or not amount.is_finite() or amount <= 0
-                or previous is not None and number != previous + 1):
+        if currency != pay.get("currency"):
             return None
-        previous = number
-        # A new buyer after the record date is not entitled to this coupon.
-        if not row.get("fixDate") or row["fixDate"][:10] > day.isoformat():
-            payments.append({"day": row["couponDate"][:10], "amount": str(amount)})
-    payments.append({"day": maturity, "amount": str(face)})
-    return {"currency": currency, "maturity": maturity, "payments": payments}
+        value = money(pay)
+        return value if value.is_finite() and value > 0 else None
+
+    try:
+        coupons = call(api, "InstrumentsService/GetBondCoupons", request).get("events", [])
+        coupons = sorted((row for row in coupons if row["couponDate"][:10] > start), key=lambda row:row["couponDate"])
+        # The published schedule must reach the horizon, including a coupon period that straddles an offer.
+        if not (info.get("couponQuantityPerYear") == 0 and not coupons):
+            if not coupons or coupons[-1]["couponDate"][:10] < horizon or coupons[0]["couponStartDate"][:10] > start:
+                return unknown("Купонный график не покрывает весь срок.")
+        payments = []
+        previous = None
+        for row in coupons:
+            payment_day = row["couponDate"][:10]
+            number = int(row["couponNumber"])
+            if previous is not None and number != previous + 1:
+                return unknown("В купонном графике пропущен период.")
+            if payment_day > horizon:
+                break
+            previous = number
+            if row.get("fixDate") and row["fixDate"][:10] <= start:
+                continue
+            amount = event_cash(row)
+            if row.get("couponType") not in {"COUPON_TYPE_FIX", "COUPON_TYPE_CONSTANT"} or amount is None:
+                return unknown("Ставка, сумма или валюта будущего купона не подтверждена.")
+            payments.append({"day": payment_day, "amount": str(amount), "kind": "coupon"})
+
+        if info.get("amortizationFlag"):
+            principal = Decimal(0)
+            for row in events("EVENT_TYPE_MTY"):
+                pay_day = (row.get("payDate") or row.get("eventDate") or "")[:10]
+                if row.get("eventType") != "EVENT_TYPE_MTY" or not start < pay_day <= maturity:
+                    continue
+                amount = event_cash(row)
+                if amount is None:
+                    return unknown("Неизвестна сумма амортизации.")
+                principal += amount
+                if pay_day <= horizon and not (row.get("fixDate") and row["fixDate"][:10] <= start):
+                    payments.append({"day": pay_day, "amount": str(amount), "kind": "principal"})
+            if principal != face:
+                return unknown("График амортизации не сходится с остаточным номиналом.")
+        elif not offer:
+            payments.append({"day": maturity, "amount": str(face), "kind": "principal"})
+
+        if offer:
+            candidates = [row for row in events("EVENT_TYPE_CALL") if row.get("eventType") == "EVENT_TYPE_CALL"
+                          and (row.get("eventDate") or "")[:10] == horizon]
+            if len(candidates) != 1 or event_cash(candidates[0]) is None:
+                return unknown("Нет подтверждённой цены исполнения оферты.")
+            row = candidates[0]
+            if row.get("fixDate") and row["fixDate"][:10] <= start:
+                return unknown("Дата фиксации прав по оферте прошла.")
+            offer_pay = (row.get("payDate") or row.get("eventDate") or "")[:10]
+            if offer_pay < horizon:
+                return unknown("Дата оплаты по оферте не согласована с датой исполнения.")
+            if any(p["kind"] == "principal" and p["day"] == horizon for p in payments):
+                return unknown("Не подтверждён порядок амортизации и выкупа в дату оферты.")
+            payments.append({"day": offer_pay, "amount": str(event_cash(row)), "kind": "offer"})
+    except (BrokerError, KeyError, TypeError, ValueError, InvalidOperation):
+        return unknown("Брокер не предоставил полный график платежей.")
+    report["terms"] = {"currency": currency, "maturity": horizon, "horizon": "offer" if offer else "maturity",
+                       "payments": sorted(payments, key=lambda payment:payment["day"])}
+    return report
 
 
 def sync(conn, owner, api, previous):
@@ -384,17 +446,18 @@ def sync(conn, owner, api, previous):
     bond_cache = {}
     valuation_day = end.astimezone(ZoneInfo("Europe/Moscow")).date()
     attempted = set()
+    quote_cache, session_cache = {}, {}
     for (saved,) in conn.execute("SELECT positions FROM tinvest_accounts WHERE user_id=%s", (owner,)):
         for row in saved:
             key = row.get("uid") or row.get("figi")
             saved_terms = row.get("bondProjection")
-            if key and saved_terms and saved_terms.get("asOf") == valuation_day.isoformat():
+            if key and saved_terms and "nominal" in saved_terms and saved_terms.get("asOf") == valuation_day.isoformat():
                 bond_cache[key] = saved_terms
             snapshot = row.get("annualPayouts")
             if key and snapshot and snapshot["asOf"] > payout_cache.get(key, {}).get("asOf", ""):
                 payout_cache[key] = snapshot
             if row.get("name") and row.get("ticker"):
-                catalog[row.get("uid") or row.get("figi")] = {"name": row["name"], "ticker": row["ticker"]}
+                catalog[row.get("uid") or row.get("figi")] = {k: row[k] for k in ("name", "ticker", "exchange", "denomination") if k in row}
     for account in available:
         aid = account["id"]
         portfolio = call(api, "OperationsService/GetPortfolio", {"accountId": aid, "currency": "RUB"})
@@ -411,11 +474,14 @@ def sync(conn, owner, api, previous):
                 continue
             if key not in bond_cache:
                 try:
-                    terms = maturity_cashflows(api, position, valuation_day)
-                    bond_cache[key] = {"asOf": valuation_day.isoformat(), "terms": terms}
+                    bond_cache[key] = bond_projection(api, position, valuation_day)
                 except (BrokerError, KeyError, TypeError, ValueError, InvalidOperation):
                     continue
             position["bondProjection"] = bond_cache[key]
+        try:
+            attach_quote_dates(positions, end, quote_cache, session_cache, lambda method, payload: call(api, method, payload), money)
+        except (BrokerError, TypeError, ValueError, KeyError):
+            pass  # A dated market quote or exchange calendar can be independently unavailable.
         opened = account.get("openedDate")
         opened_at = datetime.fromisoformat(opened.replace("Z", "+00:00")) if opened else None
         cash_complete = bool(existing and existing[2])
@@ -431,14 +497,14 @@ def sync(conn, owner, api, previous):
             payment = item.get("payment") or {}
             unit, units = fx_leg(api, item, catalog)
             conn.execute("""INSERT INTO tinvest_movements(user_id,account_id,operation_id,occurred_at,
-                  operation_type,name,ticker,amount,currency,instrument_key,fx_unit,fx_quantity) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                  operation_type,name,ticker,amount,currency,instrument_key,fx_unit,fx_quantity,execution) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
                   ON CONFLICT(user_id,account_id,operation_id) DO UPDATE SET
                   occurred_at=excluded.occurred_at,operation_type=excluded.operation_type,name=excluded.name,
                   ticker=excluded.ticker,amount=excluded.amount,currency=excluded.currency,instrument_key=excluded.instrument_key,
-                  fx_unit=excluded.fx_unit,fx_quantity=excluded.fx_quantity""",
+                  fx_unit=excluded.fx_unit,fx_quantity=excluded.fx_quantity,execution=excluded.execution""",
                   (owner, aid, item["id"], item["date"], item["type"], item.get("name") or item["type"],
                    item.get("ticker") or "", money(payment) if payment else None, payment.get("currency"),
-                   item.get("instrumentUid") or item.get("figi"), unit, units))
+                   item.get("instrumentUid") or item.get("figi"), unit, units, Jsonb(execution_details(item, catalog, money))))
 
         if not existing or not existing[1]:
             since = opened_at or end - timedelta(days=90)
@@ -475,6 +541,21 @@ def sync(conn, owner, api, previous):
             cash_complete = history_before <= opened_at
             conn.execute("""UPDATE tinvest_accounts SET cash_history_complete=%s,cash_history_before=%s
                             WHERE user_id=%s AND account_id=%s""", (cash_complete, history_before, owner, aid))
+        if cash_complete and existing:
+            # Upgrade completed legacy imports one bounded interval at a time. Replacing
+            # the whole interval retains the broker's deduplication/cancellation semantics.
+            legacy = conn.execute("""SELECT max(occurred_at) FROM tinvest_movements
+                WHERE user_id=%s AND account_id=%s AND execution IS NULL""", (owner, aid)).fetchone()[0]
+            if legacy:
+                lower = legacy - timedelta(days=30)
+                try:
+                    with conn.transaction():
+                        conn.execute("""DELETE FROM tinvest_movements WHERE user_id=%s AND account_id=%s
+                            AND occurred_at BETWEEN %s AND %s""", (owner, aid, lower, legacy))
+                        for operation in operations(api, aid, lower, legacy):
+                            save_movement(operation)
+                except BrokerError:
+                    pass  # The old journal stays intact; retry after the next scheduled sync.
         if cash_complete:
             # An old instrument may be temporarily unavailable during history import.
             unresolved = conn.execute("""SELECT DISTINCT instrument_key FROM tinvest_movements
@@ -496,11 +577,11 @@ def sync(conn, owner, api, previous):
     # Non-RUB distributions, commissions and trades also need the rate of their day
     # for period returns, even when that day contains no cash acquisition.
     if rate_history.request_budget:
-        missing_days = conn.execute("""SELECT DISTINCT (m.occurred_at AT TIME ZONE 'Europe/Moscow')::date AS day
-            FROM tinvest_movements m LEFT JOIN wealth_historical_fx fx
-                ON fx.requested_day=(m.occurred_at AT TIME ZONE 'Europe/Moscow')::date
-            WHERE m.user_id=%s AND lower(m.currency)<>'rub' AND m.amount<>0 AND fx.requested_day IS NULL
-            ORDER BY day DESC LIMIT %s""", (owner, rate_history.request_budget)).fetchall()
+        missing_days = conn.execute("""WITH required(day) AS (
+                SELECT day FROM wealth_broker_daily WHERE user_id=%s
+                UNION SELECT (occurred_at AT TIME ZONE 'Europe/Moscow')::date FROM tinvest_movements WHERE user_id=%s
+            ) SELECT day FROM required LEFT JOIN wealth_historical_fx ON requested_day=day
+            WHERE requested_day IS NULL ORDER BY day DESC LIMIT %s""", (owner, owner, rate_history.request_budget)).fetchall()
         for (day,) in missing_days:
             rate_history(day)
 
@@ -577,9 +658,22 @@ def overview(offset: Offset = 0, q: Search = "", account: str = "", kind: str = 
             "types": types, "currencies": [c["currency"] for c in currencies], "has_more": len(movements) > 50}
 
 @router.get("/balances")
-def balances():
+def balance_view(request: Request):
     owner = get_or_create_default_user_id()
+    def version():
+        with db_connection() as conn:
+            return balance_snapshot.revision(conn, owner)
+    snapshot = balance_snapshot.read_snapshot(owner, version, lambda: balances(owner=owner, with_revision=True))
+    return balance_snapshot.snapshot_response(snapshot, request.headers)
+
+
+def balances(*, owner=None, with_revision=False):
+    owner = owner or get_or_create_default_user_id()
     with db_connection() as conn, conn.cursor(row_factory=dict_row) as cur:
+        version = None
+        if with_revision:
+            conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            version = balance_snapshot.revision(conn, owner)
         items = cur.execute("""WITH normalized AS (
               SELECT bank, CASE WHEN bank='vtb' AND card_suffix='1646' THEN '2674' ELSE card_suffix END AS card_suffix,
                      balance_kopecks,received_at,event_id FROM sms_events
@@ -589,11 +683,11 @@ def balances():
               ORDER BY bank,card_suffix,received_at DESC,event_id DESC
             ), sources AS (
               SELECT 'broker:'||account_id AS id,name,total AS amount,synced_at AS observed_at,
-                     'broker' AS origin,account_type,positions,asset_classes,income_since,cash_history_complete AS roi_complete FROM tinvest_accounts
+                     'broker' AS origin,account_type,positions,asset_classes,income_since,cash_history_complete AS roi_complete, cash_history_before AS roi_since FROM tinvest_accounts
               WHERE user_id=%s AND active AND lower(currency)='rub'
               UNION ALL SELECT bank||':'||card_suffix,
                 (CASE bank WHEN 'vtb' THEN 'ВТБ' ELSE 'Т-Банк' END)||' •'||card_suffix,
-                balance_kopecks/100.0,received_at,bank,NULL,'[]'::jsonb,'{}'::jsonb,NULL,false FROM latest)
+                balance_kopecks/100.0,received_at,bank,NULL,'[]'::jsonb,'{}'::jsonb,NULL,false,NULL FROM latest)
             SELECT s.*,l.asset_id,g.purpose FROM sources s LEFT JOIN wealth_source_links l
               ON l.user_id=%s AND l.source_id=s.id LEFT JOIN wealth_broker_goals g
               ON g.user_id=%s AND 'broker:'||g.account_id=s.id ORDER BY s.origin,s.name,s.id""", (owner,owner,owner,owner)).fetchall()
@@ -625,7 +719,8 @@ def balances():
             source = by_id.get(row.pop("id"))
             if source is not None:
                 source["month_starts"][row.pop("month")] = row
-                source.setdefault("roi_since", source["income_since"] if source["roi_complete"] and source["income_since"] else row["observed_at"])
+                if not source.get("roi_since"):
+                    source["roi_since"] = source["income_since"] if source["roi_complete"] and source["income_since"] else row["observed_at"]
         # A month can begin with a total-only snapshot. Keep the first priced holding
         # for each instrument and identifier generation, without exporting daily portfolios.
         priced_starts = cur.execute("""WITH positions AS (
@@ -653,22 +748,29 @@ def balances():
                 month = row.pop("month")
                 source.setdefault("position_starts", {}).setdefault(month, []).append(row)
         flows = cur.execute("""SELECT 'broker:'||m.account_id AS id, m.occurred_at AS at, m.operation_type,
-                m.instrument_key, m.ticker, lower(m.currency) AS currency, m.amount, m.fx_unit, m.fx_quantity,
+                m.operation_id, m.execution, coalesce(nullif(m.instrument_key,''),parent.instrument_key) AS instrument_key,
+                coalesce(nullif(m.ticker,''),parent.ticker,'') AS ticker, lower(m.currency) AS currency, m.amount, m.fx_unit, m.fx_quantity,
                 CASE WHEN lower(m.currency)='rub' THEN m.amount ELSE
                     m.amount*(fx.rates->>upper(m.currency))::numeric END AS amount_rub
             FROM tinvest_movements m JOIN tinvest_accounts a USING(user_id,account_id)
+            LEFT JOIN tinvest_movements parent ON
+                parent.user_id=m.user_id AND parent.account_id=m.account_id
+                AND parent.operation_id=m.execution->>'parent_operation_id'
+                AND nullif(m.instrument_key,'') IS NULL AND m.operation_type=ANY(%s)
             LEFT JOIN wealth_historical_fx fx ON fx.requested_day=(m.occurred_at AT TIME ZONE 'Europe/Moscow')::date
-            JOIN (
+            LEFT JOIN (
                 SELECT account_id, min(observed_at) AS first_observation FROM wealth_broker_daily
                 WHERE user_id=%s AND lower(currency)='rub' GROUP BY account_id
             ) tracked ON tracked.account_id=m.account_id
             WHERE m.user_id=%s
-              AND (a.cash_history_complete OR m.occurred_at>=tracked.first_observation) AND m.occurred_at<=now()
-            ORDER BY m.occurred_at,m.operation_id""", (owner,owner))
+              AND (a.cash_history_complete OR m.occurred_at>=coalesce(a.cash_history_before,tracked.first_observation)) AND m.occurred_at<=now()
+            ORDER BY m.occurred_at,m.operation_id""", (sorted(BUDGET_CASH_TYPES),owner,owner))
         for row in flows:
             source = by_id.get(row.pop("id"))
             if source is not None:
-                kind = ROI_FLOW_KINDS.get(row.pop("operation_type"), "cash")
+                kind = ROI_FLOW_KINDS.get(row["operation_type"], "cash")
+                row.update(row.pop("execution") or {})
+                source["last_operation_at"] = row["at"]
                 if kind == "cash_transfer" and row["amount"]:
                     kind = "deposit" if row["amount"] > 0 else "withdrawal"
                 row["kind"] = kind
@@ -722,9 +824,22 @@ def balances():
             source = by_id.get(row.pop("id"))
             if source is not None:
                 source["trades"].append(row)
+        # A selected reporting currency applies on each boundary and flow date.
+        # Returning the owner's dated rates keeps this read independent of network I/O.
+        rate_rows = cur.execute("""WITH days(account_id,day) AS (
+                SELECT account_id, day FROM wealth_broker_daily WHERE user_id=%s
+                UNION SELECT account_id, (occurred_at AT TIME ZONE 'Europe/Moscow')::date
+                FROM tinvest_movements WHERE user_id=%s AND occurred_at<=now()
+            ) SELECT 'broker:'||account_id AS id,day,rates FROM days
+            JOIN wealth_historical_fx ON requested_day=day""", (owner,owner))
+        for rate in rate_rows:
+            source = by_id.get(rate["id"])
+            if source is not None:
+                source.setdefault("fx_by_day", {})[rate["day"].isoformat()] = rate["rates"]
         accepted=cur.execute("""SELECT source_id FROM wealth_source_links WHERE user_id=%s
             AND starts_with(source_id,'template:') AND asset_id='@separate'""",(owner,)).fetchall()
-    return {"items":items,"confirmed_categories":[r["source_id"][9:] for r in accepted]}
+    result = {"items":items,"confirmed_categories":[r["source_id"][9:] for r in accepted]}
+    return (version, result) if with_revision else result
 
 
 class AssetLink(BaseModel):

@@ -1,74 +1,112 @@
-import { useId, useState } from "react";
+import { useMemo, useState, useId } from "react";
 import { useValuation } from "../../context/ValuationContext";
-import type { BookPortfolio } from "./portfolioBook";
-import { performanceLabels } from "./performanceLabels";
-import { aggregateHoldingReturn, calendarYearPayoutReturn, portfolioSummary } from "./portfolioPerformance";
-
 import { annualPercent, type annualInvestmentReturn } from "./annualInvestmentReturn";
+import { performanceLabels } from "./performanceLabels";
+import { calendarYearPayoutReturn } from "./portfolioPerformance";
+import type { BookPortfolio } from "./portfolioBook";
+import { consolidateAccounts, type PortfolioPeriodResult, type ResultPeriod } from "./periodResult";
 
-const percentFormat = new Intl.NumberFormat("ru-RU", {maximumFractionDigits:2});
 type Metric = keyof typeof performanceLabels;
+const overviewMetrics: Metric[] = ["total","income","median","annual","change","weighted"];
+const portfolioMetrics: Metric[] = ["total","income","annual","change"];
+const dateLabel = (day: string) => day.slice(0,10).split("-").reverse().join(".");
+const periodNames = {ytd:"с 1 января", month:"за месяц", all:"за всё время"};
 
-const portfolioMetrics = ["total", "annual", "income", "change"] as const;
-const overviewMetrics = ["total", "annual", "median", "income", "change", "weighted"] as const;
+function rangeLabel(dates: string[]) {
+  const sorted = dates.filter(Boolean).sort();
+  if (!sorted.length) return "нет данных";
+  const first = sorted[0].slice(0,10), last = sorted[sorted.length-1].slice(0,10);
+  return first===last ? dateLabel(first) : dateLabel(first)+" – "+dateLabel(last);
+}
 
-export function PerformanceSummary({ portfolios, returns }: {
+export function PerformanceSummary({ portfolios, reports, period, returns }: {
   portfolios: BookPortfolio[];
+  reports: PortfolioPeriodResult[];
+  period: ResultPeriod;
   returns?: ReturnType<typeof annualInvestmentReturn>;
 }) {
   const fx = useValuation();
-  const [showPercent, setShowPercent] = useState(true);
-  const [open, setOpen] = useState<Metric | null>(null);
-  const tooltipId = useId();
-  const {income, hasIncome, change} = portfolioSummary(portfolios);
-  const amount = fx.total(income);
-  const full = aggregateHoldingReturn(portfolios, fx.convert);
-  const annual = calendarYearPayoutReturn(portfolios, fx.convert);
-  const fullValue = showPercent ? full.percent : full.amount;
-  const values: Record<Metric, string> = {
-    total: fullValue == null ? "—" : showPercent ? percentFormat.format(fullValue) + " %" : fx.money(fullValue, fx.currency),
-    annual: annual.percent == null ? "—" : percentFormat.format(annual.percent) + " %",
-    income: hasIncome && amount != null ? fx.money(amount, fx.currency) : "—",
-    median: annualPercent(returns?.median ?? null),
-    weighted: annualPercent(returns?.weighted ?? null),
-    change: change == null ? "—" : (change > 0 ? "+" : "") + fx.money(change),
+  const [open, setOpen] = useState<Metric|null>(null);
+  const tip = useId();
+  const money = useMemo(()=>new Intl.NumberFormat("ru-RU",{style:"currency",currency:fx.currency,
+    minimumFractionDigits:0,maximumFractionDigits:2}),[fx.currency]);
+  const show = (value: number|null|undefined, sign=false) => value==null ? "Нет данных" :
+    (sign && Math.round(value*100)>0 ? "+" : "")+money.format(Math.abs(value)<0.005 ? 0 : value);
+  const annual = calendarYearPayoutReturn(portfolios,fx.convert,new Date(),fx.currency);
+  const fact = reports.length===1 ? reports[0].account : consolidateAccounts(reports);
+  const positions = reports.flatMap(r=>r.positions);
+  const available = positions.filter(p=>p.amount!=null);
+  const known = available.reduce((sum,p)=>sum+p.amount!,0);
+  const paid = reports.map(r=>r.account.received).filter((v):v is number=>v!=null);
+  const paidTotal = paid.length ? paid.reduce((sum,v)=>sum+v,0) : null;
+  const from = reports.map(r=>r.start).filter(Boolean).sort()[0];
+  const to = reports.map(r=>r.end).filter(Boolean).sort().at(-1);
+  const periodText = from && to ? dateLabel(from)+" – "+dateLabel(to) : periodNames[period];
+  const factsTotal = fact.amount ?? (available.length ? known : null);
+  const values: Record<Metric,string> = {
+    total: show(factsTotal,true), annual: show(annual.amount), income:show(paidTotal), change:show(annual.expected),
+    median:annualPercent(returns?.median ?? null), weighted:annualPercent(fact.annualRate)
   };
-
-  const coverage = full.covered < full.count ? `Учтено позиций ${full.covered} из ${full.count}` : "";
-  const notes: Partial<Record<Metric, string>> = {
-    total: coverage,
-    annual: [annual.amount != null && fx.money(annual.amount, fx.currency) + " выплат", !annual.complete && "Неполные данные"].filter(Boolean).join(" · "),
-    change: change == null ? "Нет оценки за прошлый месяц" : "",
+  const incomplete = !annual.complete ? " · неполные данные" : "";
+  const details: Record<Metric,string> = {
+    total: fact.amount==null && available.length ? `По ${available.length} из ${positions.length} позиций` : fact.amount==null ? fact.reason : periodText,
+    annual: annual.percent==null ? "Неизвестна база процента" : annualPercent(annual.percent)+" от текущей стоимости"+incomplete,
+    income: paid.length<reports.length ? `По ${paid.length} из ${reports.length} счетов` : periodText,
+    change: annual.year+" г."+incomplete,
+    median: returns ? `${returns.covered}/${returns.eligible} позиций`+
+      (returns.valueCoverage==null ? "" : " · "+annualPercent(returns.valueCoverage)+" стоимости")+" · XIRR в ₽" : "",
+    weighted: fact.annualRate==null ? "Недостаточно данных для ставки" : `${fact.days} дн. · годовых`
   };
-
-  return <div className="wealth-performance-wrap"><dl className="wealth-performance">
-    {(returns ? overviewMetrics : portfolioMetrics).map(key => {
-      const { icon: Icon, name, formula } = performanceLabels[key];
-      const label = key === "annual" ? name + " за " + annual.year : name;
-      const switchHint = key === "total" ? ". Показать " + (showPercent ? "в " + fx.currency : "в процентах") : "";
-      return <div data-metric={key} key={key} onMouseEnter={() => setOpen(key)}
-        onMouseLeave={() => setOpen(active => active === key ? null : active)}>
-        <dt><button type="button" aria-label={label + ". " + values[key] + switchHint}
-          aria-pressed={key === "total" ? showPercent : undefined}
-          aria-describedby={open === key ? tooltipId : undefined}
-          onFocus={() => setOpen(key)} onBlur={() => setOpen(null)}
-          onKeyDown={e => {if (e.key === "Escape") setOpen(null);}}
-          onClick={() => {setOpen(key); if (key === "total") setShowPercent(previous => !previous);}}>
-          <Icon aria-hidden /><span className="sr-only">{label}</span>
-        </button></dt>
-        <dd data-testid={key === "median" || key === "weighted" ? "annual-" + key : undefined}
-          data-covered={key === "median" ? returns?.covered : undefined}
-          data-eligible={key === "median" ? returns?.eligible : undefined}>{values[key]}</dd>
-        {key === "median" && returns && <dd className="wealth-coverage" aria-label={`Учтено позиций ${returns.covered} из ${returns.eligible}`}>{returns.covered}/{returns.eligible}</dd>}
-        {key === "total" && coverage && <dd className="wealth-coverage" aria-label={coverage}>{full.covered}/{full.count}</dd>}
-        {key === "annual" && annual.amount != null && <dd className="wealth-coverage"
-          aria-label={fx.money(annual.amount, fx.currency) + " выплат" + (annual.complete ? "" : ", неполные данные")}>
-          {annual.complete ? "" : "≈ "}{fx.money(annual.amount, fx.currency)}
-        </dd>}
-        {open === key && <dd className="wealth-metric-tip" id={tooltipId} role="tooltip">
-          <strong>{label}</strong><span>{formula}</span>{notes[key] && <small>{notes[key]}</small>}
-        </dd>}
-      </div>;
-    })}
-  </dl></div>;
+  const positionsByType = portfolios.flatMap(p=>p.source?.positions ?? []);
+  const quotes = positionsByType.filter(p=>!["available_cash","currency"].includes(p.kind));
+  const cash = portfolios.flatMap(p=>p.items).filter(i=>i.assetKind==="Деньги" || i.assetKind==="Задолженность по счёту");
+  const securities = positionsByType.filter(p=>["bond","share","etf","sp","structured","structured_product"].includes(p.kind));
+  const securitiesValue = securities.every(p=>p.valueRub!=null && Number.isFinite(Number(p.valueRub)))
+    ? fx.convert(securities.reduce((sum,p)=>sum+Number(p.valueRub),0),"RUB") : null;
+  const cashValue = cash.some(i=>i.unpriced) ? null : fx.convert(cash.reduce((sum,i)=>sum+i.valueRub,0),"RUB");
+  const knownDeductions = (key:"fees"|"taxes") => fact[key]!=null && positions.every(p=>p[key]!=null)
+    ? fact[key]! - positions.reduce((sum,p)=>sum+p[key]!,0) : null;
+  const cashRows = positions.filter(p=>p.item.cashUnit);
+  const cashFX = cashRows.length && cashRows.every(p=>p.fxEffect!=null)
+    ? cashRows.reduce((sum,p)=>sum+p.fxEffect!,0) : null;
+  const quoteDays = quotes.flatMap(p=>p.quoteAt ? [p.quoteAt] : []);
+  const lastOperation = portfolios.flatMap(p=>p.source?.last_operation_at ? [p.source.last_operation_at] : []).sort().at(-1);
+  return <div className="wealth-performance-wrap">
+    <dl className="wealth-performance">
+      {(returns ? overviewMetrics : portfolioMetrics).map(key=>{
+        const {icon:Icon,name,formula} = performanceLabels[key];
+        const label = key==="total" ? "Итог "+periodNames[period] : name;
+        return <div data-metric={key} key={key}>
+          <dt><button type="button" className="wealth-labelled-metric" aria-expanded={open===key}
+            aria-controls={open===key ? tip : undefined} onClick={()=>setOpen(open===key ? null : key)}
+            onKeyDown={e=>{if (e.key==="Escape") setOpen(null);}}><Icon aria-hidden/><span>{label}</span></button></dt>
+          <dd data-testid={key==="median" || key==="weighted" ? "annual-"+key : undefined}
+            data-covered={key==="median" ? returns?.covered : undefined}
+            data-eligible={key==="median" ? returns?.eligible : undefined}>{values[key]}</dd>
+          <dd className="wealth-coverage">{details[key]}</dd>
+          {open===key && <dd className="wealth-metric-tip" id={tip}>{formula}</dd>}
+        </div>;
+      })}
+    </dl>
+    <section aria-label="Сверка стоимости" className="mt-3 border-t border-slate-700/70 pt-2 text-xs text-slate-300">
+      <div className="flex flex-wrap gap-x-2 gap-y-1" data-reconciliation>
+        <span>Было <b>{show(fact.opening)}</b></span><span>+ внесено <b>{show(fact.deposits)}</b></span>
+        <span>− выведено <b>{show(fact.withdrawals)}</b></span><span>+ заработано <b>{show(fact.amount)}</b></span>
+        <span>= стало <b>{show(fact.closing)}</b></span>
+      </div>
+      <details className="mt-1.5"><summary className="cursor-pointer text-cyan-200">Состав и даты · {returns ? "все активы" : "весь портфель"}</summary>
+        <div className="mt-2 space-y-1">
+          <p>Сейчас на счетах деньгами {show(cashValue)} · оценка бумаг {show(securitiesValue)}.</p>
+          <p>За период по позициям {show(available.length ? known : null,true)} · учтено {available.length} из {positions.length}.</p>
+          {fact.amount!=null && available.length===positions.length && <p>Разница с результатом позиций {show(fact.amount-known,true)}. На уровне счёта также учитываются движение и переоценка денежных остатков и нераспределённые удержания.</p>}
+          <p>Курсовой результат денег {show(cashFX,true)} · комиссии уровня счёта {show(knownDeductions("fees"))} · налоги уровня счёта {show(knownDeductions("taxes"))}.</p>
+          <p>Налоги учтены по исполненным удержаниям. Окончательный налог за год может измениться.</p>
+          {fact.reason && <p>{fact.reason}</p>}
+          <p>Уже получено выплатами за {annual.year} г. {show(annual.received)} · ещё ожидается {show(annual.expected)}. База процента {show(annual.basis)}.</p>
+          <p>Котировки бумаг {rangeLabel(quoteDays)} · известна дата у {quoteDays.length} из {quotes.length}. {quotes.some(p=>p.quoteStatus==="stale") && "Есть устаревшие котировки."}</p>
+          <p>Последняя учтённая операция {lastOperation ? dateLabel(lastOperation) : "нет данных"} · снимок остатков {rangeLabel(portfolios.flatMap(p=>p.source ? [p.source.observed_at] : []))}.</p>
+        </div>
+      </details>
+    </section>
+  </div>;
 }
