@@ -1,0 +1,62 @@
+"""Owner's read-only evidence report for investigating annual-return coverage."""
+from collections import Counter
+from decimal import Decimal
+
+from app.director.statement import MOSCOW
+
+
+def report(accounts):
+    rows = []
+    for account in accounts:
+        if account["origin"] != "broker" or account.get("asset_id") == "@skip":
+            continue
+        snapshot = account["observed_at"]
+        positions = account.get("positions") or []
+        universe = {p.get(k) for p in positions for k in ("uid", "figi", "instrument") if p.get(k)}
+        symbols = Counter(p.get("ticker") or p.get("instrument") for p in positions)
+        instruments = Counter(p.get("instrument") for p in positions)
+        history = [f for f in account.get("roi_flows", []) if f["at"] <= snapshot]
+        for p in positions:
+            kind = p["kind"]
+            qty = Decimal(p["quantity"])
+            unit = p.get("instrument")
+            if not qty or kind == "currency" or kind == "available_cash" and (unit == "RUB" or qty < 0):
+                continue
+            ticker = p.get("ticker") or unit
+            ids = {p.get("uid"), p.get("figi")}
+            if instruments[unit] == 1:
+                ids.add(unit)
+            ids.discard(None)
+            matches = [f for f in history if f.get("instrument_key") in ids or
+                       f.get("instrument_key") not in universe and symbols[ticker] == 1 and f.get("ticker") == ticker]
+            transfers = [f for f in history if f["kind"] == "transfer" and (f in matches or
+                         f.get("instrument_key") not in universe and not f.get("ticker"))]
+            calendar = p.get("annualPayouts") or {}
+            year = calendar.get("calendarYear") or {}
+            bond = p.get("bondProjection") or {}
+            terms = bond.get("terms") or {}
+            flows = [f for f in matches if f["kind"] in {"buy", "sell", "payout", "fee"}]
+            cash = {}
+            if kind == "available_cash":
+                def change(f):
+                    amount = (f.get("amount") or 0) if (f.get("currency") or "").upper() == unit else 0
+                    bought = (f.get("fx_quantity") or 0) if (f.get("fx_unit") or "").upper() == unit else 0
+                    return Decimal(amount) + Decimal(bought)
+                relevant = [(f, change(f)) for f in history if change(f)]
+                cash = {"acquired": any(n > 0 for _, n in relevant),
+                        "reconciles": abs(sum(n for _, n in relevant) - qty) <= Decimal("0.000001"),
+                        "missing_fx": sum(f.get("amount_rub") is None and f.get("currency") != "rub" for f, _ in relevant)}
+            rows.append({
+                "account": account["name"], "instrument": ticker, "name": p.get("name"), "kind": kind,
+                "as_of": snapshot.astimezone(MOSCOW).isoformat(timespec="minutes"),
+                "history_complete": bool(account.get("roi_complete")), "trades": dict(Counter(f["kind"] for f in flows)),
+                "transfer": len(transfers), "cash": cash,
+                "price_positive": p.get("price") is not None and Decimal(p["price"]) > 0,
+                "rub_value_positive": p.get("valueRub") is not None and Decimal(p["valueRub"]) > 0,
+                "currency": p.get("currency"), "missing_flow_fx": sum(f.get("amount_rub") is None and f.get("currency") != "rub" for f in flows),
+                "calendar_as_of": calendar.get("asOf"), "calendar_complete": year.get("complete"),
+                "remaining_payments": [(e["day"], all(Decimal(v)>0 for v in e["amounts"].values())) for e in year.get("payments", [])],
+                "bond_reason": bond.get("reason"), "maturity": bond.get("maturity"), "bond_horizon": terms.get("horizon"),
+                "offer": bond.get("offer"), "terms": bool(terms),
+            })
+    return rows
