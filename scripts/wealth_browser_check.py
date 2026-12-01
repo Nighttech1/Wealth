@@ -1387,15 +1387,21 @@ def verify(context, width):
     if audit[2]: audit=audit_history()
     assert audit[2]==0, "A monthly budget category differs from the operations ledger"
     print("Whole ledger reconciliation: months, category totals, mismatches",audit)
-    for key in ("income","expenses","budget:balance"):
+    summary = page.locator("header").filter(has=page.get_by_role("heading",name="БЮДЖЕТ И ПОТОКИ"))
+    for key,title in [("income","Общий доход"),("expenses","Общие расходы"),("budget:balance","Чистый поток (дельта)")]:
         record = page.locator(f'tr[data-budget-row="{key}"]')
         index = (month_number-2)%12
-        expect(record.locator("td").nth(2+index)).to_have_text(record.locator("td").nth(1).inner_text())
+        displayed = record.locator("td").nth(1).inner_text()
+        expect(record.locator("td").nth(2+index)).to_have_text(displayed)
+        card_value = summary.get_by_text(title,exact=True).locator("../..").locator("p.font-mono")
+        expect(card_value).to_have_text(displayed + " ₽")
     print("Monthly SMS history and displayed budget categories reconciled", width)
     if not LIVE:
         # Keep the summary space and viewport while the next month's data is in flight.
         select_budget_month(page, "Ноябрь")
         header = page.locator("header").filter(has=page.get_by_role("heading", name="БЮДЖЕТ И ПОТОКИ"))
+        chart = page.get_by_role("region",name="График Cash Flow")
+        expect(chart.locator(".recharts-xAxis .recharts-cartesian-axis-tick").last).to_have_text("Ноя 26")
         header_height = header.bounding_box()["height"]
         page.evaluate("""() => {
           const fetchPage = window.fetch.bind(window);

@@ -1,8 +1,5 @@
 import { useMemo, useState } from "react";
-import {
-  buildCashFlowForFiscalYear,
-  sliceCashFlowHistory,
-} from "../../data/cashFlowExtended";
+import type { CashFlowMonth } from "../../types/budget";
 import { useBudget } from "../../context/BudgetContext";
 import { formatCompact, formatBudgetRub } from "../../utils/format";
 import { YearStepper } from "../ui/YearStepper";
@@ -29,23 +26,13 @@ const RANGE_OPTIONS: { months: CashFlowChartRange; label: string }[] = [
   { months: 60, label: "5 лет" },
 ];
 
-import type { BudgetTableRow } from "../../data/budget2025";
-
-export function CashFlowChart({rowsByYear}:{rowsByYear:Record<string,BudgetTableRow[]>}) {
+export function CashFlowChart({ history }: { history: CashFlowMonth[] }) {
   const { years, selectedYear, setSelectedYear } = useBudget();
   const [range, setRange] = useState<CashFlowChartRange>(6);
   const minYear = Math.min(...years);
   const maxYear = Math.max(...years);
 
-  const fullHistory = useMemo(
-    () => buildCashFlowForFiscalYear(selectedYear, rowsByYear),
-    [rowsByYear, selectedYear],
-  );
-
-  const history = useMemo(
-    () => sliceCashFlowHistory(range, fullHistory),
-    [range, fullHistory],
-  );
+  const visibleMonths = useMemo(() => history.slice(-range), [history, range]);
 
   return (
     <section className="glass-card flex h-full flex-col p-5 md:p-6" aria-label="График Cash Flow">
@@ -90,7 +77,7 @@ export function CashFlowChart({rowsByYear}:{rowsByYear:Record<string,BudgetTable
       <div className="mt-4 min-h-[280px] flex-1 w-full md:min-h-[300px]">
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart
-            data={history}
+            data={visibleMonths}
             margin={{ top: 8, right: 8, left: 0, bottom: 0 }}
             barGap={0}
             barCategoryGap="10%"

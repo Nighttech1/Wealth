@@ -100,7 +100,7 @@ export function BudgetDashboard() {
 
       <div className="grid items-stretch gap-6 lg:grid-cols-12">
         <div className="lg:col-span-8">
-          <CashFlowChart rowsByYear={actualYears} />
+          <CashFlowChart history={cashFlowHistory} />
         </div>
         <div className="lg:col-span-4">
           <UpcomingTransactions
