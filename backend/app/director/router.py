@@ -175,7 +175,7 @@ def message(body: Message):
     if cmd == "сверка доходности":
         from .investment_evidence import report
         return {"reply": "Данные последнего брокерского снимка для проверки годовой доходности.",
-                "positions": report(balances()["items"])}
+                "positions": report(balances()["items"], valuation_settings()["rates"])}
     if cmd == "сверка активов":
         return {"reply": reconcile_assets()}
     if cmd in {"/summary", "сводка"}:

@@ -1,11 +1,63 @@
 """Owner's read-only evidence report for investigating annual-return coverage."""
-from collections import Counter
-from decimal import Decimal
+from collections import Counter, defaultdict
+from decimal import Decimal, ROUND_HALF_UP, localcontext
 
 from app.director.statement import MOSCOW
 
 
-def report(accounts):
+def relative_series(p, qty, flows, currency_flows, rates, calendar, terms, observed):
+    """A scale-free series reproduces XIRR without returning balances or trade amounts."""
+    def fx(currency):
+        return Decimal(str(rates[(currency or "").upper()]))
+    def rub(f):
+        if f.get("amount_rub") is not None:
+            return Decimal(f["amount_rub"])
+        if f.get("currency") == "rub" and f.get("amount") is not None:
+            return Decimal(f["amount"])
+        raise ValueError("unpriced flow")
+
+    days = defaultdict(Decimal)
+    with localcontext() as ctx:
+        ctx.prec = 40
+        try:
+            if p["kind"] == "available_cash" and rates.get(p["instrument"]):
+                value = qty * fx(p["instrument"])
+            elif p.get("valueRub") is not None:
+                value = Decimal(p["valueRub"])
+            else:
+                value = qty * (Decimal(p["price"]) + Decimal(p.get("accrued") or 0)) * fx(p["currency"])
+            value = value.quantize(Decimal(".01"), rounding=ROUND_HALF_UP)
+            if value <= 0:
+                return None
+            for f in flows:
+                n = rub(f)
+                if f["kind"] == "buy":
+                    n = -abs(n)
+                elif f["kind"] == "sell":
+                    n = abs(n)
+                days[f["at"].astimezone(MOSCOW).date().isoformat()] += n
+            for f, quantity in currency_flows:
+                n = abs(rub(f))
+                days[f["at"].astimezone(MOSCOW).date().isoformat()] += -n if quantity > 0 else n
+            today = observed.date().isoformat()
+            horizon = today[:4] + "-12-31"
+            for payment in calendar.get("payments", []):
+                if today < payment["day"] <= horizon:
+                    for ccy, amount in payment["amounts"].items():
+                        days[payment["day"]] += qty * Decimal(amount) * fx(ccy)
+            if terms and terms["maturity"] <= horizon:
+                final = terms["payments"][-1]
+                if final["day"] != terms["maturity"] or Decimal(final["amount"]) <= 0:
+                    return None
+                days[final["day"]] += qty * Decimal(final["amount"]) * fx(terms["currency"])
+            else:
+                days[horizon] += value
+            return [[d, float(n / value)] for d, n in sorted(days.items()) if n]
+        except (KeyError, IndexError, ValueError, TypeError, ArithmeticError):
+            return None
+
+
+def report(accounts, rates):
     rows = []
     for account in accounts:
         if account["origin"] != "broker" or account.get("asset_id") == "@skip":
@@ -36,6 +88,7 @@ def report(accounts):
             bond = p.get("bondProjection") or {}
             terms = bond.get("terms") or {}
             flows = [f for f in matches if f["kind"] in {"buy", "sell", "payout", "fee"}]
+            relevant = []
             cash = {}
             if kind == "available_cash":
                 def change(f):
@@ -58,5 +111,8 @@ def report(accounts):
                 "remaining_payments": [(e["day"], all(Decimal(v)>0 for v in e["amounts"].values())) for e in year.get("payments", [])],
                 "bond_reason": bond.get("reason"), "maturity": bond.get("maturity"), "bond_horizon": terms.get("horizon"),
                 "offer": bond.get("offer"), "terms": bool(terms),
+                "relative_flows": relative_series(p, qty, [] if cash else flows, relevant, rates, year, terms, snapshot.astimezone(MOSCOW)),
+                "first_buy": min((f["at"].astimezone(MOSCOW).date().isoformat() for f in flows if f["kind"] == "buy"), default=None),
+                "first_payout": min((f["at"].astimezone(MOSCOW).date().isoformat() for f in flows if f["kind"] == "payout"), default=None),
             })
     return rows
