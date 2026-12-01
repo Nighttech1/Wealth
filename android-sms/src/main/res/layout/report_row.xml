@@ -1,0 +1,8 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:orientation="horizontal" android:gravity="center_vertical" android:minHeight="50dp"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:paddingStart="16dp" android:paddingEnd="12dp" android:paddingTop="8dp" android:paddingBottom="8dp">
+    <TextView android:id="@+id/clock" style="@style/ReportColumn" android:layout_weight="1" android:fontFamily="sans-serif-condensed" android:textSize="14sp"/>
+    <TextView android:id="@+id/bank" style="@style/ReportColumn" android:layout_weight=".85" android:textColor="@color/ink" android:textSize="14sp"/>
+    <TextView android:id="@+id/result" style="@style/ReportColumn" android:layout_weight="1.7" android:textSize="14sp"/>
+</LinearLayout>
