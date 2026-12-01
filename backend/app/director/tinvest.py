@@ -330,7 +330,7 @@ def fund_calendar(api, position, instrument, end):
         return {"asOf": day, "amounts": {}, "policy": "accumulating",
                 "calendarYear": {"complete": True, "payments": []}}
     calendar = annual_payouts(api, instrument, "etf", end)
-    if policy not in {"distribution", "distributing", "выплата", "выплата дохода", "распределение"}:
+    if policy not in {"income", "distribution", "distributing", "выплата", "выплата дохода", "распределение"}:
         calendar["calendarYear"]["complete"] = False
     calendar["policy"] = policy or "unknown"
     return calendar
@@ -379,9 +379,12 @@ def horizon_coupons(api, key, day, maturity, frequency, currency):
             pay = e.get("payOneBond") or {}
             amount = money(pay) if pay.get("currency") == currency else None
             if payday <= end:
-                if amount is None or amount <= 0 or (e.get("fixDate") or "9999")[:10] <= start:
+                if amount is None or amount <= 0:
                     return None
-                payments.append({"day": payday, "amount": str(amount)})
+                payment = {"day": payday, "amount": str(amount)}
+                if e.get("fixDate") and e["fixDate"][:10] <= start:
+                    payment["recordDay"] = e["fixDate"][:10]
+                payments.append(payment)
             if stop >= end and payday >= end:
                 if payday == end or begin == end:
                     accrued = "0"
@@ -442,7 +445,7 @@ def bond_projection(api, position, day):
                         principal = [e for e in schedule if e["day"] <= horizon_end]
             except (BrokerError, KeyError, TypeError, ValueError, InvalidOperation):
                 pass
-    report["yearEnd"] = {"through": horizon_end, "principal": principal,
+    report["yearEnd"] = {"version": 2, "through": horizon_end, "principal": principal,
                          "coupons": horizon_coupons(api, key, day, maturity, info.get("couponQuantityPerYear"), currency)
                          if report["nominal"] else None}
     if info.get("perpetualFlag"):
@@ -534,6 +537,47 @@ def bond_projection(api, position, day):
     return report
 
 
+def apply_confirmed_coupons(conn, owner, aid, position, today, complete_history):
+    projection = position.get("bondProjection") or {}
+    schedule = projection.get("yearEnd") or {}
+    coupons = schedule.get("coupons")
+    if coupons is None:
+        return
+    keys = [position.get(k) for k in ("uid", "figi") if position.get(k)]
+    payments = []
+    complete = True
+    for e in coupons["payments"]:
+        record = e.get("recordDay")
+        if record:
+            # A dated holding and no subsequent unit-changing events establish
+            # entitlement. Leave a settlement buffer before the register closes.
+            cutoff = date.fromisoformat(record)-timedelta(days=7)
+            eligible = complete_history and bool(keys) and conn.execute("""
+                WITH prior AS (
+                    SELECT day, p->>'quantity' AS qty FROM wealth_broker_daily
+                    CROSS JOIN LATERAL jsonb_array_elements(positions) AS p
+                    WHERE user_id=%s AND account_id=%s AND day<=%s
+                      AND (p->>'uid'=ANY(%s) OR p->>'figi'=ANY(%s))
+                    ORDER BY day DESC LIMIT 1
+                )
+                SELECT EXISTS (SELECT FROM prior WHERE qty::numeric=%s AND NOT EXISTS (
+                    SELECT FROM tinvest_movements m WHERE m.user_id=%s AND m.account_id=%s
+                    AND (m.occurred_at AT TIME ZONE 'Europe/Moscow')::date>=least(prior.day,%s::date)
+                    AND ((m.instrument_key=ANY(%s) OR nullif(m.ticker,'')=%s) AND NOT(m.operation_type=ANY(%s))
+                         OR nullif(m.instrument_key,'') IS NULL AND m.operation_type=ANY(%s))))""",
+                (owner, aid, date.fromisoformat(record), keys, keys, Decimal(position["quantity"]), owner, aid, cutoff, keys,
+                 position.get("ticker") or "", list(PAYOUT_TYPES),
+                 [k for k,v in ROI_FLOW_KINDS.items() if v=="transfer"])).fetchone()[0]
+            if not eligible:
+                complete = False
+                continue
+        payments.append({"day":e["day"],"amounts":{projection["currency"].upper():e["amount"]}})
+    prior = position.get("annualPayouts")
+    position["annualPayouts"] = {**(prior or {}), "asOf": today.isoformat(),
+        "trailingComplete": bool(prior and prior.get("trailingComplete", True) and prior["asOf"] == today.isoformat()),
+        "calendarYear": {"payments": payments, "complete": complete}}
+
+
 def sync(conn, owner, api, previous):
     end = datetime.now(timezone.utc)
     available = accounts(api)
@@ -549,7 +593,7 @@ def sync(conn, owner, api, previous):
         for row in saved:
             key = row.get("uid") or row.get("figi")
             saved_terms = row.get("bondProjection")
-            if key and saved_terms and "yearEnd" in saved_terms and saved_terms.get("asOf") == valuation_day.isoformat():
+            if key and saved_terms and (saved_terms.get("yearEnd") or {}).get("version") == 2 and saved_terms.get("asOf") == valuation_day.isoformat():
                 bond_cache[key] = saved_terms
             snapshot = row.get("annualPayouts")
             if key and snapshot and snapshot["asOf"] > payout_cache.get(key, {}).get("asOf", ""):
@@ -576,15 +620,6 @@ def sync(conn, owner, api, previous):
                 except (BrokerError, KeyError, TypeError, ValueError, InvalidOperation):
                     continue
             position["bondProjection"] = bond_cache[key]
-            projection = bond_cache[key]
-            coupons = (projection.get("yearEnd") or {}).get("coupons")
-            if coupons is not None:
-                prior = position.get("annualPayouts")
-                scheduled = [{"day": e["day"], "amounts": {projection["currency"].upper(): e["amount"]}}
-                             for e in coupons["payments"]]
-                position["annualPayouts"] = {**(prior or {}), "asOf": valuation_day.isoformat(),
-                    "trailingComplete": bool(prior and prior.get("trailingComplete", True) and prior["asOf"] == valuation_day.isoformat()),
-                    "calendarYear": {"payments": scheduled, "complete": True}}
         try:
             attach_quote_dates(positions, end, quote_cache, session_cache, lambda method, payload: call(api, method, payload), money)
         except (BrokerError, TypeError, ValueError, KeyError):
@@ -663,6 +698,9 @@ def sync(conn, owner, api, previous):
                             save_movement(operation)
                 except BrokerError:
                     pass  # The old journal stays intact; retry after the next scheduled sync.
+        for position in positions:
+            if position["kind"] == "bond":
+                apply_confirmed_coupons(conn, owner, aid, position, valuation_day, cash_complete)
         if cash_complete:
             # An old instrument may be temporarily unavailable during history import.
             unresolved = conn.execute("""SELECT DISTINCT instrument_key FROM tinvest_movements
@@ -673,8 +711,8 @@ def sync(conn, owner, api, previous):
                     conn.execute("""UPDATE tinvest_movements SET fx_unit=%s WHERE user_id=%s AND account_id=%s
                         AND instrument_key=%s AND fx_unit='?'""", (unit, owner, aid, key))
             enrich_cash(conn, owner, aid, positions, rate_history)
-            conn.execute("UPDATE tinvest_accounts SET positions=%s WHERE user_id=%s AND account_id=%s",
-                         (Jsonb(positions), owner, aid))
+        conn.execute("UPDATE tinvest_accounts SET positions=%s WHERE user_id=%s AND account_id=%s",
+                     (Jsonb(positions), owner, aid))
         conn.execute("""INSERT INTO wealth_broker_daily(user_id,account_id,day,amount,currency,observed_at,positions)
             VALUES(%s,%s,(%s AT TIME ZONE 'Europe/Moscow')::date,%s,%s,%s,%s)
             ON CONFLICT(user_id,account_id,day) DO UPDATE SET amount=excluded.amount,

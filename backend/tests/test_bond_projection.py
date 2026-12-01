@@ -43,7 +43,25 @@ def test_year_end_float_uses_published_coupon_and_stops_at_december(monkeypatch)
     def calc():
         return bank.bond_projection(None,{"uid":"test"},date(2026,12,1))
     assert calc()["terms"] is None
-    assert calc()["yearEnd"]=={"through":"2026-12-31","principal":[],
+    assert calc()["yearEnd"]=={"version":2,"through":"2026-12-31","principal":[],
                                "coupons":{"payments":[{"day":"2026-12-15","amount":"18"}],"accruedAtEnd":None}}
     del coupons[0]["payOneBond"]
     assert calc()["yearEnd"]["coupons"] is None
+
+
+def test_past_record_date_requires_evidence_for_each_account():
+    class Connection:
+        def __init__(self, proven):
+            self.proven = proven
+        def execute(self, sql, args):
+            assert sql.count("%s") == len(args)
+            return self
+        def fetchone(self):
+            return (self.proven,)
+    for proven in (True, False):
+        position = {"uid":"example","quantity":"3","bondProjection":{"currency":"rub","yearEnd":{
+            "coupons":{"payments":[{"day":"2026-12-02","recordDay":"2026-11-30","amount":"7"}]}}}}
+        bank.apply_confirmed_coupons(Connection(proven), "owner", "account", position, date(2026,12,1), True)
+        calendar=position["annualPayouts"]["calendarYear"]
+        assert calendar["complete"] is proven
+        assert calendar["payments"] == ([{"day":"2026-12-02","amounts":{"RUB":"7"}}] if proven else [])

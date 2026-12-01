@@ -69,7 +69,7 @@ done
   WHERE c.error IS NULL AND c.next_sync > now() AND EXISTS (
     SELECT 1 FROM tinvest_accounts a CROSS JOIN LATERAL jsonb_array_elements(a.positions) p
     WHERE a.user_id=c.user_id AND a.active AND p->>'kind'='bond'
-      AND p ? 'bondProjection' AND NOT ((p->'bondProjection') ? 'yearEnd'));"
+      AND p ? 'bondProjection' AND coalesce(p#>>'{bondProjection,yearEnd,version}','') <> '2');"
 for attempt in {1..30}; do curl -fsS http://127.0.0.1:81/health >/dev/null 2>&1 && break; sleep 1; done
 curl -fsS http://127.0.0.1:81/health
 test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:81/api/v1/director)" = 401
