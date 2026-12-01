@@ -1079,7 +1079,7 @@ def verify(context, width):
         context.add_cookies([{"name":"__Host-wealth-session","value":token,"url":SITE,
                               "secure":True,"httpOnly":True,"sameSite":"Strict"}])
         # The live browser only reads owner data. No real data enters artifacts.
-        page.route("**/*", lambda route: route.continue_() if route.request.method in {"GET","HEAD","OPTIONS"}
+        context.route("**/*", lambda route: route.continue_() if route.request.method in {"GET","HEAD","OPTIONS"}
                    or route.request.url.endswith("/session/refresh") else route.abort())
         page.goto(SITE, wait_until="domcontentloaded")
     else:
