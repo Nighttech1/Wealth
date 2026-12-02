@@ -344,6 +344,7 @@ export function calendarYearPayoutReturn(portfolios: BookPortfolio[], convert: C
   let received = 0, expected = 0;
   let hasForecast = false, hasReceipts = false;
   let basis = 0;
+  let basisComplete = true;
   let hasData = false;
   let complete = true;
   function add(side: "received"|"expected", value: number | string | null, currency: string | null,
@@ -366,12 +367,12 @@ export function calendarYearPayoutReturn(portfolios: BookPortfolio[], convert: C
   }
   for (const portfolio of portfolios) {
     if (!Number.isFinite(portfolio.totalRub)) {
-      complete = false;
+      basisComplete = complete = false;
       continue;
     }
     if (portfolio.totalRub > 0) {
       const converted = convert(portfolio.totalRub, "rub");
-      if (converted == null || !Number.isFinite(converted)) complete = false;
+      if (converted == null || !Number.isFinite(converted)) basisComplete = complete = false;
       else basis += converted;
     }
     const source = portfolio.source;
@@ -424,6 +425,6 @@ export function calendarYearPayoutReturn(portfolios: BookPortfolio[], convert: C
       }
     }
   }
-  return { ...amountAndPercent(hasData ? received+expected : null, basis), year, complete, basis,
+  return { ...amountAndPercent(hasData ? received+expected : null, basis), year, complete, basis, basisComplete,
     received: hasReceipts ? received : null, expected: hasForecast || complete ? expected : null };
 }

@@ -208,6 +208,16 @@ def verify_asset_tables(page, width):
                 assert label.inner_text().strip(), "Financial labels must be readable without hover"
             total = section.locator('[data-metric="total"]')
             toggle = total.locator("button")
+            expect(toggle).to_have_text("Результат")
+            expect(total.locator(".wealth-coverage")).to_have_count(1)
+            payouts = section.locator('[data-metric="annual"]')
+            amounts = payouts.locator("dd").first
+            money_pair = amounts.inner_text()
+            assert " / " in money_pair and "₽" in money_pair
+            payouts.get_by_role("button").click()
+            expect(amounts).to_contain_text("%")
+            payouts.get_by_role("button").press("Enter")
+            expect(amounts).to_have_text(money_pair)
             toggle.focus()
             toggle.press("Enter")
             expect(toggle).to_have_attribute("aria-expanded","true")
@@ -384,7 +394,7 @@ def verify_asset_tables(page, width):
         guide.click()
         glossary = tab.locator("#metric-guide")
         expect(glossary.get_by_role("heading",name="Справочник",exact=True)).to_be_in_viewport()
-        for term in ["Итог за период", "Выплаты за год, факт + прогноз", "Свободная валюта", "ROI счёта за период"]:
+        for term in ["Результат", "Выплаты за год · факт / прогноз", "Свободная валюта", "ROI счёта за период"]:
             expect(glossary.get_by_text(term,exact=True)).to_be_attached()
         tab.goto(SITE+"/settings#valuation")
         with tab.expect_response(lambda r:r.request.method=="PUT" and r.url.endswith("/valuation/USD")) as saved_fx:

@@ -8,8 +8,8 @@ import { ReturnCoverageDialog } from "./ReturnCoverageDialog";
 import { brokerLifetimeResult, calculatePortfolioPeriod, consolidateAccounts, type PortfolioPeriodResult, type ResultPeriod } from "./periodResult";
 
 type Metric = keyof typeof performanceLabels;
-const overviewMetrics: Metric[] = ["total","income","median","annual","change","weighted"];
-const portfolioMetrics: Metric[] = ["total","income","annual","change"];
+const overviewMetrics: Metric[] = ["total","netDeposits","median","annual","costs","weighted"];
+const portfolioMetrics: Metric[] = ["total","netDeposits","annual","costs"];
 const dateLabel = (day: string) => day.slice(0,10).split("-").reverse().join(".");
 const periodNames = {ytd:"с 1 января", month:"за месяц", all:"за всё время"};
 
@@ -21,6 +21,7 @@ export function PerformanceSummary({ portfolios, reports, period, returns }: {
 }) {
   const fx = useValuation();
   const [open, setOpen] = useState<Metric|null>(null);
+  const [percent, setPercent] = useState(false);
   const tip = useId();
   const money = useMemo(()=>new Intl.NumberFormat("ru-RU",{style:"currency",currency:fx.currency,
     minimumFractionDigits:0,maximumFractionDigits:2}),[fx.currency]);
@@ -31,8 +32,6 @@ export function PerformanceSummary({ portfolios, reports, period, returns }: {
   const positions = reports.flatMap(r=>r.positions);
   const available = positions.filter(p=>p.amount!=null);
   const known = available.reduce((sum,p)=>sum+p.amount!,0);
-  const paid = reports.map(r=>r.account.received).filter((v):v is number=>v!=null);
-  const paidTotal = paid.length ? paid.reduce((sum,v)=>sum+v,0) : null;
   const from = reports.map(r=>r.start).filter(Boolean).sort()[0];
   const to = reports.map(r=>r.end).filter(Boolean).sort().at(-1);
   const periodText = from && to ? dateLabel(from)+" – "+dateLabel(to) : periodNames[period];
@@ -53,16 +52,21 @@ export function PerformanceSummary({ portfolios, reports, period, returns }: {
   const selectedBrokers=period==="all"?lifetime:consolidateAccounts(reports.filter((_,i)=>portfolios[i]?.source?.origin==="broker"));
   const scoped=!!returns && fact.annualRate==null && selectedBrokers?.annualRate!=null;
   const annualFact=scoped?selectedBrokers!:fact;
+  const netDeposits = fact.deposits != null && fact.withdrawals != null ? fact.deposits - fact.withdrawals : null;
+  const costs = fact.fees != null && fact.taxes != null ? fact.fees + fact.taxes : null;
+  const payout = (value: number|null) => value == null ? "—" : percent
+    ? annualPercent(annual.basis > 0 && annual.basisComplete ? 100 * value / annual.basis : null)
+    : show(value);
   const values: Record<Metric,string> = {
-    total: show(factsTotal,true), annual: show(annual.amount), income:show(paidTotal), change:show(annual.expected),
+    total: show(factsTotal,true), annual: [payout(annual.received), payout(annual.expected)].join(" / "), netDeposits:show(netDeposits,true), costs:show(costs),
     median:annualPercent(returns?.median ?? null), weighted:annualPercent(annualFact.annualRate)
   };
   const incomplete = !annual.complete ? " · неполные данные" : "";
   const details: Record<Metric,string> = {
     total: fact.amount==null && available.length ? `По ${available.length} из ${positions.length} позиций` : fact.amount==null ? fact.reason : periodText,
-    annual: annual.percent==null ? "Неизвестна база процента" : annualPercent(annual.percent)+" от текущей стоимости"+incomplete,
-    income: paid.length<reports.length ? `По ${paid.length} из ${reports.length} счетов` : periodText,
-    change: annual.year+" г."+incomplete,
+    annual: (percent ? "% от текущей стоимости" : annual.year+" г. · нажми для %")+incomplete,
+    netDeposits: netDeposits == null ? fact.reason : periodText,
+    costs: costs == null ? fact.reason : periodText,
     median: returns ? `${returns.covered}/${returns.eligible} позиций`+
       (returns.pricedCoverage==null ? "" : " · "+annualPercent(returns.pricedCoverage)+(returns.pricedCount<returns.eligible?" известной стоимости":" стоимости"))+" · XIRR в ₽" : "",
     weighted: annualFact.annualRate==null ? "Недостаточно данных для ставки за выбранный период" : (scoped?"Все брокерские счета · ":"")+dateLabel(annualFact.periodStart)+" — "+dateLabel(annualFact.asOf)
@@ -71,19 +75,24 @@ export function PerformanceSummary({ portfolios, reports, period, returns }: {
     <dl className="wealth-performance">
       {(returns ? overviewMetrics : portfolioMetrics).map(key=>{
         const {icon:Icon,name,formula} = performanceLabels[key];
-        const label = key==="total" ? (fact.amount==null && available.length?"Часть итога ":"Итог ")+periodNames[period] : name;
+        const isPayout = key==="annual";
         const isCoverage=key==="median" && !!returns;
         return <div data-metric={key} key={key}>
-          <dt><button type="button" className="wealth-labelled-metric" aria-haspopup={isCoverage?"dialog":undefined} aria-expanded={isCoverage?coverageOpen:open===key}
-            aria-controls={open===key ? tip : undefined} onClick={()=>isCoverage?setCoverageOpen(true):setOpen(open===key ? null : key)}
-            onKeyDown={e=>{if (e.key==="Escape") setOpen(null);}}><Icon aria-hidden/><span>{label}</span></button></dt>
+          <dt><button type="button" className="wealth-labelled-metric" aria-haspopup={isCoverage?"dialog":undefined} aria-pressed={isPayout ? percent : undefined} aria-expanded={isPayout ? undefined : isCoverage?coverageOpen:open===key}
+            aria-controls={open===key ? tip : undefined} onClick={()=>{
+              if (isPayout) {
+                setOpen(null);
+                setPercent(previous=>!previous);
+              } else if (isCoverage) setCoverageOpen(true);
+              else setOpen(open===key ? null : key);
+            }}
+            onKeyDown={e=>{if (e.key==="Escape") setOpen(null);}}><Icon aria-hidden/><span>{name}</span></button></dt>
           <dd data-testid={key==="median" || key==="weighted" ? "annual-"+key : undefined}
             data-priced={key==="median"?returns?.pricedCount:undefined} data-priced-share={key==="median"?returns?.pricedCoverage?.toFixed(2):undefined}
             data-month-accounts={key==="median" && monthAccount.amount!=null?monthReports.length:undefined}
             data-covered={key==="median" ? returns?.covered : undefined}
             data-eligible={key==="median" ? returns?.eligible : undefined}>{values[key]}</dd>
           <dd className="wealth-coverage">{details[key]}</dd>
-          {returns && key==="total" && fact.amount==null && monthAccount.amount!=null && <dd className="wealth-coverage">{monthSummary}</dd>}
           {open===key && <dd className="wealth-metric-tip" id={tip}>{formula}</dd>}
         </div>;
       })}

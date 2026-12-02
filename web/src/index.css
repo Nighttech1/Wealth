@@ -118,8 +118,8 @@
 .wealth-performance button:focus-visible {outline:none}
 .wealth-performance button:focus-visible::after {outline:2px solid #67e8f9}
 .wealth-performance [data-metric=annual] button, [data-guide-metric=annual] svg {color:#c5b4fe}
-.wealth-performance [data-metric=income] button, [data-guide-metric=income] svg {color:#a6e5bb}
-.wealth-performance [data-metric=change] button, [data-guide-metric=change] svg {color:#92b6f9}
+.wealth-performance [data-metric=netDeposits] button, [data-guide-metric=netDeposits] svg {color:#a6e5bb}
+.wealth-performance [data-metric=costs] button, [data-guide-metric=costs] svg {color:#92b6f9}
 [data-guide-metric=total] svg {color:#69d9d0}
 .wealth-performance svg {width:1.05rem; height:1.05rem}
 .wealth-performance dd {margin:0; font-size:.84rem; font-weight:600; color:#e0e9f3}
