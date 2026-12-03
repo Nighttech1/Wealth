@@ -30,3 +30,7 @@ node_modules/
 .flutter-plugins-dependencies
 *.iml
 .DS_Store
+
+# Personal portfolio exports and review screenshots
+/Активы - *.csv
+/docs/review photo/

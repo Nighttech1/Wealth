@@ -1,3 +1,4 @@
+import hashlib
 import json
 import re
 from datetime import date
@@ -7,19 +8,22 @@ from app.director.tinvest import balances
 from app.services.user_app_state_service import get_user_app_state
 from .model import money, shift
 
-TEMPLATES = json.loads(Path(__file__).with_name("legacy_templates.json").read_text())
+TEMPLATE_DIGESTS = frozenset(json.loads(Path(__file__).with_name("legacy_template_digests.json").read_text()))
 IIS = re.compile(r"(?:^|[^а-я])иис(?:$|[^а-я])", re.I)
 
 
-def signature(item):
-    return item["id"], item["name"], money(item["valueRub"])
+def template_digest(category):
+    def cents(value):
+        return int(money(value) * 100)
+
+    items = sorted((item["id"], item["name"], cents(item["valueRub"])) for item in category["items"])
+    signature = [category["id"], category["title"], cents(category["totalRub"]), items]
+    encoded = json.dumps(signature, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
 
 
 def template(category):
-    return any(s["id"] == category["id"] and s["title"] == category["title"]
-               and money(s["totalRub"]) == money(category["totalRub"])
-               and sorted(map(signature, s["items"])) == sorted(map(signature, category["items"]))
-               for s in TEMPLATES)
+    return template_digest(category) in TEMPLATE_DIGESTS
 
 
 def normalize(name):

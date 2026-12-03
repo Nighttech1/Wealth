@@ -32,9 +32,9 @@ function memoryStorage(): Storage {
 const marketCategory: AssetCategory = {
   id: "акции",
   title: "Акции",
-  totalRub: 72_169,
+  totalRub: 1_000,
   color: "#22d3ee",
-  items: [{ id: "акции_0", name: "Сбер", valueRub: 72_169, metric: "5.2% год.", icon: null as never }],
+  items: [{ id: "акции_0", name: "Учебная акция", valueRub: 1_000, metric: "5.2% год.", icon: null as never }],
 };
 
 describe("isFilledMarketCategory", () => {
@@ -72,7 +72,7 @@ describe("mergeMarketCategoriesIntoAssets", () => {
       ],
     };
     const market: PortfolioSummary = {
-      netWorthRub: 72_169,
+      netWorthRub: 1_000,
       changePercent: 0,
       currency: "RUB",
       categories: [
@@ -90,7 +90,7 @@ describe("mergeMarketCategoriesIntoAssets", () => {
     const { portfolio, addedCategoryIds } = mergeMarketCategoriesIntoAssets(assets, market);
     expect(addedCategoryIds).toEqual(["акции"]);
     expect(portfolio.categories).toHaveLength(2);
-    expect(portfolio.netWorthRub).toBe(100 + 72_169);
+    expect(portfolio.netWorthRub).toBe(100 + 1_000);
   });
 });
 
@@ -106,7 +106,7 @@ describe("copyMarketCategoriesToAssets", () => {
     storage.setItem(
       MARKET_PORTFOLIO_KEY,
       JSON.stringify({
-        netWorthRub: 72_169,
+        netWorthRub: 1_000,
         changePercent: 0,
         currency: "RUB",
         categories: [marketCategory],
