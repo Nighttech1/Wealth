@@ -75,11 +75,26 @@ jobs:
           python -m playwright install --with-deps chromium
           if ! command -v nginx >/dev/null; then sudo apt-get update -qq && sudo apt-get install -y nginx; fi
           bash scripts/wave1-preview.sh
+      - name: Measure optional preview screenshots
+        id: preview_size
+        shell: bash
+        run: |
+          shopt -s nullglob
+          images=(ui-evidence/*.png)
+          if (( ${#images[@]} )); then
+            bytes=$(du -cb -- "${images[@]}" | tail -1 | cut -f1)
+            echo "Preview screenshots: $bytes bytes (limit 5242880)." >> "$GITHUB_STEP_SUMMARY"
+            if (( bytes <= 5242880 )); then
+              echo "upload=true" >> "$GITHUB_OUTPUT"
+            fi
+          fi
       - uses: actions/upload-artifact@v4
+        if: steps.preview_size.outputs.upload == 'true'
         continue-on-error: true # Optional copy. The release uses the files verified on this runner.
         with:
           name: wealth-browser-preview
           path: ui-evidence/*.png
+          retention-days: 1
           if-no-files-found: error
       - name: Prepare verified images and frontend
         run: |
