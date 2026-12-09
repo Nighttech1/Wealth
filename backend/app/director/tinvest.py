@@ -856,6 +856,27 @@ def balances(*, owner=None, with_revision=False):
         for row in month_ends:
             if row["id"] in by_id:
                 by_id[row["id"]]["month_ends"][row["month"]] = {"amount":row["amount"], "positions":row["positions"], "observed_at":row["observed_at"]}
+        history = cur.execute("""SELECT 'broker:'||d.account_id AS id, d.day, marks.security_value
+            FROM wealth_broker_daily d
+            JOIN tinvest_accounts a USING(user_id,account_id)
+            CROSS JOIN LATERAL (
+                SELECT CASE WHEN count(*)=count(v.amount) THEN coalesce(sum(v.amount),0) END AS security_value
+                FROM jsonb_array_elements(CASE WHEN jsonb_typeof(d.positions)='array' THEN d.positions ELSE '[]'::jsonb END) p
+                CROSS JOIN LATERAL (
+                    SELECT CASE WHEN p->>'kind'='bond' AND nullif(p->>'accrued','') IS NULL THEN NULL
+                        WHEN nullif(p->>'valueRub','')::numeric <> 0 THEN (p->>'valueRub')::numeric
+                        WHEN lower(p->>'currency')='rub' AND nullif(p->>'price','')::numeric > 0
+                        THEN (p->>'quantity')::numeric * ((p->>'price')::numeric + coalesce(nullif(p->>'accrued','')::numeric,0))
+                        END AS amount
+                ) v
+                WHERE coalesce(p->>'kind','') NOT IN ('available_cash','currency')
+                  AND (nullif(p->>'quantity','')::numeric IS DISTINCT FROM 0::numeric)
+            ) marks
+            WHERE d.user_id=%s AND a.active AND lower(d.currency)='rub'
+              AND jsonb_typeof(d.positions)='array' ORDER BY d.day""", (owner,))
+        for row in history:
+            if source := by_id.get(row["id"]):
+                source.setdefault("value_history", {})[row["day"].isoformat()] = row["security_value"]
         starts = cur.execute("""SELECT DISTINCT ON (account_id, to_char(day,'YYYY-MM'))
               'broker:'||account_id AS id, to_char(day,'YYYY-MM') AS month, amount, positions, observed_at
             FROM wealth_broker_daily WHERE user_id=%s AND lower(currency)='rub'

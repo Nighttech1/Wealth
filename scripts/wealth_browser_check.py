@@ -33,6 +33,7 @@ def check_compact_overview(page):
     coverage.press("Enter")
     dialog = page.get_by_role("dialog", name="Охват доходности")
     expect(dialog).to_be_visible()
+    expect(dialog.get_by_text("Медиана использует фактический XIRR", exact=False)).to_be_visible()
     median = metrics.get_by_test_id("annual-median")
     eligible = int(median.get_attribute("data-eligible"))
     covered = int(median.get_attribute("data-covered"))
@@ -44,10 +45,12 @@ def check_compact_overview(page):
               median.get_attribute("data-month-accounts"), "lifetime", dialog.locator("[data-whole-lifetime]").count(), flush=True)
     dialog.get_by_role("button", name="Закрыть охват доходности").click()
     expect(dialog).to_have_count(0)
-    toggle = metrics.get_by_role("button", name=re.compile("Годовая ставка счёта"))
-    toggle.click()
-    expect(metrics.get_by_text("XIRR показывает", exact=False)).to_be_visible()
-    toggle.press("Escape")
+    metrics.get_by_test_id("annual-weighted").get_by_role("button").click()
+    xirr = page.get_by_role("dialog", name="Расчёт XIRR")
+    expect(xirr.get_by_label("Формула XIRR")).to_be_visible()
+    expect(xirr.get_by_text("XIRR показывает", exact=False)).to_be_visible()
+    xirr.get_by_role("button",name="Закрыть расчёт XIRR").press("Escape")
+    expect(xirr).to_have_count(0)
 
 
 def verify_sticky_ledger(page, scroller, toolbar):
@@ -158,6 +161,7 @@ def verify_asset_tables(page, width):
                 account["roi_flows"].append({"at":day+"T12:00:00Z","kind":"payout",
                     "operation_type":receipt["kind"],"currency":"rub","amount":receipt["amount"],
                     "instrument_key":position["instrument"],"ticker":receipt["ticker"]})
+        account["value_history"] = {"2026-11-25": 36000, "2026-11-26": 36900, "2026-11-27": 37450}
         account["amount"] = 37450
         account["asset_classes"]["shares"] = "7450"
         if width == 1440:
@@ -181,6 +185,23 @@ def verify_asset_tables(page, width):
         overview_header = tab.locator("header").filter(has=tab.get_by_test_id("portfolio-total"))
         account_header = tab.get_by_role("article").filter(has=holdings).locator("header")
         check_compact_overview(tab)
+        history = tab.get_by_role("region", name="Динамика стоимости портфеля")
+        expect(history).to_be_visible()
+        selector = history.get_by_role("combobox", name="Портфель")
+        if selector.count():
+            selector.select_option("broker:qa-car")
+        history.get_by_role("button", name="90 дней").click()
+        history.get_by_role("button", name="Выплаты", exact=True).click()
+        expect(history.get_by_role("button", name="Выплаты", exact=True)).to_have_attribute("aria-pressed","true")
+        history.get_by_role("button", name="Цена активов").click()
+        dot = history.locator(".recharts-line-dot").last
+        dot.scroll_into_view_if_needed()
+        if width < 768:
+            dot.tap()
+        else:
+            dot.hover()
+        expect(history.get_by_role("status")).to_contain_text("27.11.2026")
+        expect(history.get_by_role("status")).to_contain_text(re.compile(r"37\s*450"))
         donut = account_header.get_by_role("img", name="Распределение портфеля На машину").bounding_box()
         chart = account_header.locator(".wealth-portfolio-donut")
         chart.scroll_into_view_if_needed()
@@ -1290,6 +1311,10 @@ def verify(context, width):
     page.get_by_role("button",name="Закрыть финансовый план").click()
     if LIVE:
         check_compact_overview(page)
+        if page.get_by_role("img", name=re.compile("^Распределение портфеля")).count():
+            history = page.get_by_role("region", name="Динамика стоимости портфеля")
+            expect(history.get_by_role("group", name="Масштаб графика")).to_be_visible()
+            expect(history.get_by_role("button", name="Цена активов")).to_be_visible()
         median = page.get_by_test_id("annual-median")
         expect(median).to_be_visible()
         covered = int(median.get_attribute("data-covered"))

@@ -22,6 +22,7 @@ export type PeriodFact = {
   opening:N; closing:N; deposits:N; withdrawals:N; localAmount:N; localCurrency:string|null; rubAmount:N; fxEffect:N;
   internalTransfers:{day:string;original:string;value:number}[];
   fifoRealized:N; fifoCostRemaining:N; taxNote:string; investorFlows:DatedCash[];
+  exactFlowDates:boolean;
 };
 const msDay=86400000;
 const dateFormat=new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Moscow"});
@@ -42,7 +43,7 @@ function empty(start:string,end:string,currency:string,origin:string):PeriodFact
   return {amount:null,percent:null,annualRate:null,method:"",reason:"Нет оценки или полной истории операций за период.",
     percentReason:"Нет данных для расчёта процента.",days:daysBetween(start,end),currency,periodStart:start,asOf:end,origin,status:"unknown",
     received:null,priceChange:null,fees:null,taxes:null,purchases:null,sales:null,redemptions:null,accruedChange:null,coupons:null,
-    opening:null,closing:null,deposits:null,withdrawals:null,localAmount:null,localCurrency:null,rubAmount:null,fxEffect:null,internalTransfers:[],fifoRealized:null,fifoCostRemaining:null,taxNote:"Учтены проведённые удержания. Окончательный налог за период не подтверждён.",investorFlows:[]};
+    opening:null,closing:null,deposits:null,withdrawals:null,localAmount:null,localCurrency:null,rubAmount:null,fxEffect:null,internalTransfers:[],fifoRealized:null,fifoCostRemaining:null,taxNote:"Учтены проведённые удержания. Окончательный налог за период не подтверждён.",investorFlows:[],exactFlowDates:true};
 }
 function mark(f:PeriodFact,amount:N) {
   f.amount=amount==null?null:round(amount);
@@ -94,9 +95,10 @@ function movement(s:Source,r:Flow,date:string,ccy:string):N {
   return fx(s,date,num(r.amount),r.currency,ccy) ?? fx(s,date,num(r.amount_rub),"RUB",ccy);
 }
 type Principal = {at:string; value:N; before:N};
-function finishReturn(f:PeriodFact, principal:Principal[], cash:DatedCash[]) {
+function finishReturn(f:PeriodFact, principal:Principal[], cash:DatedCash[], openingDay=f.periodStart) {
   if (f.amount===null || f.opening===null || f.closing===null) return;
-  f.investorFlows=[{day:f.periodStart,amount:-f.opening},...cash,{day:f.asOf,amount:f.closing,valuation:true}];
+  f.investorFlows=[{day:openingDay,amount:-f.opening,label:"Начальная оценка"},...cash,
+    {day:f.asOf,amount:f.closing,valuation:true,label:"Конечная оценка"}];
   f.annualRate=uniqueAnnualRate(f.investorFlows);
   let base=f.opening;
   if (base===0 && principal[0]?.value!=null && principal[0].value>0) {
@@ -201,7 +203,7 @@ function tally(s:Source,w:Window,ccy:string,rows:Flow[],startValue:N,endValue:N,
     const invested=k==="purchases" || k==="deposits";
     const cashAmount=capital ? (invested?minus(abs):abs) : v;
     if(cashAmount!=null && cashAmount!==0) {
-      cash.push({day:d,amount:cashAmount,capital});
+      cash.push({day:d,amount:cashAmount,capital,label:external ? (invested?"Пополнение":"Вывод") : undefined});
       if(capital) {
         // If a synchronized portfolio mark is timestamped exactly at execution,
         // use only a mark explicitly described as before the flow.
@@ -236,7 +238,7 @@ function tally(s:Source,w:Window,ccy:string,rows:Flow[],startValue:N,endValue:N,
     startValue==null?"Нет стоимости на начало периода или курса на эту дату.":
     endValue==null?"Нет подтверждённой конечной цены, НКД или курса.":
     "Отсутствует сумма операции, стоимость переноса или исторический курс.";
-  finishReturn(f,principal,cash);
+  finishReturn(f,principal,cash,w.open ? day(w.open.at) : w.start);
   return f;
 }
 function cashResult(s:Source,w:Window,p:Position,startQty:N,endQty:N,ccy:string) {
@@ -267,7 +269,7 @@ function cashResult(s:Source,w:Window,p:Position,startQty:N,endQty:N,ccy:string)
   if(Math.abs(startQty+inUnits-endQty)>1e-6*Math.max(1,Math.abs(endQty))) {f.reason="Остаток валюты не сходится с движениями.";return f;}
   f.priceChange=sub(sub(f.closing,f.opening),change); f.fxEffect=f.priceChange;
   f.received=credit;f.deposits=received;f.withdrawals=paid; f.fees=f.taxes=f.purchases=f.sales=f.redemptions=f.coupons=0;
-  mark(f,add(f.priceChange,credit)); finishReturn(f,principal,cash);
+  mark(f,add(f.priceChange,credit)); finishReturn(f,principal,cash,w.open ? day(w.open.at) : w.start);
   return f;
 }
 function snapshotPosition(snapshot:Snapshot|undefined,p:Position,universe:Position[]) {
@@ -335,7 +337,7 @@ function brokerResult(portfolio:BookPortfolio,period:ResultPeriod,ccy:string,req
       const a=opening?marketValue(s,opening,atOpen,report):openQty===0?0:null;
       const b=closing?marketValue(s,closing,w.end,report):closed?0:null;
       const f=tally(s,w,report,trades,a,b,false,p,openQty);
-      if(w.unassignedTransfer){mark(f,null);f.reason="Перенос бумаг не сопоставлен с инструментом.";}
+      if(w.unassignedTransfer){mark(f,null);f.annualRate=null;f.investorFlows=[];f.reason="Перенос бумаг не сопоставлен с инструментом.";}
       if(p.kind==="bond") {
         const accrued=(q:Position|undefined,date:string,noUnits:boolean)=>!q && noUnits?0:
           q && num(q.quantity)!==null && num(q.accrued)!==null?fx(s,date,Number(q.quantity)*Number(q.accrued),q.currency,report):null;
@@ -439,7 +441,7 @@ function manualResult(portfolio:BookPortfolio,period:ResultPeriod,ccy:string,req
           const payments=deposit?[]:payouts.map(r=>({day:monthEnd(monthlyKey(r.period))>end?end:monthEnd(monthlyKey(r.period)),amount:r.fact}));
           finishReturn(f,capital,[...capital.map(e=>({day:e.at,amount:-e.value,capital:true})),...payments].sort((a,b)=>a.day.localeCompare(b.day)));
           // Owner inputs are monthly; annualizing fabricated intra-month dates would be misleading.
-          if(capital.length || payments.some(e=>e.amount)) f.annualRate=null;
+          if(capital.length || payments.some(e=>e.amount)) {f.exactFlowDates=false;f.annualRate=null;}
           f.rubAmount=f.localAmount=f.amount;f.localCurrency="RUB";f.fxEffect=0;
         }
       }
@@ -467,9 +469,10 @@ function combineFacts(rows:PeriodFact[],start:string,end:string,currency:string)
   if(rows.every(p=>p.investorFlows.length>0)) {
     const byDay=new Map<string,number>();
     for(const row of rows) for(const r of row.investorFlows) byDay.set(r.day,(byDay.get(r.day)??0)+r.amount);
-    f.investorFlows=[...byDay].map(([day,amount])=>({day,amount,valuation:day===end}));
-    f.annualRate=uniqueAnnualRate(f.investorFlows);
-    if (f.opening!=null && f.opening>0 && f.amount!=null && !Array.from(byDay).some(([date,v])=>date>start && date<end && Math.abs(v)>1e-6)){
+    f.investorFlows=rows.flatMap(row=>row.investorFlows);
+    f.exactFlowDates=rows.every(row=>row.exactFlowDates);
+    if (f.exactFlowDates) f.annualRate=uniqueAnnualRate(f.investorFlows);
+    if (f.opening!=null && f.opening>0 && f.amount!=null && !Array.from(byDay).some(([date,v])=>date>=start && date<end && Math.abs(v)>1e-6)){
       f.percent=100*f.amount/f.opening;f.method="Простая";f.percentReason="";
     }
   }

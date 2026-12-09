@@ -1,6 +1,6 @@
 // XIRR uses ACT/365 and one reporting currency. Sign variations bound the number
 // of roots of the exponential polynomial, including nonstandard cash-flow series.
-export type DatedCash = {day:string; amount:number; valuation?:boolean};
+export type DatedCash = {day:string; amount:number; valuation?:boolean; label?:string};
 
 export function uniqueAnnualRate(flows:DatedCash[]):number|null {
   const grouped = new Map<number,number>();
@@ -81,4 +81,15 @@ export function uniqueAnnualRate(flows:DatedCash[]):number|null {
   }
   const rate=Math.expm1(solutions[0])*100;
   return Number.isFinite(rate) ? rate : null;
+}
+
+export function effectivePeriodRate(annualRate: number | null, flows: DatedCash[]) {
+  const totals = new Map<string, number>();
+  for (const flow of flows) totals.set(flow.day, (totals.get(flow.day) ?? 0) + flow.amount);
+  const from = [...totals].filter(([, value]) => value !== 0).map(([date]) => date).sort()[0];
+  const through = flows.filter(flow => flow.valuation).map(flow => flow.day).sort().at(-1);
+  const days = from && through ? (Date.parse(through) - Date.parse(from)) / 86_400_000 : 0;
+  const rate = annualRate == null || days <= 0 ? null :
+    annualRate === -100 ? -100 : Math.expm1(Math.log1p(annualRate / 100) * days / 365) * 100;
+  return {days, rate};
 }
