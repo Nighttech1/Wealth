@@ -1,8 +1,6 @@
 import { LastSynchronization } from "./settings/Synchronization";
 import { useValuation } from "../context/ValuationContext";
-import { useMemo, useState } from "react";
-import { useDirectorValues } from "../services/directorValues";
-import { annualInvestmentReturn } from "./assets/annualInvestmentReturn";
+import { useState } from "react";
 import { FinancialGoalsBlock } from "./assets/FinancialGoalsBlock";
 import { PurchasePlanModal, PurchasePlanWidget } from "./assets/PurchasePlanModal";
 import type { AssetCategory } from "../types/asset";
@@ -26,9 +24,7 @@ interface DashboardHeaderProps {
 }
 
 export function DashboardHeader({ netWorthRub, categories = [], sources = [],refreshGoals, breakdown, performance, reports, period, periodControl }: DashboardHeaderProps) {
-  const {money:formatRub, rates}=useValuation();
-  const manualValues = useDirectorValues();
-  const annual = useMemo(() => annualInvestmentReturn(performance ?? [], rates), [performance,rates,manualValues]);
+  const {money:formatRub}=useValuation();
   const [purchasePlanOpen, setPurchasePlanOpen] = useState(false);
 
   return (
@@ -51,7 +47,7 @@ export function DashboardHeader({ netWorthRub, categories = [], sources = [],ref
               <h2 className="text-sm text-slate-300">Общая стоимость активов</h2>
               <p data-testid="portfolio-total" className="mt-1 break-words font-mono text-4xl font-semibold text-cyan-400 md:text-5xl">{netWorthRub === null ? "—" : formatRub(netWorthRub)}</p>
             </div>
-            {performance && <>{periodControl}<PerformanceSummary portfolios={performance} reports={reports} period={period} returns={annual}/></>}
+            {performance && <>{periodControl}<PerformanceSummary portfolios={performance} reports={reports} period={period} overview/></>}
           </div>
           {breakdown}
             <div className="mt-4">

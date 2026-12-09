@@ -1,6 +1,6 @@
 import { useMemo, useState, useId } from "react";
 import { useValuation } from "../../context/ValuationContext";
-import { annualPercent, type annualInvestmentReturn } from "./annualInvestmentReturn";
+import { annualPercent, actualPositionReturns } from "./annualInvestmentReturn";
 import { performanceLabels } from "./performanceLabels";
 import { calendarYearPayoutReturn } from "./portfolioPerformance";
 import type { BookPortfolio } from "./portfolioBook";
@@ -15,13 +15,14 @@ const portfolioMetrics: Metric[] = ["total","netDeposits","annual","costs"];
 const dateLabel = (day: string) => day.slice(0,10).split("-").reverse().join(".");
 const periodNames = {ytd:"с 1 января", month:"за месяц", all:"за всё время"};
 
-export function PerformanceSummary({ portfolios, reports, period, returns }: {
+export function PerformanceSummary({ portfolios, reports, period, overview=false }: {
   portfolios: BookPortfolio[];
   reports: PortfolioPeriodResult[];
   period: ResultPeriod;
-  returns?: ReturnType<typeof annualInvestmentReturn>;
+  overview?: boolean;
 }) {
   const fx = useValuation();
+  const returns = useMemo(()=>overview ? actualPositionReturns(portfolios,reports) : undefined,[overview,portfolios,reports]);
   const [open, setOpen] = useState<Metric|null>(null);
   const [percent, setPercent] = useState(false);
   const tip = useId();
@@ -74,7 +75,7 @@ export function PerformanceSummary({ portfolios, reports, period, returns }: {
     netDeposits: netDeposits == null ? fact.reason : periodText,
     costs: costs == null ? fact.reason : periodText,
     median: returns ? `${returns.covered}/${returns.eligible} позиций`+
-      (returns.pricedCoverage==null ? "" : " · "+annualPercent(returns.pricedCoverage)+(returns.pricedCount<returns.eligible?" известной стоимости":" стоимости"))+" · XIRR в ₽" : "",
+      (returns.pricedCoverage==null ? "" : " · "+annualPercent(returns.pricedCoverage)+(returns.pricedCount<returns.eligible?" известной стоимости":" стоимости"))+" · XIRR в "+fx.currency : "",
     weighted: annualFact.annualRate==null ? "Недостаточно данных для ставки за выбранный период" : (scoped?"Брокерские счета · ":"")+(effective.rate==null?"":annualPercent(effective.rate)+" за "+effective.days+" дн.")
   };
   return <div className="wealth-performance-wrap">
@@ -107,6 +108,6 @@ export function PerformanceSummary({ portfolios, reports, period, returns }: {
       })}
     </dl>
     {xirrOpen && <XirrDialog fact={annualFact} scope={xirrScope} close={()=>setXirrOpen(false)}/> }
-    {coverageOpen && returns && <ReturnCoverageDialog rows={returns.rows} reports={monthReports} accountSummary={monthSummary} lifetimeSummary={lifetimeText} close={()=>setCoverageOpen(false)}/>}
+    {coverageOpen && returns && <ReturnCoverageDialog rows={returns.rows} currency={fx.currency} reports={monthReports} accountSummary={monthSummary} lifetimeSummary={lifetimeText} close={()=>setCoverageOpen(false)}/>}
   </div>;
 }

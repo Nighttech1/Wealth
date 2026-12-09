@@ -21,7 +21,7 @@ export function XirrDialog({ fact, scope, close }: {fact: PeriodFact; scope: str
       <div><h2 className="text-lg font-semibold">Расчёт XIRR</h2><p className="text-sm text-slate-300">{scope}</p></div>
       <button type="button" autoFocus aria-label="Закрыть расчёт XIRR" onClick={close}><X size={20}/></button>
     </div>
-    <p className="mt-3 text-sm">XIRR показывает годовую ставку по фактическим датам денежных потоков. На коротком отрезке годовая ставка может сильно отличаться от результата за сам период.</p>
+    <p className="mt-3 text-sm">XIRR показывает годовую ставку по фактическим датам денежных потоков до последней оценки. На коротком отрезке годовая ставка может сильно отличаться от результата за сам период.</p>
     <dl className="my-4 grid grid-cols-2 gap-3 text-sm">
       <div><dt className="text-slate-400">Годовая ставка</dt><dd className="text-lg tabular-nums">{annualPercent(fact.annualRate)}</dd></div>
       <div><dt className="text-slate-400">Доходность за {period.days || "—"} дн.</dt><dd className="text-lg tabular-nums">{annualPercent(period.rate)}</dd></div>

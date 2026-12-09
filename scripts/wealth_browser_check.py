@@ -33,6 +33,7 @@ def check_compact_overview(page):
     coverage.press("Enter")
     dialog = page.get_by_role("dialog", name="Охват доходности")
     expect(dialog).to_be_visible()
+    expect(dialog.get_by_text("Медиана использует фактический XIRR", exact=False)).to_be_visible()
     median = metrics.get_by_test_id("annual-median")
     eligible = int(median.get_attribute("data-eligible"))
     covered = int(median.get_attribute("data-covered"))
@@ -1310,6 +1311,10 @@ def verify(context, width):
     page.get_by_role("button",name="Закрыть финансовый план").click()
     if LIVE:
         check_compact_overview(page)
+        if page.get_by_role("img", name=re.compile("^Распределение портфеля")).count():
+            history = page.get_by_role("region", name="Динамика стоимости портфеля")
+            expect(history.get_by_role("group", name="Масштаб графика")).to_be_visible()
+            expect(history.get_by_role("button", name="Цена активов")).to_be_visible()
         median = page.get_by_test_id("annual-median")
         expect(median).to_be_visible()
         covered = int(median.get_attribute("data-covered"))
