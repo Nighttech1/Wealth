@@ -4,6 +4,7 @@ import { AccountsOverview } from "./assets/AccountsOverview";
 import { useMemo, useState } from "react";
 import { useValuation } from "../context/ValuationContext";
 import { usePortfolio } from "../context/PortfolioContext";
+import { PortfolioHistoryChart } from "./assets/PortfolioHistoryChart";
 import { AssetAllocationCard } from "./AssetAllocationCard";
 import { AssetCategoryCard } from "./AssetCategoryCard";
 import { AssetDynamicsTable } from "./assets/AssetDynamicsTable";
@@ -77,6 +78,7 @@ export function AssetsDashboard({ showEmpty = false }: AssetsDashboardProps) {
           </div>
           <div className="mt-4 grid min-w-0 gap-4">
             <AssetAllocationCard portfolios={allocation} categories={assetTypes} netWorthRub={total} />
+            {allocation.some(p=>p.source?.origin==="broker") && <PortfolioHistoryChart portfolios={allocation} />}
             <div className="grid min-w-0 items-start gap-4 lg:grid-cols-2">{allocation.map((p,i)=><AssetCategoryCard key={p.id} category={p} result={reports[i]} period={period} />)}</div>
           </div>
 

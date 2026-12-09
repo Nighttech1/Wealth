@@ -110,3 +110,25 @@ it("consolidates different broker inception dates only with complete external ca
   b.roi_complete=false;
   expect(calc()).toBeNull();
 });
+
+it("dates December's opening valuation on the November observation and reports both return horizons", () => {
+  const s = source([],[],[]);
+  s.observed_at = "2026-12-08T12:00:00Z";
+  s.month_ends = {"2026-11": {observed_at:"2026-11-30T20:59:59Z",amount:100000,positions:[]}};
+  s.amount = 97844.39;
+  const r = calculatePortfolioPeriod(portfolioBook([],new Map(),[s])[0],"month","RUB",new Date(s.observed_at)).account;
+  expect(r.investorFlows.map(f=>f.day)).toEqual(["2026-11-30","2026-12-08"]);
+  expect(r.annualRate).toBeCloseTo(-63,1);
+  expect(r.percent).toBeCloseTo(-2.156,2);
+  expect(r.amount).toBe(-2155.61);
+});
+
+it("does not recreate an annual rate when consolidated flows have estimated dates", () => {
+  const a=source([],[],[]);
+  const b=source([],[],[]);
+  a.amount=b.amount=101000;
+  const exact=report(a), estimated=report(b);
+  estimated.account.exactFlowDates=false;
+  estimated.account.annualRate=null;
+  expect(consolidateAccounts([exact,estimated]).annualRate).toBeNull();
+});

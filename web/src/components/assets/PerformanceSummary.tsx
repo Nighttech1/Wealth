@@ -4,6 +4,8 @@ import { annualPercent, type annualInvestmentReturn } from "./annualInvestmentRe
 import { performanceLabels } from "./performanceLabels";
 import { calendarYearPayoutReturn } from "./portfolioPerformance";
 import type { BookPortfolio } from "./portfolioBook";
+import { XirrDialog } from "./XirrDialog";
+import { effectivePeriodRate } from "./periodResultRates";
 import { ReturnCoverageDialog } from "./ReturnCoverageDialog";
 import { brokerLifetimeResult, calculatePortfolioPeriod, consolidateAccounts, type PortfolioPeriodResult, type ResultPeriod } from "./periodResult";
 
@@ -52,6 +54,10 @@ export function PerformanceSummary({ portfolios, reports, period, returns }: {
   const selectedBrokers=period==="all"?lifetime:consolidateAccounts(reports.filter((_,i)=>portfolios[i]?.source?.origin==="broker"));
   const scoped=!!returns && fact.annualRate==null && selectedBrokers?.annualRate!=null;
   const annualFact=scoped?selectedBrokers!:fact;
+  const [xirrOpen,setXirrOpen]=useState(false);
+  const effective = effectivePeriodRate(annualFact.annualRate, annualFact.investorFlows);
+  const xirrScope = scoped ? "Все учтённые брокерские счета" :
+    portfolios.length===1 ? portfolios[0].title : "Все учтённые активы";
   const netDeposits = fact.deposits != null && fact.withdrawals != null ? fact.deposits - fact.withdrawals : null;
   const costs = fact.fees != null && fact.taxes != null ? fact.fees + fact.taxes : null;
   const payout = (value: number|null) => value == null ? "—" : percent
@@ -69,7 +75,7 @@ export function PerformanceSummary({ portfolios, reports, period, returns }: {
     costs: costs == null ? fact.reason : periodText,
     median: returns ? `${returns.covered}/${returns.eligible} позиций`+
       (returns.pricedCoverage==null ? "" : " · "+annualPercent(returns.pricedCoverage)+(returns.pricedCount<returns.eligible?" известной стоимости":" стоимости"))+" · XIRR в ₽" : "",
-    weighted: annualFact.annualRate==null ? "Недостаточно данных для ставки за выбранный период" : (scoped?"Все брокерские счета · ":"")+dateLabel(annualFact.periodStart)+" — "+dateLabel(annualFact.asOf)
+    weighted: annualFact.annualRate==null ? "Недостаточно данных для ставки за выбранный период" : (scoped?"Брокерские счета · ":"")+(effective.rate==null?"":annualPercent(effective.rate)+" за "+effective.days+" дн.")
   };
   return <div className="wealth-performance-wrap">
     <dl className="wealth-performance">
@@ -78,12 +84,13 @@ export function PerformanceSummary({ portfolios, reports, period, returns }: {
         const isPayout = key==="annual";
         const isCoverage=key==="median" && !!returns;
         return <div data-metric={key} key={key}>
-          <dt><button type="button" className="wealth-labelled-metric" aria-haspopup={isCoverage?"dialog":undefined} aria-pressed={isPayout ? percent : undefined} aria-expanded={isPayout ? undefined : isCoverage?coverageOpen:open===key}
+          <dt><button type="button" className="wealth-labelled-metric" aria-haspopup={isCoverage || key==="weighted"?"dialog":undefined} aria-pressed={isPayout ? percent : undefined} aria-expanded={isPayout ? undefined : isCoverage?coverageOpen:open===key}
             aria-controls={open===key ? tip : undefined} onClick={()=>{
               if (isPayout) {
                 setOpen(null);
                 setPercent(previous=>!previous);
               } else if (isCoverage) setCoverageOpen(true);
+              else if (key==="weighted") setXirrOpen(true);
               else setOpen(open===key ? null : key);
             }}
             onKeyDown={e=>{if (e.key==="Escape") setOpen(null);}}><Icon aria-hidden/><span>{name}</span></button></dt>
@@ -91,12 +98,15 @@ export function PerformanceSummary({ portfolios, reports, period, returns }: {
             data-priced={key==="median"?returns?.pricedCount:undefined} data-priced-share={key==="median"?returns?.pricedCoverage?.toFixed(2):undefined}
             data-month-accounts={key==="median" && monthAccount.amount!=null?monthReports.length:undefined}
             data-covered={key==="median" ? returns?.covered : undefined}
-            data-eligible={key==="median" ? returns?.eligible : undefined}>{values[key]}</dd>
+            data-eligible={key==="median" ? returns?.eligible : undefined}>{key==="weighted" ? <button type="button" aria-haspopup="dialog" aria-label={"Расчёт XIRR, "+values[key]}
+            className="rounded underline decoration-cyan-500/60 underline-offset-2 focus-visible:outline-cyan-300"
+            onClick={()=>setXirrOpen(true)}>{values[key]}</button> : values[key]}</dd>
           <dd className="wealth-coverage">{details[key]}</dd>
           {open===key && <dd className="wealth-metric-tip" id={tip}>{formula}</dd>}
         </div>;
       })}
     </dl>
+    {xirrOpen && <XirrDialog fact={annualFact} scope={xirrScope} close={()=>setXirrOpen(false)}/> }
     {coverageOpen && returns && <ReturnCoverageDialog rows={returns.rows} reports={monthReports} accountSummary={monthSummary} lifetimeSummary={lifetimeText} close={()=>setCoverageOpen(false)}/>}
   </div>;
 }
