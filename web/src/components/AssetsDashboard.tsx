@@ -28,7 +28,7 @@ export function AssetsDashboard({ showEmpty = false }: AssetsDashboardProps) {
   } = usePortfolio();
   const [categoryModalOpen, setCategoryModalOpen] = useState(false);
 
-  const [period,setPeriod] = useState<ResultPeriod>("ytd");
+  const [period,setPeriod] = useState<ResultPeriod>("month");
   const currentDay = new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Moscow"}).format(new Date());
   const [month,setMonth] = useState(currentDay.slice(0,7));
   const reportDay = period==="month" && month<currentDay.slice(0,7)

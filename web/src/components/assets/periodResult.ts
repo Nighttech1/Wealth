@@ -246,7 +246,11 @@ function cashResult(s:Source,w:Window,p:Position,startQty:N,endQty:N,ccy:string)
   const code=p.instrument?.toUpperCase();
   f.opening=fx(s,w.open?day(w.open.at):w.start,startQty,code,ccy);
   f.closing=fx(s,w.end,endQty,code,ccy);
-  if(!w.complete || w.end<w.start || startQty==null || endQty==null || !code) return f;
+  if(!w.complete || w.end<w.start || startQty==null || endQty==null || !code) {
+    f.reason=!w.complete?"Журнал операций не покрывает начало периода.":w.end<w.start?"Нет оценки в выбранном периоде.":
+      startQty==null?"Нет начального остатка в валюте.":endQty==null?"Нет конечного остатка в валюте.":"Не указана валюта остатка.";
+    return f;
+  }
   let inUnits=0,change:N=0,credit:N=0, paid=0,received=0;
   const cash:(DatedCash & {capital?:boolean})[]=[], principal:Principal[]=[];
   for(const r of w.flows) {
