@@ -29,6 +29,12 @@ def check_compact_overview(page):
     grid, button = metrics.bounding_box(), plan.bounding_box()
     assert 0 <= button["y"] - (grid["y"] + grid["height"]) <= 32
     coverage = metrics.get_by_role("button", name=re.compile("медиана открытых позиций"))
+    total = metrics.locator('[data-metric="total"]')
+    total.hover()
+    expect(total.get_by_role("tooltip")).to_be_visible()
+    if LIVE:
+        # Print counts and reason text only, never position names or balances.
+        print("Result gaps:", total.get_by_role("tooltip").locator("section strong").all_text_contents(), flush=True)
     coverage.focus()
     coverage.press("Enter")
     dialog = page.get_by_role("dialog", name="Охват доходности")

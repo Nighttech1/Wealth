@@ -347,6 +347,12 @@ export function calendarYearPayoutReturn(portfolios: BookPortfolio[], convert: C
   let basisComplete = true;
   let hasData = false;
   let complete = true;
+  const gaps:{name:string;reason:string}[]=[];
+  let subject="";
+  function missing(reason:string) {
+    complete=false;
+    gaps.push({name:subject,reason});
+  }
   function add(side: "received"|"expected", value: number | string | null, currency: string | null,
     source?: Balance, paymentDay?: string) {
     const unit = currency?.toUpperCase();
@@ -358,7 +364,7 @@ export function calendarYearPayoutReturn(portfolios: BookPortfolio[], convert: C
       converted = from && to && from>0 && to>0 ? Number(value)*from/to : null;
     }
     if (converted == null || !Number.isFinite(converted)) {
-      complete = false;
+      missing("Нет суммы выплаты или курса её валюты.");
       return;
     }
     hasData = true;
@@ -366,20 +372,22 @@ export function calendarYearPayoutReturn(portfolios: BookPortfolio[], convert: C
     else {expected+=converted; hasForecast=true;}
   }
   for (const portfolio of portfolios) {
+    subject=portfolio.title;
     if (!Number.isFinite(portfolio.totalRub)) {
-      basisComplete = complete = false;
+      basisComplete=false; missing("Нет оценки стоимости счёта.");
       continue;
     }
     if (portfolio.totalRub > 0) {
       const converted = convert(portfolio.totalRub, "rub");
-      if (converted == null || !Number.isFinite(converted)) basisComplete = complete = false;
+      if (converted == null || !Number.isFinite(converted)) {basisComplete=false; missing("Нет курса для оценки счёта.");}
       else basis += converted;
     }
     const source = portfolio.source;
     if (source?.origin !== "broker") {
       for (const item of portfolio.items) {
         if (item.assetKind === "Деньги" || item.assetKind === "Задолженность по счёту") continue;
-        complete = false;
+        subject=portfolio.title+" · "+item.name;
+        missing("Для ручной позиции полнота выплат не подтверждена.");
         for (const receipt of manualReceipts(item.id, month)) {
           if (receipt.month.startsWith(year)) add("received",receipt.amount,receipt.currency);
         }
@@ -399,9 +407,9 @@ export function calendarYearPayoutReturn(portfolios: BookPortfolio[], convert: C
 
     if (source.income_since && observedMonth(source.observed_at) === month) {
       hasData = hasReceipts = true;
-      if (source.income_since.slice(0,10)>year+"-01-01" && !source.roi_complete) complete=false;
+      if (source.income_since.slice(0,10)>year+"-01-01" && !source.roi_complete) missing("Журнал выплат не покрывает начало года.");
     }
-    else complete = false;
+    else missing("Нет актуального журнала выплат счёта.");
     for (const receipt of source.payouts ?? []) {
       if (/TAX|REPAYMENT|STAMP_DUTY/.test(receipt.kind ?? "")) continue;
       if (receipt.month.startsWith(year) && receipt.month <= month && (!receipt.day || receipt.day <= day)) {
@@ -411,13 +419,14 @@ export function calendarYearPayoutReturn(portfolios: BookPortfolio[], convert: C
     for (const position of source.positions ?? []) {
       const units = Number(position.quantity);
       if (!units || ["currency", "available_cash", "metal", "future", "futures", "option"].includes(position.kind)) continue;
+      subject=portfolio.title+" · "+(position.name || position.instrument || "Позиция");
       const calendar = position.annualPayouts;
       const age = calendar ? (Date.parse(day) - Date.parse(calendar.asOf)) / 86_400_000 : Infinity;
       if (!calendar?.calendarYear || !(age >= 0 && age <= 7) || calendar.asOf.slice(0, 4) !== year || units < 0) {
-        complete = false;
+        missing(units<0?"Календарь выплат для короткой позиции не рассчитывается.":"Нет актуального календаря выплат на этот год.");
         continue;
       }
-      if (!calendar.calendarYear.complete) complete = false;
+      if (!calendar.calendarYear.complete) missing("Календарь будущих выплат неполный.");
       else hasForecast=true;
       for (const payment of calendar.calendarYear.payments) {
         if (!payment.day.startsWith(year) || payment.day <= day) continue;
@@ -425,6 +434,6 @@ export function calendarYearPayoutReturn(portfolios: BookPortfolio[], convert: C
       }
     }
   }
-  return { ...amountAndPercent(hasData ? received+expected : null, basis), year, complete, basis, basisComplete,
+  return { ...amountAndPercent(hasData ? received+expected : null, basis), year, complete, basis, basisComplete, gaps,
     received: hasReceipts ? received : null, expected: hasForecast || complete ? expected : null };
 }

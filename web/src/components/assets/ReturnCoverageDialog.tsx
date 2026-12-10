@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { X } from "lucide-react";
 import { annualPercent, type CoverageRow } from "./annualInvestmentReturn";
+import { coverageAction } from "./coverageHelp";
 import { showMoney } from "./positionResultView";
 import type { PortfolioPeriodResult } from "./periodResult";
 
@@ -34,7 +35,7 @@ export function ReturnCoverageDialog({rows, currency, reports, accountSummary, l
             {row.from && row.through && <p className="text-slate-400">
             {row.from.split("-").reverse().join(".")} — {row.through.split("-").reverse().join(".")}
           </p>}
-          {row.reason && <p>{row.reason}</p>}
+          {row.reason && <p>{row.reason} {coverageAction(row.reason)}</p>}
             {fact && <p>Факт за месяц · {fact.amount==null?fact.reason:showMoney(fact.amount,fact.currency,true)}</p>}
           </li>;
         })}</ul></section>;

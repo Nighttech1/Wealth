@@ -132,3 +132,20 @@ it("does not recreate an annual rate when consolidated flows have estimated date
   estimated.account.annualRate=null;
   expect(consolidateAccounts([exact,estimated]).annualRate).toBeNull();
 });
+
+it("recovers a zero opening from executions reconciled to the closing quantity",()=>{
+  const s=source([],[pos("3","110")],[flow("buy",-300,{quantity:3})]);
+  delete s.month_ends;
+  s.roi_complete=false;
+  expect(report(s).positions[0]).toMatchObject({opening:0,closing:330,amount:30});
+  s.positions=[pos("4","110")];
+  expect(report(s).positions[0].amount).toBeNull();
+  s.positions=[pos("3","110")];
+  s.roi_since="2026-03-01";
+  expect(report(s).positions[0].amount).toBeNull();
+});
+
+it("uses the confirmed ruble mark for shares when a unit price is missing",()=>{
+  const s=source([{...pos("1",null),valueRub:"90"}],[{...pos("1",null),valueRub:"100"}],[]);
+  expect(report(s).positions[0]).toMatchObject({opening:90,closing:100,amount:10});
+});
