@@ -32,6 +32,7 @@ def check_compact_overview(page):
     total = metrics.locator('[data-metric="total"]')
     total.hover()
     expect(total.get_by_role("tooltip")).to_be_visible()
+    expect(total.get_by_role("tooltip")).to_contain_text("внешних пополнений")
     if LIVE:
         # Print counts and reason text only, never position names or balances.
         print("Result gaps:", total.get_by_role("tooltip").locator("section strong").all_text_contents(), flush=True)
