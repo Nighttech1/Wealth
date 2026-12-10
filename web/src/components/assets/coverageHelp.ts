@@ -1,4 +1,8 @@
 export function coverageAction(reason:string) {
+  if (/короткой/.test(reason)) return "Сверь обязательства по выплатам с брокерским отчётом.";
+  if (/календар/i.test(reason)) return "Обнови данные брокера. Для будущих выплат нужен опубликованный график эмитента.";
+  if (/ручной позиции/.test(reason)) return "Сверь зачисления с выпиской и внеси их в фактические выплаты позиции.";
+  if (/журнала выплат/i.test(reason)) return "Обнови брокерскую историю выплат за текущий год.";
   if (/SMS/.test(reason)) return "Нужна банковская выписка с остатками, пополнениями, выводами и начислениями за выбранные даты.";
   if (/начало периода или курса/.test(reason)) return "Нужны остаток, цена и курс на открытие периода. Можно выбрать месяц, для которого сохранена начальная оценка.";
   if (/конечной цены/.test(reason)) return "Обнови оценку на конец периода. Для облигации нужны цена и НКД, для валютной позиции — курс.";
@@ -16,7 +20,7 @@ export function groupGaps(rows:CoverageGap[]) {
   const groups=new Map<string,string[]>();
   for(const row of rows) {
     const names=groups.get(row.reason)??[];
-    names.push(row.name);
+    if(!names.includes(row.name)) names.push(row.name);
     groups.set(row.reason,names);
   }
   return [...groups];

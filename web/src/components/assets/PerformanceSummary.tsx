@@ -92,7 +92,7 @@ export function PerformanceSummary({ portfolios, reports, period, overview=false
     .map(p=>({name:portfolio.title+" · "+p.item.name,reason:p.reason})));
   function gaps(key:Metric):CoverageGap[] {
     if(key==="median") return returns?.rows.filter(r=>r.rate==null).map(r=>({name:r.account+" · "+r.name,reason:r.reason})) ?? [];
-    if(key==="annual") return [];
+    if(key==="annual") return annual.gaps;
     const missing=active.filter(({report:{account}})=>key==="total"?account.amount==null:
       key==="netDeposits"?depositsOf(account)==null:key==="costs"?costsOf(account)==null:account.annualRate==null);
     const accounts=missing.map(({portfolio,report})=>({name:portfolio.title,reason:report.account.reason ||
