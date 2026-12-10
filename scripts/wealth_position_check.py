@@ -47,6 +47,8 @@ def verify_position_results(page, width):
         tab.route("**/api/v1/director/valuation/*",lambda r:r.fulfill(json={}))
         tab.route("**/api/v1/sync/state",lambda r:r.fulfill(json={"keys":{},"updated_at":None}))
         tab.goto(site)
+        controls=tab.get_by_role("group",name="Период результата активов")
+        controls.get_by_role("button",name="С 1 января",exact=True).click()
         card = tab.get_by_role("article").filter(has=tab.get_by_role("heading",name=title))
         pnl = card.locator('[data-metric="total"] dd').first
         expect(pnl).to_have_text(re.compile(r"[-−]2\s930\s*₽"))
@@ -75,7 +77,6 @@ def verify_position_results(page, width):
         sold=table.locator('tr[data-position$="/SOLD"]')
         expect(sold).to_contain_text("Закрыта")
         expect(sold.locator('[data-column="totalReturn"]')).to_contain_text(re.compile(r"\+20\s*₽"))
-        controls=tab.get_by_role("group",name="Период результата активов")
         controls.get_by_role("button",name="Месяц",exact=True).click()
         expect(result).to_contain_text("Без изменений")
         controls.get_by_role("button",name="С 1 января",exact=True).click()
