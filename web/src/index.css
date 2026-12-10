@@ -267,3 +267,5 @@
   .wealth-performance > div {display:grid;grid-row:span 3;grid-template-rows:subgrid;row-gap:.18rem;align-items:start}
   .wealth-performance dt {align-self:start}
 }
+
+.wealth-performance dd.wealth-metric-tip {max-height:min(19rem,45dvh); overflow-y:auto; overscroll-behavior:contain}

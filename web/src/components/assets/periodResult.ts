@@ -70,7 +70,7 @@ function marketValue(s:Source,p:Position|undefined,at:string,ccy:string):N {
   if (price===0 || (p.kind==="bond" && accrued===null)) return null;
   // valueRub for some legacy bonds excludes accrued interest; always use the dirty price.
   const local=price==null?null:units*(price+(accrued??0));
-  if (ccy===code) return local;
+  if (ccy===code && local!=null) return local;
   if (p.kind!=="bond" && num(p.valueRub)!=null && num(p.valueRub)!==0) return fx(s,at,num(p.valueRub),"RUB",ccy);
   return fx(s,at,local,code,ccy);
 }
@@ -325,7 +325,16 @@ function brokerResult(portfolio:BookPortfolio,period:ResultPeriod,ccy:string,req
   for(const p of universe){
     const opening=snapshotPosition(w.open,p,universe), closing=snapshotPosition(w.close,p,universe);
     const trades=byPosition.get(p)??[];
-    const newPosition=w.fromZero || (s.roi_complete && !boughtBefore.has(p) && firstBuy.has(p) && !w.unassignedTransfer);
+    // A journal covering this window can prove a zero opening even if earlier
+    // account history is unavailable. Reconcile executed units to the closing mark.
+    const stockTrades=trades.filter(r=>r.kind==="buy" || r.kind==="sell");
+    const netUnits=stockTrades.reduce((sum,r)=>sum+(r.kind==="buy"?1:-1)*Number(r.quantity),0);
+    const reconciledEntry=["share","etf","bond"].includes(p.kind) && w.complete && !w.unassignedTransfer &&
+      !opening && firstBuy.has(p) && closing && netUnits>0 && num(closing.quantity)===netUnits &&
+      stockTrades.every(r=>num(r.quantity)!=null && Number(r.quantity)>0) &&
+      trades.every(r=>["purchases","sales","fees","taxes","received"].includes(classify(r))) &&
+      !w.flows.some(r=>["buy","sell","transfer"].includes(r.kind) && !r.fx_unit && !match(r));
+    const newPosition=reconciledEntry || w.fromZero || (s.roi_complete && !boughtBefore.has(p) && firstBuy.has(p) && !w.unassignedTransfer);
     const openQty=opening?num(opening.quantity):w.open?.positions || newPosition ? 0:null;
     const exit=trades.some(r=>r.kind==="sell" || /REPAYMENT_FULL|OUTPUT_SECURITIES|WRITEOFF/.test(r.operation_type??""));
     const closed=Array.isArray(w.close?.positions) && (!closing || num(closing.quantity)===0) && exit;
@@ -446,7 +455,7 @@ function manualResult(portfolio:BookPortfolio,period:ResultPeriod,ccy:string,req
         }
       }
     }
-    if(portfolio.source && portfolio.source.origin!=="broker") f.reason="Из SMS подтверждён остаток счёта. Нет полного журнала внешних потоков и начислений.";
+    if(f.amount==null && portfolio.source && portfolio.source.origin!=="broker") f.reason="Из SMS подтверждён остаток счёта. Нет полного журнала внешних потоков и начислений.";
     return {...f,item,closed:false};
   });
   const actualStart=start||items.map(f=>f.periodStart).sort()[0]||requested;
@@ -457,6 +466,7 @@ function manualResult(portfolio:BookPortfolio,period:ResultPeriod,ccy:string,req
 
 function combineFacts(rows:PeriodFact[],start:string,end:string,currency:string) {
   const f=empty(start,end,currency,"Сумма согласованных оценок и потоков");
+  if(rows.length===1) return {...rows[0]};
   if(!rows.length || rows.some(p=>p.periodStart!==start || p.asOf!==end || p.currency!==currency)) {
     f.reason="Границы оценок или валюта портфелей не совпадают.";return f;
   }
@@ -465,7 +475,6 @@ function combineFacts(rows:PeriodFact[],start:string,end:string,currency:string)
   }
   const sum=rows.reduce<N>((v,row)=>add(v,row.amount),0);mark(f,sum);
   if(rows.some(p=>p.amount==null)){f.reason="Неполный охват позиций или счетов.";return f;}
-  if(rows.length===1) return {...rows[0]};
   if(rows.every(p=>p.investorFlows.length>0)) {
     const byDay=new Map<string,number>();
     for(const row of rows) for(const r of row.investorFlows) byDay.set(r.day,(byDay.get(r.day)??0)+r.amount);
