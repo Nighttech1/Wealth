@@ -432,6 +432,8 @@ def verify_asset_tables(page, width):
             tab.get_by_label("Валюта портфеля").select_option("USD")
         assert saved_fx.value.ok
         tab.goto(SITE)
+        # This USD fixture verifies January and June dividends across a full year.
+        periods.get_by_role("button", name="С 1 января").click()
         holdings=tab.get_by_role("table",name="Позиции портфеля На машину",exact=True)
         holdings.get_by_role("button",name=re.compile("Акции")).click()
         holdings.get_by_role("button",name=re.compile("^Деньги")).click()
