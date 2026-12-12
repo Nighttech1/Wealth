@@ -29,7 +29,7 @@ from app.services.bank_parser_settings import get_bank_parser_enabled
 from app.user_context import get_or_create_default_user_id
 
 router = APIRouter(prefix="/api/v1/director", tags=["director"])
-HELP = (trade_plan.USAGE + " Сводка · Сверка активов · СМС (предварительные операции) · Заявки · Расход 350 кофе · Доход 5000 аванс. "
+HELP = (trade_plan.USAGE + " Сводка · Сверка активов · Свободные рубли · Обновить свободные рубли · СМС (предварительные операции) · Заявки · Расход 350 кофе · Доход 5000 аванс. "
         "Перенос UUID ГГГГ-ММ-ДД меняет дату ручной заявки. Можно указать дату: Расход 350 2026-11-22 кофе. Отмена UUID отменяет ожидающую заявку. "
         "Просмотр UUID показывает ручную заявку и команду подтверждения. Банковские заявки подтверждаются в «Парсинге».")
 POLICY = ("Ты финансовый директор владельца Wealth. Отвечай по-русски. У тебя только сводка "
@@ -109,8 +109,14 @@ def payout_statement(ticker):
 
 
 @router.get("", response_class=HTMLResponse)
-def page():
-    return Path(__file__).with_name("page.html").read_text()
+def page(request: Request):
+    from .sessions import COOKIE, valid
+    html = Path(__file__).with_name("page.html").read_text()
+    if valid(request.cookies.get(COOKIE, ""), "director"):
+        # Work only has access to the message route. Polling SMS status here
+        # would challenge an already signed-in director for owner credentials.
+        return html.replace('data-work="false"', 'data-work="true"')
+    return html
 
 
 @router.post("/statement")
@@ -156,6 +162,13 @@ def message(body: Message):
     cmd = text.casefold()
     if cmd in {"/start", "/help", "помощь"}:
         return {"reply": HELP}
+    if re.fullmatch(r"свободные\s+рубли[?.!]?", cmd):
+        from .cash_report import cash_report
+        _, snapshot = balances(with_revision=True)
+        return cash_report(snapshot["items"])
+    if re.fullmatch(r"обновить\s+свободные\s+рубли[.!]?", cmd):
+        from .cash_snapshot import request_refresh
+        return request_refresh(get_or_create_default_user_id())
     if cmd in {"смс", "sms"}:
         return recent_sms()
     if cmd.startswith("сверка смс "):

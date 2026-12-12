@@ -28,6 +28,8 @@ def test_sync_replays_and_recovers(monkeypatch):
             res = {"accounts":[{"id":"test","accessLevel":bank.READ_ONLY,"name":"ИИС"}]}
         elif req.url.path.endswith("/GetPortfolio"):
             res = {"totalAmountPortfolio":{"currency":"rub","units":"760","nano":550000000}}
+        elif req.url.path.endswith("/GetWithdrawLimits"):
+            res = {"money":[{"currency":"rub","units":"650"}]}
         elif req.url.path.endswith("/GetPositions"):
             res = {"money": [{"currency": "rub", "units": "760", "nano": 550000000}]}
         else:
@@ -69,6 +71,12 @@ def test_sync_replays_and_recovers(monkeypatch):
         ids = {i["operation_id"] for i in view["items"]}
         assert ids == {"buy", "transfer1" if version == 2 else "transfer3"}
         assert bool(view["error"]) == (version == 2)
+        cash = next(i for i in bank.balances()["items"] if i["id"]=="broker:test")["cash_availability"]
+        if version == 2:
+            assert cash["buy"]["status"] == "error" and cash["buy"]["kopecks"] is None
+            assert cash["buy"]["last_success"]["kopecks"] == 76055
+        else:
+            assert cash["buy"]["kopecks"] == 76055
         if version == 2:
             assert synchronization()["last_success"] == initial["last_success"]
         else:
@@ -172,6 +180,8 @@ def test_currency_acquisition_cost_survives_backfill_and_sync_replay(monkeypatch
             return {"accounts":[{"id":aid,"accessLevel":bank.READ_ONLY,"openedDate":opened.isoformat()}]}
         if method.endswith("/GetPortfolio"):
             return {"totalAmountPortfolio":{"units":"12000","currency":"rub"}, "positions":[]}
+        if method.endswith("/GetWithdrawLimits"):
+            return {"money":[]}
         if method.endswith("/GetPositions"):
             return {"money":[{"currency":"usd","units":"120"}]}
         if method.endswith("/CurrencyBy"):

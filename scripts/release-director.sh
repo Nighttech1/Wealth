@@ -56,6 +56,9 @@ for sql in db/migrations/*.sql; do
   fi
 done
 "${compose[@]}" up -d --no-deps api tinvest
+"${psql[@]}" -qc "UPDATE tinvest_connections c SET next_sync=now()
+  WHERE c.error IS NULL AND c.next_sync > now() AND EXISTS (
+    SELECT 1 FROM tinvest_accounts a WHERE a.user_id=c.user_id AND a.active AND a.cash_availability IS NULL);"
 # An outgoing worker can finish a scheduled refresh before its replacement
 # starts. Bring the first calendar import forward if it still has not run.
 "${psql[@]}" -qc "UPDATE tinvest_connections c SET next_sync=now()

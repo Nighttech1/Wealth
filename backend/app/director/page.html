@@ -1,21 +1,32 @@
-<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!doctype html><html lang="ru" data-work="false"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Финансовый директор · Wealth</title>
-<style>body{font:17px/1.55 system-ui;background:#101923;color:#e5edf5;margin:3em auto;max-width:44em;padding:0 1em}button,input{font:inherit;border-radius:.5em;padding:.55em;margin:.25em 0}a{color:#8ee1c6}input[type=text]{width:min(92%,30em)}pre{white-space:pre-wrap}label{display:block}</style>
-<a href="/">Wealth</a> · <a href="/transactions">История операций</a> · <a href="/parsing">Заявки на подтверждение</a><h1>Финансовый директор</h1>
+<style>body{font:17px/1.55 system-ui;background:#101923;color:#e5edf5;margin:3em auto;max-width:44em;padding:0 1em}button,input{font:inherit;border-radius:.5em;padding:.55em;margin:.25em 0}a{color:#8ee1c6}input[type=text]{width:min(92%,30em)}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}
+[data-work="true"] .owner-only{display:none}
+details{margin:1em 0}
+summary{cursor:pointer;color:#8ee1c6}
+button{cursor:pointer}
+button:disabled{cursor:wait}
+#cash{background:#8ee1c6;color:#101923;border:0}label{display:block}</style>
+<span class="owner-only"><a href="/">Wealth</a> · <a href="/transactions">История операций</a> · <a href="/parsing">Заявки на подтверждение</a></span><h1>Финансовый директор</h1>
 <form id="chat"><label for="msg">Сообщение</label><input id="msg" type="text" required maxlength="3500" placeholder="Сводка или Расход 350 кофе"> <button>Отправить</button></form>
+<button id="cash" type="button">Свободные рубли</button>
+<button id="refresh" type="button">Обновить свободные рубли</button>
+<pre id="result" role="status" aria-live="polite"></pre>
+<div id="positions"></div>
+<section class="owner-only">
 <h2>Т-Банк</h2><form id="bank"><label for="file">CSV истории операций по рублёвому счёту</label><input id="file" type="file" accept=".csv" required><button>Создать заявку</button></form>
 <h2 id="sms">Банковские SMS</h2>
 <p id="device-state">Проверяем привязку телефона…</p>
 <p id="download" hidden><a href="/downloads/wealth-sms.apk" download>Скачать Wealth SMS для Android</a></p>
 <button id="pair" hidden>Привязать телефон</button>
 <button id="recent">Предварительные операции</button><button id="revoke" hidden>Отозвать доступ телефонов</button>
-<pre id="result" role="status" aria-live="polite"></pre>
+</section>
 <script>
 const output=document.querySelector('#result');
 const state=document.getElementById('device-state');
 let generation=0;
 async function checkDevice(){
-  if(document.hidden) return;
+  if(document.hidden || document.documentElement.dataset.work==="true") return;
   const sequence=++generation;
   let linked;
   try {
@@ -40,18 +51,51 @@ setInterval(checkDevice,15000);
 for (const [id,path,method] of [['pair','code','POST'],['recent','recent','GET'],['revoke','revoke','POST']]) {
  document.getElementById(id).onclick=async()=>{
   if(id==='revoke' && !confirm('Отключить все телефоны?')) return;
-  try {const r=await fetch('/api/v1/director/sms/'+path,{method});const d=await r.json();output.textContent=d.reply||d.detail;if(id==="revoke" && r.ok) await checkDevice();}
+  try {const r=await fetch('/api/v1/director/sms/'+path,{method});const d=await r.json();positions.replaceChildren();output.textContent=d.reply||d.detail;if(id==="revoke" && r.ok) await checkDevice();}
   catch {output.textContent='Не удалось связаться с Wealth'}
  };
 }
+const positions=document.getElementById('positions');
+function showHoldings(items){
+ for(const account of items){
+  if(account.origin!=='broker'||!account.positions?.length) continue;
+  const details=document.createElement('details');
+  const summary=document.createElement('summary');
+  summary.textContent=account.name+' · состав счёта ('+account.positions.length+')';
+  details.append(summary);
+  const list=document.createElement('ul');
+  for(const holding of account.positions){
+   const row=document.createElement('li');
+   const ticker=holding.ticker?.slice(-4);
+   const name=[holding.name||holding.instrument,ticker].filter(Boolean).join(' · ');
+   const price=holding.price==null?'цена неизвестна':holding.price+' '+(holding.currency||'').toUpperCase();
+   row.textContent=holding.kind==='available_cash'?holding.quantity+' '+holding.instrument:
+     name+' · '+holding.quantity+' шт. · '+price;
+   list.append(row);
+  }
+  details.append(list);
+  positions.append(details);
+ }
+}
 async function post(form,path,body,type){
  const button=form.querySelector('button'); button.disabled=true;
+ for(const shortcut of shortcuts) shortcut.disabled=true;
+ positions.replaceChildren();
+ output.textContent='Загрузка…';
  try {
   const res=await fetch('/api/v1/director/'+path,{method:'POST',headers:{'Content-Type':type},body});
-  const data=await res.json(); output.textContent=data.reply||data.detail||'Ошибка запроса'; return res.ok;
+  const data=await res.json(); output.textContent=data.reply||data.detail||'Ошибка запроса';
+  if(res.ok && data.totals && data.items) showHoldings(data.items);
+  return res.ok;
  }catch{output.textContent='Связь прервалась. Проверьте список заявок.';return false}
- finally{button.disabled=false}
+ finally{button.disabled=false;for(const shortcut of shortcuts) shortcut.disabled=false}
 }
+const shortcuts=document.querySelectorAll('#cash,#refresh');
+for(const shortcut of shortcuts) shortcut.onclick=()=>{
+ const form=document.querySelector('#chat');
+ if(form.querySelector('button').disabled) return;
+ post(form,'message',JSON.stringify({text:shortcut.textContent}),'application/json');
+};
 let draft, eventId, history=[];
 document.querySelector('#chat').onsubmit=async e=>{
  e.preventDefault();const input=document.querySelector('#msg');
