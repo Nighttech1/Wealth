@@ -16,7 +16,20 @@ def revision(conn, owner):
     row = conn.execute("""SELECT ARRAY(SELECT revision FROM wealth_balance_read_revisions ORDER BY source_table),
             (SELECT max(occurred_at) FROM tinvest_movements WHERE user_id=%s AND occurred_at <= now())""",
             (owner,)).fetchone()
-    return tuple(row[0]), row[1]
+    # A status can expire without a write. Query the next boundary for both
+    # broker and bank observations, including a change of the planning month.
+    freshness = conn.execute("""WITH policy AS (
+          SELECT coalesce((SELECT interval_minutes FROM wealth_sync_schedule WHERE user_id=%s),60) AS minutes
+        ), stamps AS (
+          SELECT (cash_availability->>'observed_at')::timestamptz AS stamp FROM tinvest_accounts
+            WHERE user_id=%s AND active
+          UNION ALL
+          SELECT max(received_at) FROM sms_events WHERE user_id=%s AND balance_kopecks IS NOT NULL
+            AND card_suffix IS NOT NULL GROUP BY bank,card_suffix
+        ) SELECT minutes, date_trunc('month',now() AT TIME ZONE 'Europe/Moscow'),
+           (SELECT min(stamp) FROM stamps WHERE stamp>now()-make_interval(mins=>minutes+5))
+          FROM policy""", (owner,owner,owner)).fetchone()
+    return tuple(row[0]), row[1], tuple(freshness)
 
 
 @dataclass

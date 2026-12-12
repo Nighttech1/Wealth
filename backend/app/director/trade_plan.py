@@ -23,7 +23,10 @@ def command(owner, event_id, text):
                 raise HTTPException(422, USAGE)
             side = parts[1].lower()
             amount = Decimal(parts[2].replace(",", "."))
-            name = " ".join(parts[3].split())
+            name, marker, account = parts[3].partition(" @счёт ")
+            name = " ".join(name.split())
+            if not name or marker and (side != "покупка" or not account.strip()):
+                raise HTTPException(422, USAGE)
             key = name.casefold()
             receipt = "Финплан " + text
             saved = conn.execute("""INSERT INTO director_value_receipts VALUES (%s,%s,%s)
@@ -34,9 +37,27 @@ def command(owner, event_id, text):
                 if prior[0] != receipt:
                     raise HTTPException(409, "Идентификатор команды уже использован.")
             elif amount:
-                conn.execute("""INSERT INTO wealth_monthly_trade_plan(user_id,month,side,asset_key,name,amount)
-                    VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT (user_id,month,side,asset_key)
-                    DO UPDATE SET name=EXCLUDED.name, amount=EXCLUDED.amount""", (owner,month,side,key,name,amount))
+                aid = order = None
+                if marker:
+                    account_name, linked, order_id = account.partition(" @заявка ")
+                    matches = conn.execute("""SELECT account_id FROM tinvest_accounts
+                        WHERE user_id=%s AND active AND lower(name)=lower(%s)""",
+                        (owner, account_name.strip())).fetchall()
+                    if len(matches)!=1 or linked and not order_id.strip():
+                        raise HTTPException(422, "Укажи точное уникальное название счёта и проверь номер заявки.")
+                    aid = matches[0][0]
+                    order = order_id.strip() or None
+                from psycopg.errors import UniqueViolation
+                try:
+                    conn.execute("""INSERT INTO wealth_monthly_trade_plan
+                          (user_id,month,side,asset_key,name,amount,reserve_account,broker_order_id)
+                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (user_id,month,side,asset_key)
+                        DO UPDATE SET name=EXCLUDED.name, amount=EXCLUDED.amount,
+                            reserve_account=CASE WHEN %s THEN EXCLUDED.reserve_account ELSE wealth_monthly_trade_plan.reserve_account END,
+                            broker_order_id=CASE WHEN %s THEN EXCLUDED.broker_order_id ELSE wealth_monthly_trade_plan.broker_order_id END""",
+                        (owner,month,side,key,name,amount,aid,order,bool(marker),bool(marker)))
+                except UniqueViolation:
+                    raise HTTPException(409, "Эта заявка уже связана с другой строкой плана.") from None
             else:
                 conn.execute("DELETE FROM wealth_monthly_trade_plan WHERE user_id=%s AND month=%s AND side=%s AND asset_key=%s",
                              (owner,month,side,key))

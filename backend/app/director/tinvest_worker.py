@@ -2,6 +2,7 @@ import logging
 import time
 
 from app.director.valuation import get_rates
+from app.director.cash_snapshot import record_failure
 from app.db import db_connection
 from app.director.tinvest import BrokerError, client, encryption_key, sync
 
@@ -38,6 +39,7 @@ def run_due():
                 logging.warning("Investment sync deferred (%s)", type(exc).__name__)
                 conn.execute("""UPDATE tinvest_connections SET next_sync=clock_timestamp()+interval '5 minutes',
                     error=%s WHERE user_id=%s""", (message, owner))
+                record_failure(conn, owner)
                 errors.append("Т-Инвестиции")
         # SMS and manual entries are already stored on receipt. Balances, budgets and goals
         # read those records directly. The central bank is the other pull-based data source.

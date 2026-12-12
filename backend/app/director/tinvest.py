@@ -8,6 +8,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Literal
 from zoneinfo import ZoneInfo
+from uuid import uuid4
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
@@ -15,7 +16,8 @@ from pydantic import BaseModel, SecretStr, Field
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from app.director import balance_snapshot
+from app.director import balance_snapshot, cash_snapshot
+from app.director.free_rubles import build_cash, position_cash
 from app.director.broker_evidence import attach_quote_dates, execution_details
 from app.director.currency_basis import HistoricalRates, enrich_cash
 from app.director.history import Direction, Offset, Search, Sort, history_window, order_by, where
@@ -234,8 +236,7 @@ def read_holdings(api, portfolio, limits, catalog):
             unit = balance["currency"].lower()
             free = money(balance)
             if blocked.get(unit, 0) > 0:
-                gross = currency_quantities.get(unit, free)
-                free = min(free, max(Decimal(0), gross - blocked[unit]))
+                free = position_cash(free, currency_quantities.get(unit), blocked[unit])
             if not free:
                 continue
             rate = rates.get(unit)
@@ -579,6 +580,9 @@ def apply_confirmed_coupons(conn, owner, aid, position, today, complete_history)
 
 
 def sync(conn, owner, api, previous):
+    # Serialize even callers outside the scheduler before obtaining any observations.
+    conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))", ("wealth-cash:"+str(owner),))
+    revision = str(uuid4())
     end = datetime.now(timezone.utc)
     available = accounts(api)
     conn.execute("UPDATE tinvest_accounts SET active=false WHERE user_id=%s", (owner,))
@@ -602,13 +606,24 @@ def sync(conn, owner, api, previous):
                 catalog[row.get("uid") or row.get("figi")] = {k: row[k] for k in ("name", "ticker", "exchange", "denomination", "isin", "assetUid") if k in row}
     for account in available:
         aid = account["id"]
+        attempt = datetime.now(timezone.utc)
         portfolio = call(api, "OperationsService/GetPortfolio", {"accountId": aid, "currency": "RUB"})
         total = portfolio["totalAmountPortfolio"]
-        existing = conn.execute("SELECT synced_at,income_since,cash_history_complete,cash_history_before FROM tinvest_accounts WHERE user_id=%s AND account_id=%s",
+        existing = conn.execute("SELECT synced_at,income_since,cash_history_complete,cash_history_before,cash_availability FROM tinvest_accounts WHERE user_id=%s AND account_id=%s",
                                 (owner, aid)).fetchone()
         start = min(previous, existing[0]) - timedelta(days=7) if previous and existing else end - timedelta(days=90)
         limits = call(api, "OperationsService/GetPositions", {"accountId": aid})
+        try:
+            withdrawal = call(api, "OperationsService/GetWithdrawLimits", {"accountId": aid})
+        except BrokerError:
+            withdrawal = None
+        observed = datetime.now(timezone.utc)
         positions = read_holdings(api, portfolio, limits, catalog)
+        cash = build_cash(limits, portfolio, withdrawal, account.get("type"), catalog=catalog)
+        if observed-attempt > timedelta(seconds=60):
+            cash = cash_snapshot.unavailable("unknown", "Запросы брокера разошлись по времени. Повтори обновление.")
+        evidence = cash_snapshot.snapshot(cash, existing[4] if existing else None, revision,
+                                          observed.isoformat(), attempt.isoformat())
         add_annual_payouts(api, positions, payout_cache, attempted, end)
         for position in positions:
             key = position.get("uid") or position.get("figi")
@@ -711,8 +726,8 @@ def sync(conn, owner, api, previous):
                     conn.execute("""UPDATE tinvest_movements SET fx_unit=%s WHERE user_id=%s AND account_id=%s
                         AND instrument_key=%s AND fx_unit='?'""", (unit, owner, aid, key))
             enrich_cash(conn, owner, aid, positions, rate_history)
-        conn.execute("UPDATE tinvest_accounts SET positions=%s WHERE user_id=%s AND account_id=%s",
-                     (Jsonb(positions), owner, aid))
+        conn.execute("UPDATE tinvest_accounts SET positions=%s,cash_availability=%s WHERE user_id=%s AND account_id=%s",
+                     (Jsonb(positions), Jsonb(evidence), owner, aid))
         conn.execute("""INSERT INTO wealth_broker_daily(user_id,account_id,day,amount,currency,observed_at,positions)
             VALUES(%s,%s,(%s AT TIME ZONE 'Europe/Moscow')::date,%s,%s,%s,%s)
             ON CONFLICT(user_id,account_id,day) DO UPDATE SET amount=excluded.amount,
@@ -828,14 +843,15 @@ def balances(*, owner=None, with_revision=False):
               ORDER BY bank,card_suffix,received_at DESC,event_id DESC
             ), sources AS (
               SELECT 'broker:'||account_id AS id,name,total AS amount,synced_at AS observed_at,
-                     'broker' AS origin,account_type,positions,asset_classes,income_since,cash_history_complete AS roi_complete, cash_history_before AS roi_since FROM tinvest_accounts
+                     'broker' AS origin,account_type,positions,asset_classes,income_since,cash_history_complete AS roi_complete, cash_history_before AS roi_since,cash_availability FROM tinvest_accounts
               WHERE user_id=%s AND active AND lower(currency)='rub'
               UNION ALL SELECT bank||':'||card_suffix,
                 (CASE bank WHEN 'vtb' THEN 'ВТБ' ELSE 'Т-Банк' END)||' •'||card_suffix,
-                balance_kopecks/100.0,received_at,bank,NULL,'[]'::jsonb,'{}'::jsonb,NULL,false,NULL FROM latest)
+                balance_kopecks/100.0,received_at,bank,NULL,'[]'::jsonb,'{}'::jsonb,NULL,false,NULL,NULL FROM latest)
             SELECT s.*,l.asset_id,g.purpose FROM sources s LEFT JOIN wealth_source_links l
               ON l.user_id=%s AND l.source_id=s.id LEFT JOIN wealth_broker_goals g
               ON g.user_id=%s AND 'broker:'||g.account_id=s.id ORDER BY s.origin,s.name,s.id""", (owner,owner,owner,owner)).fetchall()
+        cash_snapshot.attach_cash(cur, owner, items)
         by_id = {s["id"]: s for s in items}
         for source in items:
             source["month_ends"] = {}
