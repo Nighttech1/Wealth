@@ -3,14 +3,19 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['scripts/release-director.sh', 'scripts/wave1-*', 'scripts/wealth_browser_check.py', 'scripts/prepare-director-env.py', 'backend/**', 'web/**', 'db/migrations/**', 'deploy/**', 'docker-compose.vps.yml', '.github/workflows/wealth-director.yml']
+    paths: ['scripts/release-director.sh', 'scripts/wave1-*', 'scripts/wealth_browser_check.py', 'scripts/prepare-director-env.py', 'backend/**', 'web/**', 'db/migrations/**', 'deploy/**', 'docker-compose.vps.yml']
 permissions:
   contents: read
 concurrency:
   group: wealth-production
   cancel-in-progress: false
 jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
   release:
+    if: github.ref == 'refs/heads/main'
+    needs: verify
     runs-on: ubuntu-24.04
     services:
       postgres:
@@ -56,11 +61,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
       - run: pip install -r backend/requirements.txt
       - run: cd backend && python -m pytest tests/test_director_access.py tests/test_director_statement.py -q
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
       - run: npm ci && npm test -- src/components/assets/BankBalances.test.ts src/utils/copyMarketCategoriesToAssets.test.ts src/utils/budgetKpi.test.ts src/utils/assetMetrics.test.ts src/utils/yearFinancialMetrics.test.ts src/utils/planFactAutomation.test.ts src/utils/budgetMonth.test.ts src/utils/goalCalendarRows.test.ts && npm run build
         working-directory: web
       - name: Playwright before deployment (mobile and desktop)
