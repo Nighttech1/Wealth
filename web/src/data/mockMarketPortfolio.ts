@@ -20,16 +20,10 @@ function slugCategory(type: string): string {
 
 const ITEMS_BY_TYPE: Record<string, { name: string; share: number; icon: LucideIcon }[]> = {
   Акции: [
-    { name: "Роснефть", share: 0.28, icon: TrendingUp },
-    { name: "Сбер", share: 0.32, icon: Briefcase },
-    { name: "ИКС 5", share: 0.2, icon: LineChart },
-    { name: "ТМК", share: 0.2, icon: TrendingUp },
+    { name: "Учебная акция", share: 1, icon: TrendingUp },
   ],
   Облигации: [
-    { name: "Брусника 002Р-04", share: 0.25, icon: Briefcase },
-    { name: "ГК Самолёт БО-П18", share: 0.25, icon: Briefcase },
-    { name: "Газпром капитал 7", share: 0.25, icon: Briefcase },
-    { name: "АФК Система 001Р-30", share: 0.25, icon: Briefcase },
+    { name: "Учебная облигация", share: 1, icon: Briefcase },
   ],
   "Фондовый рынок (прочее)": [{ name: "Прочие инструменты", share: 1, icon: LineChart }],
   "Валюта и вклады": [

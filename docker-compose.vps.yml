@@ -9,7 +9,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: finance
-      POSTGRES_PASSWORD: ${WEALTH_DB_PASSWORD:-finance}
+      POSTGRES_PASSWORD: ${WEALTH_DB_PASSWORD:?set WEALTH_DB_PASSWORD on the VPS}
       POSTGRES_DB: finance
     volumes:
       - pgdata:/var/lib/postgresql/data
@@ -29,7 +29,7 @@ services:
       WEALTH_PRIVATE_API: "1"
       WEALTH_OWNER_PASSWORD: ${WEALTH_OWNER_PASSWORD:?Set a private owner password}
       WEALTH_DIRECTOR_MODEL: ${WEALTH_DIRECTOR_MODEL:-gpt-4o-mini}
-      DATABASE_URL: postgresql://finance:${WEALTH_DB_PASSWORD:-finance}@postgres:5432/finance
+      DATABASE_URL: postgresql://finance:${WEALTH_DB_PASSWORD:?set WEALTH_DB_PASSWORD on the VPS}@postgres:5432/finance
       INGEST_API_KEY: ${INGEST_API_KEY:?Set a private ingest key}
       JWT_SECRET: ${JWT_SECRET:?Set a private JWT secret}
       DEV_USER_EMAIL: ${DEV_USER_EMAIL:-owner@finance.local}
@@ -46,7 +46,7 @@ services:
     restart: unless-stopped
     command: ["python", "-m", "app.director.tinvest_worker"]
     environment:
-      DATABASE_URL: postgresql://finance:${WEALTH_DB_PASSWORD:-finance}@postgres:5432/finance
+      DATABASE_URL: postgresql://finance:${WEALTH_DB_PASSWORD:?set WEALTH_DB_PASSWORD on the VPS}@postgres:5432/finance
       JWT_SECRET: ${JWT_SECRET:?Set a private JWT secret}
     depends_on:
       postgres:

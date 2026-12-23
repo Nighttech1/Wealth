@@ -6,13 +6,13 @@ import {
 } from "./investmentsCsv";
 
 describe("investmentsCsv", () => {
-  it("сумма категорий совпадает с итогом из CSV (≈176 069)", () => {
+  it("сумма категорий совпадает с итогом примера", () => {
     const sum = INVESTMENT_CATEGORIES.reduce((s, c) => s + c.amountRub, 0);
     expect(sum).toBeCloseTo(PORTFOLIO_TOTAL_RUB, 0);
   });
 
-  it("доходность портфеля положительная как в CSV", () => {
-    expect(PORTFOLIO_TOTAL_PROFITABILITY).toBe(29_525.01);
+  it("прибыль равна сумме прибыли по категориям", () => {
+    expect(PORTFOLIO_TOTAL_PROFITABILITY).toBe(INVESTMENT_CATEGORIES.reduce((sum, item) => sum + item.summaryProfitability, 0));
   });
 
   it("все 5 категорий из файла на месте", () => {
